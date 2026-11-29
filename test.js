@@ -20,9 +20,10 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
 
-  async function login(email) {
-    const r = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email, password: 'password' }) });
-    const cookie = r.headers.get('set-cookie').split(';')[0];
+  async function login(email, password = 'password') {
+    const r = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const setCookie = r.headers.get('set-cookie');
+    const cookie = setCookie ? setCookie.split(';')[0] : '';
     return (m, u, b) => fetch(base + u, { method: m, headers: { cookie }, body: b ? JSON.stringify(b) : undefined }).then(async (x) => ({ s: x.status, j: await x.json() }));
   }
 
@@ -1448,8 +1449,246 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      sessWithGoalTa.j.taskAnalyses.some((ta) => Number(ta.id) === Number(goalWithTaRes.j.linked_task_analysis_id) && ta.steps.length === 4),
      'Skill Target -> Task Analysis Linking: Creating a Skill Target with Task Analysis steps automatically creates a live-session Task Analysis program');
 
+  // =========================================================================
+  // HIPAA PRODUCTION ARCHITECTURE, POSTGRESQL ADAPTER, MFA, SESSIONS & MULTI-TENANCY
+  // =========================================================================
+  const MFA = require('./lib/mfa');
+  const PG = require('./lib/postgres');
+
+  // 1. P0 Security Hardening & Health Check Verification
+  const unauthSync = await fetch(base + '/api/firebase/sync', { method: 'POST', body: JSON.stringify({ action: 'pull' }) });
+  ok(unauthSync.status === 401, 'Security Hardening: Unauthenticated POST /api/firebase/sync blocked (401)');
+
+  const parentSync = await p('POST', '/api/firebase/sync', { action: 'pull' });
+  ok(parentSync.s === 403, 'Security Hardening: PARENT role blocked from POST /api/firebase/sync (403)');
+
+  const spoofFbAuth = await fetch(base + '/api/auth/firebase', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'owner@eba.test', name: 'Spoofed Owner' })
+  });
+  ok(spoofFbAuth.status === 401, 'Security Hardening: Unverified email-only POST /api/auth/firebase rejected (401)');
+
+  const privEscOwner = await fetch(base + '/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Attacker', email: 'attacker-owner@evil.test', password: 'password123', role: 'OWNER' })
+  });
+  const privEscSuper = await fetch(base + '/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Attacker2', email: 'attacker-super@evil.test', password: 'password123', role: 'SUPER_ADMIN' })
+  });
+  ok(privEscOwner.status === 403 && privEscSuper.status === 403,
+     'Security Hardening: Public self-registration cannot escalate to OWNER or SUPER_ADMIN (403)');
+
+  const leakServerJs = await fetch(base + '/server.js');
+  const leakPkgJson = await fetch(base + '/package.json');
+  const leakTraversal = await fetch(base + '/..%2fserver.js');
+  ok(leakServerJs.status === 404 && leakPkgJson.status === 404 && leakTraversal.status === 404,
+     'Security Hardening: Static file server strictly confined to public/ (blocks /server.js, /package.json, traversal)');
+
+  const publicCfgRaw = await fetch(base + '/api/config/public');
+  const publicCfg = await publicCfgRaw.json();
+  const healthRaw = await fetch(base + '/api/health');
+  const healthJson = await healthRaw.json();
+  ok(publicCfgRaw.status === 200 &&
+     publicCfgRaw.headers.get('x-content-type-options') === 'nosniff' &&
+     publicCfgRaw.headers.get('x-frame-options') === 'DENY' &&
+     publicCfg.paymentsEnabled === false &&
+     publicCfg.mfaSupported === true &&
+     publicCfg.hipaaIdleTimeoutMin >= 1 &&
+     healthRaw.status === 200 && healthJson.ok === true && healthJson.hipaa && healthJson.hipaa.mfaSupported,
+     'HIPAA Health & Public Config: Security headers set, payments disabled, and GET /api/health reports live DB & HIPAA status');
+
+  // 2. PostgreSQL Adapter SQL Translator, Cloud SQL TLS Config & Versioned Migrations Verification
+  const pgTrInsert = PG.translateSqliteToPostgres('INSERT INTO clients(name,clinic_id) VALUES(?,?)', { mode: 'run' });
+  const pgTrAssign = PG.translateSqliteToPostgres('INSERT INTO assignments VALUES(?,?)', { mode: 'run' });
+  const pgTrEnd = PG.translateSqliteToPostgres('SELECT s.id, s.end FROM sessions s WHERE s.end IS NOT NULL AND s.note != ?', { mode: 'query' });
+  const pgTrAlter = PG.translateSqliteToPostgres("ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0", { mode: 'exec' });
+  const pgCfgRemote = PG.buildPostgresPoolConfig('postgresql://eba:pass@10.1.0.4:5432/eba_prod');
+  const pgCfgSocket = PG.buildPostgresPoolConfig('postgresql://eba:pass@localhost/eba_prod?host=/cloudsql/proj:us-central1:eba-pg');
+  const migFiles = PG.listMigrationFiles();
+  ok(pgTrInsert.sql === 'INSERT INTO clients(name,clinic_id) VALUES($1,$2) RETURNING id' &&
+     pgTrAssign.sql === 'INSERT INTO assignments VALUES($1,$2)' &&
+     pgTrEnd.sql.includes('s."end"') && pgTrEnd.sql.includes('$1') &&
+     pgTrAlter.sql.includes('ADD COLUMN IF NOT EXISTS') &&
+     pgCfgRemote.ssl && pgCfgRemote.ssl.rejectUnauthorized === true &&
+     pgCfgSocket.ssl === false &&
+     migFiles.length >= 1 && migFiles[0].sql.includes('trg_audit_logs_immutable'),
+     'PostgreSQL Production Adapter: Translates SQLite placeholders, quotes "end", appends RETURNING id, enforces TLS, and loads immutable HIPAA migration SQL');
+
+  // 3. White-Glove HIPAA Pilot Clinic Provisioning (No Payment System) + Owner Invite Acceptance
+  const superAdmin = await login('founder@eba.test');
+  const superMe = await superAdmin('GET', '/api/me');
+  const provRes = await superAdmin('POST', '/api/clinics/provision', {
+    clinic_name: 'Sunrise Pediatric ABA',
+    owner_name: 'Dr. Elena Rostova',
+    owner_email: 'elena@sunriseaba.test',
+    tier: 'starter',
+    onboarding_status: 'pilot',
+    baa_executed_offline: true
+  });
+  const clinic2Id = provRes.j && provRes.j.clinic && provRes.j.clinic.id;
+  const ownerInviteToken = provRes.j && provRes.j.ownerInviteToken;
+  const ownerAccept = await fetch(base + `/api/invites/${ownerInviteToken}/accept`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Dr. Elena Rostova, BCBA-D', password: 'Sunrise!Password2026' })
+  }).then(async (x) => ({ s: x.status, j: await x.json() }));
+
+  ok(superMe.s === 200 && superMe.j.role === 'SUPER_ADMIN' && superMe.j.is_platform_admin === true &&
+     provRes.s === 200 && provRes.j.ok && clinic2Id > 1 && ownerInviteToken && provRes.j.ownerInviteUrl.includes('?invite=') &&
+     provRes.j.license && provRes.j.license.baa_signed_by &&
+     ownerAccept.s === 200 && ownerAccept.j.role === 'OWNER' && Number(ownerAccept.j.clinic_id) === Number(clinic2Id),
+     'White-Glove Pilot Provisioning: Super-Admin provisions isolated Clinic #2+ with BAA and single-use OWNER invite link (zero payment system)');
+
+  // 4. Strict Multi-Tenant Isolation Boundaries (Clinic #2 vs Flagship Clinic #1)
+  const owner2 = await login('elena@sunriseaba.test', 'Sunrise!Password2026');
+  const owner2Me = await owner2('GET', '/api/me');
+  const owner2Clients = await owner2('GET', '/api/clients');
+  const owner2CrossClient = await owner2('GET', '/api/clients/1');
+  const owner2LeadsBlocked = await owner2('GET', '/api/leads');
+  const owner2Lic = await owner2('GET', '/api/licensing');
+  const owner2CrossAgreements = await owner2('GET', '/api/licensing/1/agreements');
+  const owner2Overview = await owner2('GET', '/api/clinics/overview');
+  const owner2BlockedProv = await owner2('POST', '/api/clinics/provision', {
+    clinic_name: 'Unauthorized Clinic',
+    owner_name: 'Test',
+    owner_email: 'nope@test.com'
+  });
+
+  ok(owner2Me.s === 200 && Number(owner2Me.j.clinic_id) === Number(clinic2Id) && owner2Me.j.is_platform_admin === false,
+     'Multi-Tenant Auth: Pilot clinic owner is scoped to own clinic_id and is NOT platform admin');
+  ok(owner2Clients.s === 200 && Array.isArray(owner2Clients.j) && owner2Clients.j.length === 0 && owner2CrossClient.s === 403,
+     'Multi-Tenant PHI Isolation: Clinic #2 starts with 0 clients and receives 403 attempting to access Clinic #1 client');
+  ok(owner2LeadsBlocked.s === 403 &&
+     owner2Lic.s === 200 && owner2Lic.j.clinicLicenses.length === 1 && Number(owner2Lic.j.clinicLicenses[0].clinic_id) === Number(clinic2Id) &&
+     owner2CrossAgreements.s === 403 &&
+     owner2Overview.s === 200 && owner2Overview.j.clinics.length === 1 &&
+     owner2BlockedProv.s === 403,
+     'Multi-Tenant Governance Isolation: Clinic #2 cannot view vendor CRM leads, Clinic #1 contracts, or provision clinics');
+
+  // Clinic #2 creates its own synthetic child -> verify Clinic #1 BCBA is blocked (403) from reading it!
+  const c2ClientRes = await owner2('POST', '/api/clients', {
+    name: 'Milo Rivera',
+    age: 6,
+    diagnosis: 'ASD Level 1',
+    communication: 'Vocal 3-word phrases',
+    interests: 'Dinosaurs, Puzzles'
+  });
+  const c2ClientId = c2ClientRes.j && c2ClientRes.j.id;
+  const clinic1CrossRead = await b('GET', `/api/clients/${c2ClientId}`);
+  const owner2StaffList = await owner2('GET', '/api/staff');
+  ok(c2ClientRes.s === 200 && c2ClientId > 0 &&
+     clinic1CrossRead.s === 403 &&
+     owner2StaffList.s === 200 && owner2StaffList.j.every((st) => Number(st.clinic_id) === Number(clinic2Id)),
+     'Bidirectional Tenant Isolation: Clinic #1 BCBA blocked (403) from Clinic #2 client, and staff lists remain strictly tenant-scoped');
+
+  // 5. Invite-Only Clinic Staff Onboarding + Instant HIPAA Session Revocation
+  const invRes = await owner2('POST', '/api/invites', {
+    name: 'Samira Chen',
+    email: 'samira.rbt@sunriseaba.test',
+    role: 'RBT'
+  });
+  const invToken = invRes.j && invRes.j.token;
+  const invLookup = await fetch(base + `/api/invites/${invToken}`).then(async (x) => ({ s: x.status, j: await x.json() }));
+  const invAccept = await fetch(base + `/api/invites/${invToken}/accept`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Samira Chen, RBT', password: 'Rbt2!StrongPassword' })
+  }).then(async (x) => ({ s: x.status, j: await x.json() }));
+  const invReplay = await fetch(base + `/api/invites/${invToken}/accept`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Replay User', password: 'Rbt2!StrongPassword' })
+  });
+
+  const rbt2 = await login('samira.rbt@sunriseaba.test', 'Rbt2!StrongPassword');
+  const rbt2Clients = await rbt2('GET', '/api/clients');
+  const rbt2BlockedC1 = await rbt2('GET', '/api/clients/1');
+  ok(invRes.s === 200 && invToken && invRes.j.inviteUrl.includes('?invite=') &&
+     invLookup.s === 200 && invLookup.j.clinicName === 'Sunrise Pediatric ABA' &&
+     invAccept.s === 200 && Number(invAccept.j.clinic_id) === Number(clinic2Id) &&
+     invReplay.status === 409 &&
+     rbt2Clients.s === 200 && rbt2Clients.j.length === 1 && Number(rbt2Clients.j[0].id) === Number(c2ClientId) &&
+     rbt2BlockedC1.s === 403,
+     'Invite-Only Onboarding: Clinic #2 invites RBT, single-use token locks staff to Clinic #2, auto-assigns Clinic #2 client, and blocks Clinic #1 PHI');
+
+  // Owner immediately revokes offboarded RBT's active sessions -> RBT's existing cookie is instantly rejected (401 SESSION_REVOKED)!
+  const revokeRes = await owner2('POST', `/api/staff/${invAccept.j.id}/revoke-sessions`, {});
+  const rbt2AfterRevoke = await rbt2('GET', '/api/clients');
+  ok(revokeRes.s === 200 && revokeRes.j.revokedCount >= 1 &&
+     rbt2AfterRevoke.s === 401 && rbt2AfterRevoke.j.code === 'SESSION_REVOKED',
+     'HIPAA Session Revocation: Practice Owner instantly revokes staff sessions across devices (401 SESSION_REVOKED)');
+
+  // 6. HIPAA RFC 6238 TOTP 2FA / MFA Full Lifecycle (Setup -> Enable -> 2-Step Login Challenge -> Recovery Code -> Disable)
+  const mfaSetup = await owner2('POST', '/api/auth/mfa/setup', {});
+  const validCode1 = MFA.generateTotp(mfaSetup.j.secret);
+  const mfaBadEnable = await owner2('POST', '/api/auth/mfa/enable', { code: '000000' });
+  const mfaEnable = await owner2('POST', '/api/auth/mfa/enable', { code: validCode1 });
+  const recoveryCodes = mfaEnable.j && mfaEnable.j.recoveryCodes;
+
+  // Attempt login without MFA code -> receives mfa_required + mfa_challenge (no session cookie!)
+  const mfaLoginStep1Raw = await fetch(base + '/api/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'elena@sunriseaba.test', password: 'Sunrise!Password2026' })
+  });
+  const mfaLoginStep1 = await mfaLoginStep1Raw.json();
+  const mfaStep2Bad = await fetch(base + '/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_challenge: mfaLoginStep1.mfa_challenge, code: '999999' })
+  });
+  const mfaStep2OkRaw = await fetch(base + '/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_challenge: mfaLoginStep1.mfa_challenge, code: MFA.generateTotp(mfaSetup.j.secret) })
+  });
+  const mfaStep2Ok = await mfaStep2OkRaw.json();
+
+  // Also test single-use recovery code works once and fails on replay
+  const mfaStep2RecRaw = await fetch(base + '/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_challenge: mfaLoginStep1.mfa_challenge, code: recoveryCodes[0] })
+  });
+  const mfaStep2RecReplay = await fetch(base + '/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_challenge: mfaLoginStep1.mfa_challenge, code: recoveryCodes[0] })
+  });
+
+  // Disable MFA cleanly
+  const mfaDisable = await owner2('POST', '/api/auth/mfa/disable', { password: 'Sunrise!Password2026', code: MFA.generateTotp(mfaSetup.j.secret) });
+  ok(mfaSetup.s === 200 && mfaSetup.j.secret && mfaSetup.j.otpauthUrl.startsWith('otpauth://totp/') &&
+     mfaBadEnable.s === 400 &&
+     mfaEnable.s === 200 && Array.isArray(recoveryCodes) && recoveryCodes.length === 8 &&
+     mfaLoginStep1Raw.status === 200 && mfaLoginStep1.mfa_required === true && !mfaLoginStep1Raw.headers.get('set-cookie') &&
+     mfaStep2Bad.status === 401 &&
+     mfaStep2OkRaw.status === 200 && mfaStep2Ok.ok && Boolean(mfaStep2OkRaw.headers.get('set-cookie')) &&
+     mfaStep2RecRaw.status === 200 && mfaStep2RecReplay.status === 401 &&
+     mfaDisable.s === 200 && mfaDisable.j.enabled === false &&
+     MFA.validatePasswordStrength('weak', true).ok === false &&
+     MFA.validatePasswordStrength('StrongHipaa!2026', true).ok === true,
+     'HIPAA 2FA / MFA & Password Policy: RFC 6238 TOTP setup, 2-step login challenge, single-use recovery codes, disable flow, and 12-char HIPAA password validation verified');
+
+  // 7. HIPAA PHI Read Audit Trail & Hardened PIN-Protected Parent Story Share
+  await owner2('GET', `/api/clients/${c2ClientId}`);
+  const owner2Audit = await owner2('GET', '/api/audit-logs?phi_only=1');
+  const superAudit = await superAdmin('GET', '/api/audit-logs');
+  ok(owner2Audit.s === 200 &&
+     owner2Audit.j.logs.some((a) => a.action === 'PHI_READ' && Number(a.client_id) === Number(c2ClientId) && Number(a.phi_access) === 1) &&
+     owner2Audit.j.logs.every((a) => Number(a.clinic_id) === Number(clinic2Id)) &&
+     superAudit.s === 200 && superAudit.j.logs.some((a) => a.action === 'ACCESS_DENIED' && a.outcome === 'DENIED'),
+     'HIPAA Audit Controls (§164.312(b)): Automatically records tenant-scoped PHI_READ and 403 ACCESS_DENIED events');
+
+  const pinStoryGen = await b('POST', '/api/clients/1/stories/generate', { situation: 'Dentist Visit', challenge: 'Bright lights', goal: 'Wear sunglasses', interest: 'LEGO' });
+  await b('POST', `/api/stories/${pinStoryGen.j.id}/approve`);
+  const pinStoryShare = await b('POST', `/api/stories/${pinStoryGen.j.id}/share`, { access_pin: '4829', expires_days: 7 });
+  const lockedStoryRes = await fetch(base + pinStoryShare.j.url);
+  const lockedStoryHtml = await lockedStoryRes.text();
+  const unlockedStoryRes = await fetch(base + pinStoryShare.j.url + '?pin=4829');
+  const unlockedStoryHtml = await unlockedStoryRes.text();
+  ok(pinStoryShare.s === 200 && pinStoryShare.j.pin_protected === true && Boolean(pinStoryShare.j.expires_at) &&
+     lockedStoryRes.headers.get('referrer-policy') === 'no-referrer' &&
+     lockedStoryRes.headers.get('x-robots-tag') === 'noindex, nofollow' &&
+     !lockedStoryHtml.includes('sunglasses') && lockedStoryHtml.includes('PIN') &&
+     unlockedStoryHtml.includes('LEGO'),
+     'HIPAA Caregiver Share Hardening: Shared story links expire automatically, enforce optional PIN lock, and set no-referrer + noindex headers');
+
   server.close();
-  console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Build Spec & Durriya Anwar Checklist Verified)');
+  console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);
 })();
 

@@ -8,5 +8,8 @@
     "test": "node test.js",
     "deploy": "node scripts/deploy.js"
   },
-  "engines": { "node": "24.x" }
+  "engines": { "node": "24.x" },
+  "optionalDependencies": {
+    "pg": "^8.13.1"
+  }
 }

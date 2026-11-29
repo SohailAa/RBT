@@ -1,0 +1,72 @@
+name: EBA HIPAA & Multi-Tenant CI Verification
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify-clinical-and-hipaa:
+    name: SQLite, MemoryDB, HIPAA Production Mode & Container Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Syntax check all runtime modules
+        run: |
+          node --check server.js
+          node --check lib/db.js
+          node --check lib/postgres.js
+          node --check lib/pg-worker.js
+          node --check lib/mfa.js
+          node --check lib/firebase.js
+          node --check lib/generators.js
+          node --check public/app.js
+
+      - name: Run full clinical & HIPAA suite (Native SQLite)
+        run: node test.js
+
+      - name: Run full clinical & HIPAA suite (Stateless MemoryDB)
+        env:
+          VERCEL: '1'
+        run: node test.js
+
+      - name: Verify strict EBA_PRODUCTION_MODE=1 boot & guardrails
+        env:
+          VERCEL: '1'
+          EBA_PRODUCTION_MODE: '1'
+          EBA_DISABLE_NETWORK_FIREBASE: '1'
+          SESSION_SECRET: 'ci-production-secret-minimum-32-chars-ok'
+          EBA_SUPER_ADMIN_EMAIL: 'founder@ebaplatform.test'
+          EBA_SUPER_ADMIN_PASSWORD: 'StrongProdPassword!2026'
+        run: |
+          node -e "
+            const http = require('http');
+            const handler = require('./server');
+            (async () => {
+              const s = http.createServer(handler);
+              await new Promise(r => s.listen(0, '127.0.0.1', r));
+              const base = 'http://127.0.0.1:' + s.address().port;
+              const health = await (await fetch(base + '/api/health')).json();
+              const demoLogin = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email: 'owner@eba.test', password: 'password' }) });
+              const pubReg = await fetch(base + '/api/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Rand', email: 'rand@test.com', password: 'StrongPassword!123', role: 'BCBA' }) });
+              const saLogin = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email: 'founder@ebaplatform.test', password: 'StrongProdPassword!2026' }) });
+              const saJson = await saLogin.json();
+              s.close();
+              if (!health.ok || !health.productionMode || !health.hipaa.clientVaultDisabled || demoLogin.status !== 401 || pubReg.status !== 403 || saLogin.status !== 200 || saJson.role !== 'SUPER_ADMIN') {
+                console.error('Production guardrail check failed:', { health, demoStatus: demoLogin.status, pubRegStatus: pubReg.status, saStatus: saLogin.status });
+                process.exit(1);
+              }
+              console.log('PASS: Production HIPAA mode boot and guardrails verified');
+            })();
+          "
+
+      - name: Verify HIPAA Production Docker image builds cleanly
+        run: docker build -t eba-clinical-ci:latest .

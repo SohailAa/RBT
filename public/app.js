@@ -36,7 +36,7 @@ let lastStaffProdData = [];
 let clientBillingSearchQuery = '';
 let clientBillingStatusFilter = 'ALL';
 let lastClientBillingSnapshots = [];
-let licensingSubTab = 'agreements';
+let licensingSubTab = 'workspace';
 let activeAgreementDoc = 'msa';
 let selectedAgreementLicId = null;
 let showIssueLicenseForm = false;
@@ -58,6 +58,18 @@ let assessmentCenterClientId = 1;
 let rbtFullClinicalView = false;
 let showSessionNotesBox = false;
 let loginAuthTab = 'signin';
+let publicAppConfig = { productionMode: false, demoMode: true, allowClientVault: true, hipaaIdleTimeoutMin: 15, dbEngine: 'sqlite', paymentsEnabled: false };
+let publicConfigLoaded = false;
+let pendingInviteToken = '';
+let pendingInviteInfo = null;
+let pendingMfaChallenge = null;
+let pendingMfaSetup = null;
+let lastMfaRecoveryCodes = null;
+let lastGeneratedInviteUrl = '';
+let lastProvisionedOwnerInviteUrl = '';
+let showProvisionClinicForm = false;
+let lastUserActivityMs = Date.now();
+let idleWarnVisible = false;
 let firebaseCloudStatus = { connected: true, projectId: 'rbt-sepia-aba', lastSyncAt: null };
 let firebaseBootRestored = false;
 let traceFilterMetric = null;
@@ -1633,12 +1645,23 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261120_9';
+const EBA_CLIENT_BUILD = '20261129_2';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
   { id: 2, name: 'Leon Patel' }
 ];
+
+function isClientVaultAllowed() {
+  return Boolean(publicAppConfig && publicAppConfig.allowClientVault !== false && !publicAppConfig.productionMode);
+}
+
+function clearClientPhiStorage() {
+  knownSidebarClients = [];
+  if (typeof localStorage !== 'undefined') {
+    try { localStorage.removeItem(FIREBASE_VAULT_STORAGE_KEY); } catch {}
+  }
+}
 
 function updateSidebarClientsFromList(clientsList) {
   if (!Array.isArray(clientsList) || !clientsList.length) return;
@@ -1652,6 +1675,12 @@ function updateSidebarClientsFromList(clientsList) {
 }
 
 function getLocalVaultSnapshot() {
+  if (!isClientVaultAllowed()) {
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.removeItem(FIREBASE_VAULT_STORAGE_KEY); } catch {}
+    }
+    return null;
+  }
   if (typeof localStorage === 'undefined') return null;
   try {
     const raw = localStorage.getItem(FIREBASE_VAULT_STORAGE_KEY);
@@ -1668,6 +1697,7 @@ function getLocalVaultSnapshot() {
 }
 
 function saveLocalVaultSnapshot(snapshot) {
+  if (!isClientVaultAllowed()) return;
   if (!snapshot || typeof snapshot !== 'object' || !snapshot.tables || typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(FIREBASE_VAULT_STORAGE_KEY, JSON.stringify(snapshot));
@@ -1680,6 +1710,7 @@ function saveLocalVaultSnapshot(snapshot) {
 }
 
 async function syncFirebaseVault(action = 'merge', snapshot = null, extra = {}) {
+  if (!isClientVaultAllowed()) return null;
   try {
     const effSnap = snapshot || getLocalVaultSnapshot();
     const effAction = effSnap ? (action === 'pull' ? 'merge' : action) : 'pull';
@@ -1708,25 +1739,63 @@ async function syncFirebaseVault(action = 'merge', snapshot = null, extra = {}) 
   }
 }
 
+// HIPAA §164.312(a)(2)(iii) Client-Side Inactivity Monitor (15-min auto-lock, warning at 13 min)
+function hideIdleWarningBanner() {
+  idleWarnVisible = false;
+  const el = document.getElementById('hipaaIdleWarnBanner');
+  if (el) el.remove();
+}
+function touchUserActivity() {
+  lastUserActivityMs = Date.now();
+  if (idleWarnVisible) hideIdleWarningBanner();
+}
+window.touchUserActivity = touchUserActivity;
+['click', 'keydown', 'pointerdown', 'touchstart'].forEach((evt) => {
+  window.addEventListener(evt, touchUserActivity, { passive: true });
+});
+setInterval(async () => {
+  if (!me) { hideIdleWarningBanner(); return; }
+  const timeoutMin = Math.max(1, Number((me && me.hipaaIdleTimeoutMin) || (publicAppConfig && publicAppConfig.hipaaIdleTimeoutMin) || 15));
+  const idleMs = Date.now() - lastUserActivityMs;
+  const warnMs = Math.max(60000, (timeoutMin - 2) * 60000);
+  const lockMs = timeoutMin * 60000;
+  if (idleMs >= lockMs) {
+    hideIdleWarningBanner();
+    try { await fetch('/api/logout', { method: 'POST' }); } catch {}
+    me = null;
+    pendingMfaChallenge = null;
+    clearClientPhiStorage();
+    $app.innerHTML = loginView(`Session automatically locked after ${timeoutMin} minutes of inactivity (HIPAA §164.312(a)(2)(iii)).`);
+  } else if (idleMs >= warnMs && !idleWarnVisible) {
+    idleWarnVisible = true;
+    const div = document.createElement('div');
+    div.id = 'hipaaIdleWarnBanner';
+    div.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:9999;background:#042f2e;color:#ecfeff;border:2px solid #f59e0b;border-radius:12px;padding:14px 18px;max-width:360px;box-shadow:0 12px 30px rgba(0,0,0,0.3);font-size:0.84rem';
+    div.innerHTML = `<div style="font-weight:800;color:#fcd34d;margin-bottom:4px">🔒 HIPAA Automatic Logoff Warning</div><div style="margin-bottom:10px">Your clinical session will lock in under 2 minutes due to inactivity.</div><button class="ok" style="padding:7px 14px;font-size:0.8rem" onclick="touchUserActivity()">Stay Signed In</button>`;
+    document.body.appendChild(div);
+  }
+}, 15000);
+
 async function api(method, url, body) {
   const upperMethod = String(method || 'GET').toUpperCase();
   const isWrite = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(upperMethod);
-  const localVault = getLocalVaultSnapshot();
+  const vaultEnabled = isClientVaultAllowed();
+  const localVault = vaultEnabled ? getLocalVaultSnapshot() : null;
 
   const headers = {
     'Content-Type': 'application/json',
-    'X-EBA-Client-Vault': '1',
     'X-EBA-Build': EBA_CLIENT_BUILD
   };
+  if (vaultEnabled) headers['X-EBA-Client-Vault'] = '1';
   if (localVault && localVault.signature) {
     headers['X-EBA-Vault-Sig'] = localVault.signature;
   }
-  if (me && me.email) {
+  if (me && me.email && vaultEnabled) {
     headers['X-EBA-User-Email'] = me.email;
   }
 
   let payloadObj = body;
-  if (isWrite && !String(url).includes('/api/firebase/sync') && !String(url).includes('/api/logout')) {
+  if (isWrite && vaultEnabled && !String(url).includes('/api/firebase/sync') && !String(url).includes('/api/logout')) {
     payloadObj = (body && typeof body === 'object' && !Array.isArray(body)) ? { ...body } : {};
     if (localVault) {
       payloadObj._clientVault = localVault;
@@ -1750,9 +1819,7 @@ async function api(method, url, body) {
   }
   let j = await r.json().catch(() => ({}));
 
-  // If a serverless cold-start or different instance needs the client's vault on a GET/read (409, 404, or 401 when localVault exists),
-  // atomically merge the vault AND execute the route in a single /api/firebase/sync call!
-  if (!r.ok && localVault && (r.status === 409 || (upperMethod === 'GET' && (r.status === 404 || r.status === 401 || r.status === 403)))) {
+  if (!r.ok && vaultEnabled && localVault && (r.status === 409 || (upperMethod === 'GET' && (r.status === 404 || r.status === 401 || r.status === 403)))) {
     const proxyRes = await syncFirebaseVault('merge', localVault, {
       proxyMethod: upperMethod,
       proxyUrl: url,
@@ -1767,11 +1834,15 @@ async function api(method, url, body) {
   }
 
   if (!r.ok) {
-    if (r.status === 401 && me) { me = null; render(); }
+    if (r.status === 401 && me) {
+      me = null;
+      clearClientPhiStorage();
+      $app.innerHTML = loginView(j.error || 'Session expired. Please sign in again.');
+    }
     throw new Error(j.error || 'Error');
   }
 
-  if (j && typeof j === 'object' && !Array.isArray(j) && j._vaultSnapshot) {
+  if (vaultEnabled && j && typeof j === 'object' && !Array.isArray(j) && j._vaultSnapshot) {
     saveLocalVaultSnapshot(j._vaultSnapshot);
     delete j._vaultSnapshot;
   }
@@ -1796,8 +1867,17 @@ const NAV_ICONS = {
 };
 
 const NAV = {
+  SUPER_ADMIN: [
+    ['licensing', NAV_ICONS.supervision, 'HIPAA Security & Clinics HQ', 'Pilot Clinics, MFA & Audits'],
+    ['leads', NAV_ICONS.clients, 'Inbound Pilot CRM', 'Clinic Demos & Pilots'],
+    ['dashboard', NAV_ICONS.dashboard, 'Flagship KPI Dashboard', 'Platform Clinical Overview'],
+    ['clients', NAV_ICONS.clients, 'Clients Directory', 'Multi-Tenant Records'],
+    ['facility', NAV_ICONS.presentation, 'Clinic & Gym Model', '36-Month Financial Pro-Forma'],
+    ['website', NAV_ICONS.presentation, 'Public Marketing Website', 'ROI Calculator & Pilot Intake']
+  ],
   OWNER: [
     ['dashboard', NAV_ICONS.dashboard, 'KPI Dashboard', 'Business Performance & Revenue'],
+    ['licensing', NAV_ICONS.supervision, 'HIPAA Security, BAA & Team', '2FA, Invites, Sessions & Audit'],
     ['clients', NAV_ICONS.clients, 'Clients', 'Profiles, 360 Records & Snapshots'],
     ['assessments', NAV_ICONS.assessments, 'ABA Assessment Center', 'Report Templates & Smart Planner'],
     ['schedule', NAV_ICONS.schedule, 'Schedule', 'Appointments & Live Sessions'],
@@ -1884,8 +1964,8 @@ function shell(content, route) {
         <div class="brand-logo" style="cursor:pointer" onclick="go('dashboard')">
           ${brandEmblem()}
           <div>
-            <div class="brand-title">Effective Behavioral</div>
-            <div class="brand-sub">ABA Practice & Data Tracker</div>
+            <div class="brand-title">${esc(me.clinic_name || 'Effective Behavioral')}</div>
+            <div class="brand-sub">${me.role === 'SUPER_ADMIN' ? 'Vendor Revenue & SaaS HQ' : `Tenant Clinic #${me.clinic_id || 1} · ABA Record`}</div>
           </div>
         </div>
         <button type="button" class="mobile-nav-toggle" onclick="act.toggleMobileNav()" aria-label="Toggle Role & Account Menu">
@@ -1899,7 +1979,11 @@ function shell(content, route) {
           <span>Main Menu</span>
         </div>
         <div class="nav-links">
-          ${NAV[me.role].map(([r, ic, l, sub]) => `
+          ${(NAV[me.role] || NAV.OWNER).concat(
+            me.role === 'OWNER' && me.is_platform_admin
+              ? [['leads', NAV_ICONS.clients, 'Inbound Sales CRM', 'MeasurePM Leads & Demos']]
+              : []
+          ).map(([r, ic, l, sub]) => `
             <a class="${route === r ? 'on' : ''}" onclick="go('${r}')">
               <span class="nav-ic-emblem">${ic}</span>
               <div class="nav-item-text">
@@ -1922,13 +2006,16 @@ function shell(content, route) {
               <span class="user-role-badge">${esc(me.role)}</span>
             </div>
           </div>
-          <div style="font-size:0.68rem;color:#99f6e4;font-weight:600;margin-top:2px">Switch Role (1-Click):</div>
-          <div class="sidebar-role-switcher" style="grid-template-columns: repeat(4, 1fr); gap: 4px;">
-            <button class="role-switch-btn ${me.role === 'OWNER' ? 'active' : ''}" onclick="act.demoLogin('owner@eba.test')">Owner</button>
-            <button class="role-switch-btn ${me.role === 'BCBA' ? 'active' : ''}" onclick="act.demoLogin('bcba@eba.test')">BCBA</button>
-            <button class="role-switch-btn ${me.role === 'RBT' ? 'active' : ''}" onclick="act.demoLogin('rbt@eba.test')">RBT</button>
-            <button class="role-switch-btn ${me.role === 'ADMIN' ? 'active' : ''}" onclick="act.demoLogin('admin@eba.test')">Admin</button>
-          </div>
+          ${(!publicAppConfig.productionMode && (Number(me.clinic_id) || 0) <= 1) ? `
+            <div style="font-size:0.68rem;color:#99f6e4;font-weight:600;margin-top:2px">Switch Role (1-Click Demo):</div>
+            <div class="sidebar-role-switcher" style="grid-template-columns: repeat(5, 1fr); gap: 3px;">
+              <button class="role-switch-btn ${me.role === 'SUPER_ADMIN' ? 'active' : ''}" onclick="act.demoLogin('founder@eba.test')" title="Platform Vendor Super-Admin">SaaS</button>
+              <button class="role-switch-btn ${me.role === 'OWNER' ? 'active' : ''}" onclick="act.demoLogin('owner@eba.test')">Owner</button>
+              <button class="role-switch-btn ${me.role === 'BCBA' ? 'active' : ''}" onclick="act.demoLogin('bcba@eba.test')">BCBA</button>
+              <button class="role-switch-btn ${me.role === 'RBT' ? 'active' : ''}" onclick="act.demoLogin('rbt@eba.test')">RBT</button>
+              <button class="role-switch-btn ${me.role === 'ADMIN' ? 'active' : ''}" onclick="act.demoLogin('admin@eba.test')">Admin</button>
+            </div>
+          ` : ''}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:5px 8px;background:rgba(16,185,129,0.14);border:1px solid rgba(110,231,183,0.35);border-radius:8px;font-size:0.68rem;color:#ecfeff">
             <span title="Firebase Cloud Vault Project: rbt-sepia-aba">🔥 Cloud Synced</span>
             <button type="button" style="background:rgba(255,255,255,0.15);border:none;color:#fff;padding:2px 7px;border-radius:6px;font-size:0.66rem;cursor:pointer" onclick="act.manualFirebaseSync()">☁️ Save</button>
@@ -1953,6 +2040,59 @@ window.go = (r, id) => {
 // ---------- Views ----------
 
 function loginView(err, notice = '') {
+  const isProd = Boolean(publicAppConfig && publicAppConfig.productionMode);
+  if (pendingMfaChallenge) {
+    return `
+    <div class="login-container">
+      <div class="login-box">
+        <div class="login-brand">
+          ${brandEmblem('lg')}
+          <div>
+            <span class="badge sen" style="margin-bottom:4px">🔐 HIPAA TWO-FACTOR AUTHENTICATION</span>
+            <h2 style="margin:0;font-size:1.35rem;font-weight:700;color:var(--slate-900)">Verify Your Identity</h2>
+            <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">Signed in as <b>${esc(pendingMfaChallenge.email)}</b></div>
+          </div>
+        </div>
+        <div style="background:#f0fdfa;border:1.5px solid #5eead4;border-radius:10px;padding:12px 14px;margin:12px 0;font-size:0.84rem;color:#042f2e">
+          Enter the <b>6-digit code</b> from Google Authenticator, Authy, or 1Password — or enter one of your 8-character single-use recovery codes.
+        </div>
+        <label>Authenticator Code or Recovery Code</label>
+        <input id="mfa_login_code" placeholder="123456" autocomplete="one-time-code" style="font-family:var(--font-mono);font-size:1.15rem;letter-spacing:3px;text-align:center">
+        <button class="ok" style="width:100%;padding:12px;margin-top:10px;font-size:0.95rem" onclick="act.verifyMfaLogin()">✓ Verify & Enter Workspace →</button>
+        <button class="sec" style="width:100%;padding:9px;margin-top:8px;font-size:0.84rem" onclick="act.cancelMfaLogin()">← Cancel & Use Another Account</button>
+        ${err ? `<div class="err" style="text-align:center;margin-top:12px">⚠️ ${esc(err)}</div>` : ''}
+      </div>
+    </div>`;
+  }
+  if (pendingInviteToken && pendingInviteInfo) {
+    const pwHint = pendingInviteInfo.strongPasswordRequired
+      ? 'Create Password (12+ chars: uppercase, lowercase, number & symbol)'
+      : 'Create Password (min 6 characters)';
+    return `
+    <div class="login-container">
+      <div class="login-box">
+        <div class="login-brand">
+          ${brandEmblem('lg')}
+          <div>
+            <span class="badge sen" style="margin-bottom:4px">✉️ VERIFIED CLINIC INVITATION</span>
+            <h2 style="margin:0;font-size:1.35rem;font-weight:700;color:var(--slate-900)">Join ${esc(pendingInviteInfo.clinicName)}</h2>
+            <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">Invited by ${esc(pendingInviteInfo.invitedBy || 'Platform Admin')} as <b>${esc(pendingInviteInfo.role)}</b></div>
+          </div>
+        </div>
+        <div style="background:#f0fdfa;border:1.5px solid #5eead4;border-radius:10px;padding:12px 14px;margin:12px 0;font-size:0.84rem;color:#042f2e">
+          <div><b>Work Email:</b> ${esc(pendingInviteInfo.email)}</div>
+          <div><b>Assigned Role:</b> <span class="badge p">${esc(pendingInviteInfo.role)}</span> (locked to clinic tenant #${pendingInviteInfo.clinicId})</div>
+        </div>
+        <label>Your Full Name & Credentials</label>
+        <input id="inv_name" value="${esc(pendingInviteInfo.name || '')}" placeholder="Full Name">
+        <label>${pwHint}</label>
+        <input id="inv_pw" type="password" placeholder="Create secure password" autocomplete="new-password">
+        <button class="ok" style="width:100%;padding:12px;margin-top:12px;font-size:0.95rem" onclick="act.acceptStaffInvite()">✓ Accept Invitation & Enter Clinic Workspace →</button>
+        ${err ? `<div class="err" style="text-align:center;margin-top:12px">⚠️ ${esc(err)}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
   return `
   <div class="login-container">
     <div class="login-box">
@@ -1961,21 +2101,40 @@ function loginView(err, notice = '') {
         <div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
             <span class="badge p">ABA PRACTICE & CLINICAL PLATFORM</span>
-            <span class="badge tan" style="background:#dcfce7;color:#166534;border:1px solid #86efac">🔥 Firebase Cloud Connected (rbt-sepia-aba)</span>
+            <span class="badge tan" style="background:#dcfce7;color:#166534;border:1px solid #86efac">${isProd ? '🛡️ Production HIPAA Mode · 15m Idle Lock' : '🔥 Sandbox Demo · Synthetic Data Only'}</span>
           </div>
           <h2 style="margin:0;font-size:1.45rem;font-weight:700;color:var(--slate-900)">Effective Behavioral Approach</h2>
-          <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">All-in-One Data Collection, Progress Tracking & Cloud-Backed Practice Management</div>
+          <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">All-in-One Data Collection, Progress Tracking & Multi-Tenant Practice Management</div>
         </div>
       </div>
 
-      <div class="demo-pills" style="margin-top:14px;margin-bottom:16px">
+      <div onclick="window.location.href='/website.html'" style="cursor:pointer;background:linear-gradient(135deg,#d4f2ea 0%,#c7ebf6 100%);border:1.5px solid #4fb3ad;border-left:4px solid var(--primary);border-radius:var(--radius-lg);padding:11px 14px;margin:12px 0;display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <div style="min-width:0">
+          <div style="font-family:var(--font-mono);font-size:0.64rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.06em">Private HIPAA Pilot Onboarding</div>
+          <div style="font-family:var(--font-serif);font-size:0.88rem;font-weight:700;color:var(--slate-900)">Product Overview, MeasurePM Comparison & ROI</div>
+        </div>
+        <button class="ok" style="padding:7px 12px;font-size:0.78rem;white-space:nowrap;flex-shrink:0" onclick="event.stopPropagation();window.location.href='/website.html'">Visit Website →</button>
+      </div>
+
+      ${!isProd ? `
+      <div class="demo-pills" style="margin-top:10px;margin-bottom:16px">
         <div style="font-size:0.78rem;font-weight:700;color:var(--slate-700);margin-bottom:6px">Choose a Role to Log In (1-Click Demo):</div>
+        <div class="demo-pill" onclick="act.demoLogin('founder@eba.test')" style="border-color:#0f766e;background:linear-gradient(135deg,#ecfdf5 0%,#dbeafe 100%)">
+          <div style="display:flex;align-items:center;gap:12px">
+            <span class="role-emblem" style="background:linear-gradient(135deg,#042f2e,#0f766e);color:#6ee7b7">HQ</span>
+            <div>
+              <div style="font-weight:700;color:var(--slate-900)">👑 Platform Super-Admin</div>
+              <div style="font-size:0.76rem;color:var(--slate-500)">Provision pilot clinics, HIPAA audits, BAA vault & CRM</div>
+            </div>
+          </div>
+          <span class="badge sen">SUPER ADMIN</span>
+        </div>
         <div class="demo-pill" onclick="act.demoLogin('owner@eba.test')">
           <div style="display:flex;align-items:center;gap:12px">
             <span class="role-emblem" style="background:#0b5d5e;color:#fff">SJ</span>
             <div>
               <div style="font-weight:700;color:var(--slate-900)">Practice Owner (Sarah Jenkins)</div>
-              <div style="font-size:0.76rem;color:var(--slate-500)">See overall business performance and revenue</div>
+              <div style="font-size:0.76rem;color:var(--slate-500)">Clinic KPIs, 2FA/MFA security, HIPAA BAA & staff invites</div>
             </div>
           </div>
           <span class="badge p">Owner</span>
@@ -2021,21 +2180,28 @@ function loginView(err, notice = '') {
           <span class="badge att">Parent</span>
         </div>
       </div>
+      ` : ''}
 
       <div style="margin-top:12px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;padding:12px 14px">
         <div style="display:flex;gap:8px;margin-bottom:10px">
           <button type="button" class="${loginAuthTab === 'signin' ? 'ok' : 'sec'}" style="flex:1;padding:7px 10px;font-size:0.8rem" onclick="act.setLoginAuthTab('signin')">
             🔑 Sign In with Email
           </button>
+          ${!isProd ? `
           <button type="button" class="${loginAuthTab === 'register' ? 'ok' : 'sec'}" style="flex:1;padding:7px 10px;font-size:0.8rem" onclick="act.setLoginAuthTab('register')">
-            ✨ Create Account (Firebase)
+            ✨ Create Clinician Account
           </button>
+          ` : `
+          <button type="button" class="sec" style="flex:1;padding:7px 10px;font-size:0.8rem" onclick="window.location.href='/website.html#pricing'">
+            🏥 Enroll New Clinic →
+          </button>
+          `}
         </div>
 
-        ${loginAuthTab === 'register' ? `
+        ${loginAuthTab === 'register' && !isProd ? `
           <div>
             <div style="font-size:0.76rem;color:var(--slate-600);margin-bottom:8px">
-              Create a persistent account backed by <b>Firebase Auth & Cloud Vault (rbt-sepia-aba)</b>:
+              Create a clinician sandbox account (to onboard a new clinic, <a href="/website.html#pricing" style="color:var(--primary);font-weight:700">request private HIPAA pilot access →</a>):
             </div>
             <label>Full Name & Credentials</label>
             <input id="reg_name" placeholder="e.g., Jordan Taylor, BCBA" autocomplete="name">
@@ -2049,8 +2215,6 @@ function loginView(err, notice = '') {
                 <select id="reg_role">
                   <option value="BCBA">BCBA Supervisor</option>
                   <option value="RBT">RBT Therapist</option>
-                  <option value="ADMIN">Clinic Administrator</option>
-                  <option value="OWNER">Practice Owner</option>
                   <option value="PARENT">Parent / Caregiver</option>
                 </select>
               </div>
@@ -2074,9 +2238,9 @@ function loginView(err, notice = '') {
         ` : `
           <div>
             <label>Email</label>
-            <input id="em" value="bcba@eba.test" placeholder="name@practice.com" autocomplete="username">
+            <input id="em" value="${isProd ? '' : 'bcba@eba.test'}" placeholder="name@practice.com" autocomplete="username">
             <label>Password</label>
-            <input id="pw" type="password" value="password" autocomplete="current-password">
+            <input id="pw" type="password" value="${isProd ? '' : 'password'}" placeholder="Enter your password" autocomplete="current-password">
             <button style="width:100%;padding:10px;margin-top:8px" onclick="act.login()">Sign In</button>
             <div style="text-align:center;margin-top:8px">
               <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.openPasswordReset()">Forgot password? Reset via email</button>
@@ -6684,13 +6848,26 @@ async function leadsView() {
 }
 
 async function licensingView() {
-  const data = await api('GET', '/api/licensing');
+  const [data, overview, mfaStatus] = await Promise.all([
+    api('GET', '/api/licensing'),
+    api('GET', '/api/clinics/overview').catch(() => ({ clinics: [], staffSecurity: [], invites: [], recentAuditLogs: [], hipaaSummary: {}, isPlatformAdmin: false, dbEngine: 'sqlite' })),
+    api('GET', '/api/auth/mfa/status').catch(() => ({ enabled: false, recoveryCodesRemaining: 0, recommendedForRole: true }))
+  ]);
   lastLicensingData = data;
   const pLic = data.primaryLicense || {};
   const list = data.clinicLicenses || [];
   const summary = data.portfolioSummary || { totalLicenses: 0, activeCount: 0, lockedOutCount: 0, pendingAgreementsCount: 0, totalLicensingMrr: 0, totalLicensingArr: 0 };
-  const tiers = data.tiers || {};
+  const isVendorAdmin = Boolean(overview.isPlatformAdmin || data.isPlatformAdmin || (me && me.is_platform_admin));
+  const hipaa = overview.hipaaSummary || {};
+  const invites = overview.invites || [];
+  const staffSec = overview.staffSecurity || [];
+  const auditLogs = overview.recentAuditLogs || [];
+  const dbEngine = overview.dbEngine || data.dbEngine || 'sqlite';
 
+  if (licensingSubTab === 'billing') licensingSubTab = 'workspace';
+  if (!isVendorAdmin && licensingSubTab === 'portfolio') {
+    licensingSubTab = 'workspace';
+  }
   if (!selectedAgreementLicId || !list.some((l) => l.id === selectedAgreementLicId)) {
     selectedAgreementLicId = pLic.id || (list[0] && list[0].id) || 1;
   }
@@ -6698,22 +6875,26 @@ async function licensingView() {
   const ags = activeLicObj.agreements || {};
   const docObj = ags[activeAgreementDoc] || ags.msa || { title: 'Master Subscription Agreement', content: '', status: 'pending' };
   const hp = pLic.hybridPricing || { baseFee: 599, maxClients: 40, perClientFee: 15, maxSeats: 20, perSeatFee: 24, clientCapFee: 600, seatCapFee: 480, netMonthlyTotal: 1427, annualContractValue: 17124, clientUtilizationPct: 5, seatUtilizationPct: 25 };
-  const canEdit = me && (me.role === 'OWNER' || me.role === 'ADMIN');
+  const canEdit = me && (me.role === 'OWNER' || me.role === 'ADMIN' || me.role === 'SUPER_ADMIN');
 
   return `
   <div class="page-header">
     <div style="display:flex;align-items:center;gap:16px">
       ${brandEmblem('lg')}
       <div>
-        <div style="font-family:var(--font-mono);font-size:0.74rem;color:#0369a1;font-weight:800;letter-spacing:0.08em;text-transform:uppercase">COMMERCIAL B2B SAAS LICENSING · HYBRID SEAT/CLIENT CAPS & HIPAA BAA</div>
-        <h1>Clinic Software Licensing, Legal Agreements & Key Enforcement</h1>
-        <p class="page-sub">Manage B2B SaaS Master Subscription Agreements (MSA), HIPAA Business Associate Agreements (BAA), Clinical EULAs, Hybrid Base + Per-Client/Seat Caps, and Hard Lockout controls.</p>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-family:var(--font-mono);font-size:0.74rem;color:#0369a1;font-weight:800;letter-spacing:0.08em;text-transform:uppercase">${isVendorAdmin ? 'HIPAA PLATFORM GOVERNANCE · MULTI-TENANT CLINIC ONBOARDING' : 'CLINIC HIPAA SECURITY, 2FA/MFA, TEAM INVITES & BAA VAULT'}</span>
+          <span class="badge ${dbEngine === 'postgres' ? 'ok' : 'tan'}">${dbEngine === 'postgres' ? '🐘 POSTGRESQL HIPAA CLOUD' : dbEngine === 'sqlite' ? '🗄️ SQLITE LOCAL DB' : '⚡ DEMO SANDBOX DB'}</span>
+          <span class="badge p">🔒 ${hipaa.idleTimeoutMinutes || 15}m AUTO-LOCK</span>
+        </div>
+        <h1>${isVendorAdmin ? 'HIPAA Security, Pilot Clinic Provisioning & BAA HQ' : 'Clinic HIPAA Security, 2FA & Team Access'}</h1>
+        <p class="page-sub">${isVendorAdmin ? 'Provision isolated multi-tenant pilot clinics (no payment gateway required), monitor 2FA/MFA adoption, revoke compromised sessions, and inspect immutable PHI audit trails.' : 'Configure 2FA Authenticator protection, invite clinic staff with verified single-use links, revoke sessions for offboarded staff, and manage your executed HIPAA BAA.'}</p>
       </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <a href="/website.html#pricing" target="_blank" class="btn sec" style="text-decoration:none;padding:9px 14px;font-size:0.82rem">🌐 View Public Clinic Pricing Tiers</a>
-      ${canEdit ? `<button class="ok" style="padding:9px 14px;font-size:0.82rem" onclick="licensingSubTab='portfolio';showIssueLicenseForm=true;render()">+ Issue Clinic License Key</button>` : ''}
-      <button class="sec" style="padding:9px 14px;font-size:0.82rem" onclick="window.print()">🖨️ Print Agreements</button>
+      ${isVendorAdmin ? `<button class="ok" style="padding:9px 14px;font-size:0.82rem" onclick="licensingSubTab='workspace';showProvisionClinicForm=!showProvisionClinicForm;render()">🏥 Provision New Pilot Clinic</button>` : ''}
+      ${isVendorAdmin ? `<button class="sec" style="padding:9px 14px;font-size:0.82rem" onclick="licensingSubTab='portfolio';showIssueLicenseForm=true;render()">+ Issue License Key</button>` : ''}
+      <a href="/website.html" target="_blank" class="btn sec" style="text-decoration:none;padding:9px 14px;font-size:0.82rem">🌐 Public Marketing Site</a>
     </div>
   </div>
 
@@ -6731,29 +6912,29 @@ async function licensingView() {
     </div>
   ` : ''}
 
-  <!-- 4 Executive Licensing & Compliance KPI Cards -->
+  <!-- 4 Executive HIPAA & Tenant Governance KPI Cards -->
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-bottom:18px">
     <div class="stat-card ${pLic.isLockedOut ? 'bad' : 'ok'}">
       <div class="flex-between" style="margin-bottom:6px">
-        <div class="stat-label" style="margin:0">Primary Clinic License</div>
-        <span class="badge ${pLic.isLockedOut ? 'bad' : 'ok'}">${pLic.isLockedOut ? '🔒 HARD LOCKOUT' : '✓ ACTIVE KEY'}</span>
+        <div class="stat-label" style="margin:0">Clinic Tenant Status</div>
+        <span class="badge ${pLic.isLockedOut ? 'bad' : 'ok'}">${pLic.isLockedOut ? '🔒 HARD LOCKOUT' : '✓ ISOLATED ACTIVE'}</span>
       </div>
       <div class="stat" style="color:${pLic.isLockedOut ? 'var(--bad)' : 'var(--ok)'};font-size:1.35rem">${esc((pLic.tier || 'growth').toUpperCase())}</div>
-      <div class="stat-sub">Expires: <b>${esc(pLic.expires_at || '—')}</b> · Enforcement: <b>Hard Lockout</b></div>
+      <div class="stat-sub">Expires: <b>${esc(pLic.expires_at || '—')}</b> · <b>${pLic.activeClients || 0}/${pLic.max_clients || 40}</b> Clients · <b>${pLic.activeSeats || 0}/${pLic.max_seats || 20}</b> Seats</div>
     </div>
 
-    <div class="stat-card">
+    <div class="stat-card ${mfaStatus.enabled ? 'ok' : 'warn'}">
       <div class="flex-between" style="margin-bottom:6px">
-        <div class="stat-label" style="margin:0">Hybrid Client & Seat Caps</div>
-        <span class="badge p">BASE $${hp.baseFee}/MO</span>
+        <div class="stat-label" style="margin:0">HIPAA 2FA / MFA Adoption</div>
+        <span class="badge ${mfaStatus.enabled ? 'ok' : 'tan'}">${mfaStatus.enabled ? '✓ YOUR 2FA ON' : '⚠️ ENABLE 2FA'}</span>
       </div>
-      <div class="stat" style="color:var(--primary);font-size:1.35rem">${pLic.activeClients || 0}/${pLic.max_clients || 40} <span style="font-size:0.9rem;font-weight:600">Clients</span> · ${pLic.activeSeats || 0}/${pLic.max_seats || 20} <span style="font-size:0.9rem;font-weight:600">Seats</span></div>
-      <div class="stat-sub">+$${pLic.per_client_fee || 15}/client cap · +$${pLic.per_seat_fee || 24}/seat cap = <b>$${(hp.netMonthlyTotal || 0).toLocaleString()}/mo</b></div>
+      <div class="stat" style="color:var(--primary);font-size:1.35rem">${hipaa.mfaAdoptionPct || 0}% <span style="font-size:0.86rem;font-weight:600">(${hipaa.mfaEnabledUsers || 0}/${hipaa.totalStaffUsers || 0} Staff)</span></div>
+      <div class="stat-sub">RFC 6238 TOTP Authenticator + single-use recovery codes</div>
     </div>
 
     <div class="stat-card ${pLic.allAgreementsSigned ? 'ok' : 'warn'}">
       <div class="flex-between" style="margin-bottom:6px">
-        <div class="stat-label" style="margin:0">Commercial & HIPAA Contracts</div>
+        <div class="stat-label" style="margin:0">HIPAA BAA & Legal Contracts</div>
         <span class="badge ${pLic.allAgreementsSigned ? 'ok' : 'tan'}">${pLic.allAgreementsSigned ? '3/3 EXECUTED' : 'SIGNATURE NEEDED'}</span>
       </div>
       <div class="stat" style="color:var(--slate-900);font-size:1.25rem">MSA · HIPAA BAA · EULA</div>
@@ -6762,41 +6943,243 @@ async function licensingView() {
 
     <div class="stat-card ok">
       <div class="flex-between" style="margin-bottom:6px">
-        <div class="stat-label" style="margin:0">B2B Clinic Licensing ARR</div>
-        <span class="badge sen">${summary.activeCount}/${summary.totalLicenses} ACTIVE CLINICS</span>
+        <div class="stat-label" style="margin:0">Active Sessions & PHI Audits</div>
+        <span class="badge sen">${hipaa.auditLogImmutable ? 'IMMUTABLE PG' : 'APPEND LOG'}</span>
       </div>
-      <div class="stat" style="color:var(--ok);font-size:1.35rem">$${(summary.totalLicensingArr || 0).toLocaleString()}<span style="font-size:0.9rem">/yr</span></div>
-      <div class="stat-sub"><b>$${(summary.totalLicensingMrr || 0).toLocaleString()}/mo</b> MRR across ${summary.totalLicenses} licensed ABA clinics</div>
+      <div class="stat" style="color:var(--ok);font-size:1.35rem">${hipaa.activeSessionsCount || 0} <span style="font-size:0.86rem">Sessions</span></div>
+      <div class="stat-sub"><b>${hipaa.recentPhiAuditEvents || 0}</b> recent PHI access events · Browser PHI cache: <b>${hipaa.clientVaultDisabled ? 'Disabled ✓' : 'Demo Only'}</b></div>
     </div>
   </div>
 
-  <!-- 3-Tab Sub-Navigation -->
+  <!-- 4-Tab Sub-Navigation (Tenant-Aware) -->
   <div class="kpi-persona-switcher" style="margin-bottom:18px">
+    <button class="kpi-persona-tab ${licensingSubTab === 'workspace' ? 'active' : ''}" onclick="act.setLicensingSubTab('workspace')">
+      <div class="kpi-tab-icon">🛡️</div>
+      <div class="kpi-tab-text">
+        <div class="kpi-tab-title">1. HIPAA Security, 2FA, Invites &amp; Audits</div>
+        <div class="kpi-tab-sub">Authenticator 2FA, Session Revocation, Invites &amp; PHI Audit Trail</div>
+      </div>
+      <span class="badge ${licensingSubTab === 'workspace' ? 'ok' : 'sec'}">${auditLogs.length} Logs</span>
+    </button>
     <button class="kpi-persona-tab ${licensingSubTab === 'agreements' ? 'active' : ''}" onclick="act.setLicensingSubTab('agreements')">
       <div class="kpi-tab-icon">📜</div>
       <div class="kpi-tab-text">
-        <div class="kpi-tab-title">1. B2B SaaS MSA, HIPAA BAA & EULA Generator</div>
-        <div class="kpi-tab-sub">Legal Contract Templates, 21 CFR e-Signatures & PDF Export</div>
+        <div class="kpi-tab-title">2. MSA, HIPAA BAA &amp; EULA Contracts</div>
+        <div class="kpi-tab-sub">Legal Contract Templates, 21 CFR e-Signatures &amp; Print</div>
       </div>
       <span class="badge ${licensingSubTab === 'agreements' ? 'p' : 'sec'}">3 Contracts</span>
     </button>
     <button class="kpi-persona-tab ${licensingSubTab === 'overview' ? 'active' : ''}" onclick="act.setLicensingSubTab('overview')">
       <div class="kpi-tab-icon">🔑</div>
       <div class="kpi-tab-text">
-        <div class="kpi-tab-title">2. Hybrid Pricing Caps & Hard Lockout Control</div>
-        <div class="kpi-tab-sub">HMAC-SHA256 Key Vault, Client/Seat Caps & Lockout Simulator</div>
+        <div class="kpi-tab-title">3. License Key, Caps &amp; Lockout</div>
+        <div class="kpi-tab-sub">HMAC-SHA256 Key Vault, Client/Seat Caps</div>
       </div>
       <span class="badge ${pLic.isLockedOut ? 'bad' : 'ok'}">${pLic.isLockedOut ? 'Locked' : 'Active'}</span>
     </button>
+    ${isVendorAdmin ? `
     <button class="kpi-persona-tab ${licensingSubTab === 'portfolio' ? 'active' : ''}" onclick="act.setLicensingSubTab('portfolio')">
       <div class="kpi-tab-icon">🏢</div>
       <div class="kpi-tab-text">
-        <div class="kpi-tab-title">3. B2B Clinic License Portfolio (${list.length})</div>
-        <div class="kpi-tab-sub">Provision Clinic Tenants, Convert CRM Leads & Track Renewals</div>
+        <div class="kpi-tab-title">4. All Onboarded Clinics (${list.length})</div>
+        <div class="kpi-tab-sub">Multi-Tenant Pilot &amp; Active Clinic Directory</div>
       </div>
-      <span class="badge ${licensingSubTab === 'portfolio' ? 'sen' : 'sec'}">$${Math.round((summary.totalLicensingMrr || 0) / 1000)}k MRR</span>
+      <span class="badge ${licensingSubTab === 'portfolio' ? 'sen' : 'sec'}">${summary.activeCount}/${list.length} Active</span>
     </button>
+    ` : ''}
   </div>
+
+  ${licensingSubTab === 'workspace' ? `
+    <!-- TAB 1: WHITE-GLOVE PILOT CLINIC PROVISIONING, 2FA/MFA, INVITES, SESSION REVOCATION & HIPAA AUDITS -->
+    ${isVendorAdmin && showProvisionClinicForm ? `
+      <div class="card" style="background:#f0fdfa;border:2px solid #0d9488;margin-bottom:16px">
+        <div class="flex-between" style="margin-bottom:10px">
+          <h3 style="margin:0;color:#0f766e">🏥 White-Glove Pilot Clinic Onboarding (No Payment System Required)</h3>
+          <button class="sec" style="padding:4px 10px" onclick="showProvisionClinicForm=false;render()">✕</button>
+        </div>
+        <p style="margin:0 0 12px;font-size:0.83rem;color:var(--slate-600)">Creates an isolated multi-tenant clinic workspace, issues a unique HMAC-SHA256 license key, and generates a private 7-day <b>Clinic Owner Invite Link</b> so the Owner sets their own HIPAA password and 2FA.</p>
+        <div class="row">
+          <div><label>Clinic Legal Name *</label><input id="prov_clinic" placeholder="e.g. Sunrise Pediatric ABA, LLC"></div>
+          <div><label>Practice Owner Full Name *</label><input id="prov_owner" placeholder="e.g. Dr. Elena Alvarez, BCBA-D"></div>
+          <div><label>Owner Work Email *</label><input id="prov_email" type="email" placeholder="elena@sunriseaba.org"></div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Tier &amp; Capacity Profile</label>
+            <select id="prov_tier">
+              <option value="starter">Starter Clinic (15 Clients / 8 Seats)</option>
+              <option value="growth" selected>Growth Practice (40 Clients / 20 Seats)</option>
+              <option value="enterprise">Enterprise Multi-Site (100 Clients / 50 Seats)</option>
+            </select>
+          </div>
+          <div>
+            <label>Onboarding Track</label>
+            <select id="prov_status">
+              <option value="pilot" selected>Controlled HIPAA Pilot</option>
+              <option value="active">Full Production Clinic</option>
+            </select>
+          </div>
+          <div style="display:flex;align-items:flex-end;padding-bottom:6px">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;margin:0">
+              <input type="checkbox" id="prov_baa_done" style="width:18px;height:18px"> Offline BAA/MSA Already Executed
+            </label>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px">
+          <button class="ok" onclick="act.provisionPilotClinic()">🏥 Provision Isolated Clinic &amp; Generate Owner Invite →</button>
+        </div>
+      </div>
+    ` : ''}
+
+    ${lastProvisionedOwnerInviteUrl ? `
+      <div class="card" style="background:#ecfdf5;border:2px solid #10b981;margin-bottom:16px">
+        <div style="font-weight:800;color:#065f46;margin-bottom:6px">✅ New Isolated Pilot Clinic Provisioned — Send This Private Owner Invite Link:</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input readonly value="${esc(lastProvisionedOwnerInviteUrl)}" style="font-family:var(--font-mono);font-size:0.78rem;margin:0;background:#fff">
+          <button class="ok" style="white-space:nowrap;padding:8px 14px" onclick="navigator.clipboard?.writeText('${esc(lastProvisionedOwnerInviteUrl)}');alert('Clinic Owner invite link copied!')">📋 Copy Link</button>
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="row" style="align-items:flex-start">
+      <!-- My Account 2FA / Authenticator Setup Card -->
+      <div class="card" style="flex:1">
+        <div class="flex-between" style="margin-bottom:8px">
+          <div>
+            <h3 style="margin:0 0 2px">🔐 Two-Factor Authentication (HIPAA §164.312(d))</h3>
+            <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Protect clinical PHI with Google Authenticator, Authy, or 1Password (RFC 6238 TOTP).</p>
+          </div>
+          <span class="badge ${mfaStatus.enabled ? 'ok' : 'warn'}">${mfaStatus.enabled ? '✓ ENABLED' : 'NOT ENABLED'}</span>
+        </div>
+
+        ${mfaStatus.enabled ? `
+          <div style="background:#ecfdf5;border:1.5px solid #34d399;border-radius:10px;padding:12px;font-size:0.84rem;color:#065f46;margin-bottom:10px">
+            <b>2FA is active on ${esc(me.email)}.</b> Single-use recovery codes remaining: <b>${mfaStatus.recoveryCodesRemaining}</b>.
+          </div>
+          ${lastMfaRecoveryCodes ? `
+            <div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:12px;margin-bottom:10px;font-size:0.8rem">
+              <b style="color:#92400e">⚠️ Save These 8 One-Time Recovery Codes Now (Shown Once):</b>
+              <div style="font-family:var(--font-mono);display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:8px;color:#0f172a">
+                ${lastMfaRecoveryCodes.map((c) => `<div style="background:#fff;padding:4px 8px;border-radius:6px;border:1px solid #fde68a">${esc(c)}</div>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <button class="sec" style="font-size:0.8rem" onclick="act.disableMfa()">Disable 2FA (Requires Password + Code)</button>
+        ` : pendingMfaSetup ? `
+          <div style="background:#f8fafc;border:1.5px solid #94a3b8;border-radius:10px;padding:12px;margin-bottom:10px;font-size:0.82rem">
+            <div style="font-weight:700;margin-bottom:6px">Step 1: Add this secret key to your Authenticator App:</div>
+            <div style="font-family:var(--font-mono);font-size:0.95rem;background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;letter-spacing:2px;margin-bottom:8px">${esc(pendingMfaSetup.secret)}</div>
+            <div style="font-size:0.74rem;color:var(--slate-500);word-break:break-all;margin-bottom:10px">URI: <code>${esc(pendingMfaSetup.otpauthUrl)}</code></div>
+            <label>Step 2: Enter 6-Digit Code from Authenticator App</label>
+            <div style="display:flex;gap:8px;margin-top:4px">
+              <input id="mfa_confirm_code" placeholder="123456" style="font-family:var(--font-mono);margin:0">
+              <button class="ok" style="white-space:nowrap" onclick="act.confirmMfaEnable()">✓ Activate 2FA</button>
+            </div>
+          </div>
+        ` : `
+          <button class="ok" style="width:100%" onclick="act.startMfaSetup()">🔐 Set Up 2FA Authenticator App →</button>
+        `}
+      </div>
+
+      <!-- Invite Team Members Card -->
+      <div class="card" style="flex:1">
+        <div class="flex-between" style="margin-bottom:8px">
+          <div>
+            <h3 style="margin:0 0 2px">✉️ Invite Clinic Staff (Invite-Only Security)</h3>
+            <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Generate verified, single-use staff invite links locked to clinic #${me.clinic_id || 1} (${pLic.activeSeats || 0}/${pLic.max_seats || 20} seats).</p>
+          </div>
+        </div>
+        <div class="row">
+          <div><label>Staff Full Name *</label><input id="inv_new_name" placeholder="e.g. Jordan Lee, RBT"></div>
+          <div><label>Work Email *</label><input id="inv_new_email" type="email" placeholder="jordan@clinic.com"></div>
+          <div>
+            <label>Assigned Role</label>
+            <select id="inv_new_role">
+              <option value="RBT">RBT Therapist</option>
+              <option value="BCBA">BCBA Supervisor</option>
+              <option value="ADMIN">Clinic Administrator</option>
+              <option value="PARENT">Parent / Caregiver</option>
+            </select>
+          </div>
+        </div>
+        <button class="ok" style="margin-top:8px;width:100%" onclick="act.createStaffInvite()">🔗 Generate Secure Staff Invite Link</button>
+
+        ${lastGeneratedInviteUrl ? `
+          <div style="margin-top:12px;padding:12px;border-radius:10px;background:#ecfdf5;border:1.5px solid #10b981;font-size:0.82rem">
+            <div style="font-weight:700;color:#065f46;margin-bottom:4px">✓ Share this 7-day private invite link:</div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input readonly value="${esc(lastGeneratedInviteUrl)}" style="font-family:var(--font-mono);font-size:0.76rem;margin:0;background:#fff">
+              <button class="sec" style="white-space:nowrap;padding:8px 12px" onclick="navigator.clipboard?.writeText('${esc(lastGeneratedInviteUrl)}');alert('Invite link copied to clipboard!')">📋 Copy</button>
+            </div>
+          </div>
+        ` : ''}
+
+        ${invites.length ? `
+          <div class="table-responsive" style="margin-top:14px">
+            <table>
+              <thead><tr><th>Invitee</th><th>Role</th><th>Status</th></tr></thead>
+              <tbody>
+                ${invites.slice(0, 8).map((inv) => `
+                  <tr>
+                    <td><b>${esc(inv.name)}</b><div style="font-size:0.75rem;color:var(--slate-500)">${esc(inv.email)}</div></td>
+                    <td><span class="badge p">${esc(inv.role)}</span></td>
+                    <td><span class="badge ${inv.accepted_at ? 'ok' : 'warn'}">${inv.accepted_at ? '✓ Joined' : '⏳ Pending'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+
+    <div class="row" style="align-items:flex-start;margin-top:14px">
+      <!-- Staff Session Governance & Instant Offboarding Revocation -->
+      <div class="card" style="flex:1">
+        <h3 style="margin:0 0 4px">👥 Staff 2FA Status &amp; Instant Session Revocation</h3>
+        <p style="margin:0 0 12px;font-size:0.82rem;color:var(--slate-500)">Immediately lock out a lost clinic tablet or offboarded RBT across all active devices.</p>
+        <div class="table-responsive">
+          <table>
+            <thead><tr><th>Clinician</th><th>Role</th><th>2FA</th><th>Sessions</th><th>Action</th></tr></thead>
+            <tbody>
+              ${staffSec.map((st) => `
+                <tr>
+                  <td><b>${esc(st.name)}</b><div style="font-size:0.74rem;color:var(--slate-500)">${esc(st.email)}</div></td>
+                  <td><span class="badge p">${esc(st.role)}</span></td>
+                  <td><span class="badge ${st.mfa_enabled ? 'ok' : 'tan'}">${st.mfa_enabled ? '✓ 2FA' : 'Off'}</span></td>
+                  <td style="font-family:var(--font-mono);font-weight:700">${st.active_sessions}</td>
+                  <td><button class="sec" style="padding:4px 9px;font-size:0.74rem" onclick="act.revokeStaffSessions(${st.id}, '${esc(st.name)}')">🔒 Revoke</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- HIPAA Immutable PHI & Access Audit Trail -->
+      <div class="card" style="flex:1">
+        <h3 style="margin:0 0 4px">📋 HIPAA Audit Trail (§164.312(b))</h3>
+        <p style="margin:0 0 12px;font-size:0.82rem;color:var(--slate-500)">Append-only record of PHI reads, exports, logins, 2FA events, and 403 access denials.</p>
+        ${auditLogs.length ? `
+          <div class="table-responsive" style="max-height:320px;overflow-y:auto">
+            <table>
+              <thead><tr><th>UTC Time</th><th>Actor</th><th>Action</th><th>Outcome</th></tr></thead>
+              <tbody>
+                ${auditLogs.slice(0, 20).map((a) => `
+                  <tr>
+                    <td style="font-family:var(--font-mono);font-size:0.72rem;white-space:nowrap">${esc(String(a.ts || '').slice(0, 19).replace('T', ' '))}</td>
+                    <td><div style="font-weight:700;font-size:0.8rem">${esc(a.user_name || 'System')}</div><div style="font-size:0.72rem;color:var(--slate-500)">${esc(a.details || '')}</div></td>
+                    <td><code>${esc(a.action)}</code>${Number(a.phi_access) === 1 ? ' <span class="badge p">PHI</span>' : ''}</td>
+                    <td><span class="badge ${a.outcome === 'DENIED' ? 'bad' : 'ok'}">${esc(a.outcome || 'SUCCESS')}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<p style="color:var(--slate-500);font-size:0.85rem">No audit events recorded yet.</p>'}
+      </div>
+    </div>
+  ` : ''}
 
   ${licensingSubTab === 'agreements' ? `
     <!-- TAB 1: COMMERCIAL & LEGAL LICENSING TEMPLATES (MSA, HIPAA BAA, CLINICAL EULA) -->
@@ -10411,17 +10794,47 @@ const act = {
   }),
   login: safe(async () => {
     try {
-      me = await api('POST', '/api/login', { email: val('em'), password: val('pw') });
-      location.hash = me.role === 'PARENT' ? 'clients' : 'dashboard';
+      const res = await api('POST', '/api/login', { email: val('em'), password: val('pw') });
+      if (res && res.mfa_required && res.mfa_challenge) {
+        pendingMfaChallenge = { challenge: res.mfa_challenge, email: res.email, name: res.name };
+        $app.innerHTML = loginView();
+        return;
+      }
+      me = res;
+      touchUserActivity();
+      location.hash = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
   }),
+  verifyMfaLogin: safe(async () => {
+    try {
+      const code = val('mfa_login_code').trim();
+      if (!code) { $app.innerHTML = loginView('Please enter your 6-digit authenticator code.'); return; }
+      const res = await api('POST', '/api/auth/mfa/verify', { mfa_challenge: pendingMfaChallenge.challenge, code });
+      pendingMfaChallenge = null;
+      me = res;
+      touchUserActivity();
+      location.hash = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
+      render();
+    } catch (e) { $app.innerHTML = loginView(e.message); }
+  }),
+  cancelMfaLogin: () => {
+    pendingMfaChallenge = null;
+    $app.innerHTML = loginView();
+  },
   demoLogin: safe(async (email) => {
     try {
-      me = await api('POST', '/api/login', { email, password: 'password' });
+      const res = await api('POST', '/api/login', { email, password: 'password' });
+      if (res && res.mfa_required && res.mfa_challenge) {
+        pendingMfaChallenge = { challenge: res.mfa_challenge, email: res.email, name: res.name };
+        $app.innerHTML = loginView();
+        return;
+      }
+      me = res;
+      touchUserActivity();
       kpiPersona = null;
       mobileNavOpen = false;
-      location.hash = me.role === 'PARENT' ? 'clients' : 'dashboard';
+      location.hash = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
       render();
     } catch (e) {
       if (!me) {
@@ -10431,7 +10844,19 @@ const act = {
       }
     }
   }),
-  logout: safe(async () => { await api('POST', '/api/logout'); me = null; kpiPersona = null; mobileNavOpen = false; location.hash = ''; render(); }),
+  logout: safe(async () => {
+    await api('POST', '/api/logout');
+    me = null;
+    pendingMfaChallenge = null;
+    pendingMfaSetup = null;
+    lastMfaRecoveryCodes = null;
+    kpiPersona = null;
+    mobileNavOpen = false;
+    hideIdleWarningBanner();
+    clearClientPhiStorage();
+    location.hash = '';
+    render();
+  }),
   setKpiPersona: (p) => {
     kpiPersona = p;
     render();
@@ -10578,6 +11003,86 @@ const act = {
     selectedAgreementLicId = res.id;
     licensingSubTab = 'agreements';
     go('licensing');
+  }),
+  provisionPilotClinic: safe(async () => {
+    const clinic_name = val('prov_clinic').trim();
+    const owner_name = val('prov_owner').trim();
+    const owner_email = val('prov_email').trim();
+    if (!clinic_name || !owner_name || !owner_email) {
+      return alert('Please enter Clinic Legal Name, Practice Owner Full Name, and Owner Work Email.');
+    }
+    const tier = val('prov_tier') || 'growth';
+    const onboarding_status = val('prov_status') || 'pilot';
+    const baa_executed_offline = Boolean((document.getElementById('prov_baa_done') || {}).checked);
+    const res = await api('POST', '/api/clinics/provision', {
+      clinic_name, owner_name, owner_email, tier, onboarding_status, baa_executed_offline
+    });
+    showProvisionClinicForm = false;
+    lastProvisionedOwnerInviteUrl = res.ownerInviteUrl || '';
+    alert(`🏥 Isolated Pilot Clinic Provisioned!\nClinic: ${clinic_name}\nLicense Key: ${res.license ? res.license.license_key : ''}\n\nShare the 7-day Owner Invite Link shown at the top of the page.`);
+    render();
+  }),
+  startMfaSetup: safe(async () => {
+    pendingMfaSetup = await api('POST', '/api/auth/mfa/setup', {});
+    lastMfaRecoveryCodes = null;
+    render();
+  }),
+  confirmMfaEnable: safe(async () => {
+    const code = val('mfa_confirm_code').trim();
+    if (!code) return alert('Enter the 6-digit code from your authenticator app.');
+    const res = await api('POST', '/api/auth/mfa/enable', { code });
+    pendingMfaSetup = null;
+    lastMfaRecoveryCodes = res.recoveryCodes || [];
+    if (me) me.mfa_enabled = true;
+    alert('🔐 2FA / Authenticator Protection Enabled!\nSave the 8 one-time recovery codes shown on screen.');
+    render();
+  }),
+  disableMfa: safe(async () => {
+    const password = prompt('Confirm your current password to disable 2FA:');
+    if (!password) return;
+    const code = prompt('Enter a current 6-digit authenticator code (or recovery code):');
+    if (!code) return;
+    await api('POST', '/api/auth/mfa/disable', { password, code });
+    lastMfaRecoveryCodes = null;
+    if (me) me.mfa_enabled = false;
+    alert('2FA disabled on your account.');
+    render();
+  }),
+  revokeStaffSessions: safe(async (staffId, staffName) => {
+    if (!confirm(`Immediately revoke all active clinical sessions for ${staffName}? They will be signed out on all tablets/browsers.`)) return;
+    const res = await api('POST', `/api/staff/${staffId}/revoke-sessions`, {});
+    alert(`🔒 Revoked ${res.revokedCount} active session(s) for ${staffName}.`);
+    render();
+  }),
+  createStaffInvite: safe(async () => {
+    const name = val('inv_new_name').trim();
+    const email = val('inv_new_email').trim();
+    const role = val('inv_new_role') || 'RBT';
+    if (!name || !email) return alert('Enter both staff name and work email.');
+    const res = await api('POST', '/api/invites', { name, email, role });
+    lastGeneratedInviteUrl = res.inviteUrl;
+    render();
+  }),
+  acceptStaffInvite: safe(async () => {
+    const name = val('inv_name').trim();
+    const password = val('inv_pw');
+    const minLen = (pendingInviteInfo && pendingInviteInfo.strongPasswordRequired) ? 12 : 6;
+    if (!name || password.length < minLen) {
+      $app.innerHTML = loginView(`Please enter your name and a password of at least ${minLen} characters.`);
+      return;
+    }
+    try {
+      const res = await api('POST', `/api/invites/${encodeURIComponent(pendingInviteToken)}/accept`, { name, password });
+      pendingInviteToken = '';
+      pendingInviteInfo = null;
+      try { window.history.replaceState({}, '', '/'); } catch {}
+      me = res;
+      touchUserActivity();
+      location.hash = me.role === 'PARENT' ? 'clients' : 'dashboard';
+      render();
+    } catch (e) {
+      $app.innerHTML = loginView(e.message);
+    }
   }),
   addClient: safe(async () => {
     const r = await api('POST', '/api/clients', {
@@ -12687,7 +13192,36 @@ async function render() {
     window.location.href = '/website.html';
     return;
   }
-  if (!firebaseBootRestored) {
+  if (!publicConfigLoaded) {
+    publicConfigLoaded = true;
+    try {
+      const cfgRes = await fetch('/api/config/public');
+      if (cfgRes.ok) publicAppConfig = await cfgRes.json();
+    } catch {}
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const invTok = qs.get('invite');
+      if (invTok) {
+        const invRes = await fetch(`/api/invites/${encodeURIComponent(invTok)}`);
+        if (invRes.ok) {
+          pendingInviteToken = invTok;
+          pendingInviteInfo = await invRes.json();
+        }
+      }
+    } catch {}
+  }
+  if (pendingInviteToken && pendingInviteInfo) {
+    $app.innerHTML = loginView();
+    return;
+  }
+  if (!me) {
+    try { me = await api('GET', '/api/me'); } catch {
+      if (rawRoute === 'presentation') { $app.innerHTML = presentationView(); return; }
+      $app.innerHTML = loginView();
+      return;
+    }
+  }
+  if (!firebaseBootRestored && me && me.role !== 'PARENT' && isClientVaultAllowed()) {
     firebaseBootRestored = true;
     try {
       const parsed = getLocalVaultSnapshot();
@@ -12698,14 +13232,8 @@ async function render() {
       }
     } catch {}
   }
-  if (!me) {
-    try { me = await api('GET', '/api/me'); } catch {
-      if (rawRoute === 'presentation') { $app.innerHTML = presentationView(); return; }
-      $app.innerHTML = loginView();
-      return;
-    }
-  }
-  const [route, id] = (location.hash.slice(1) || (me.role === 'PARENT' ? 'clients' : 'dashboard')).split('/');
+  const defaultRoute = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
+  const [route, id] = (location.hash.slice(1) || defaultRoute).split('/');
   try {
     let html;
     if (route === 'dashboard') html = await dashboardView();

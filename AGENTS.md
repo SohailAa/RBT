@@ -31,7 +31,7 @@ The 8 interconnected data pillars are:
 ## Non-Negotiable Engineering Rules
 1. **Zero Real PHI**: Never write or commit real client health information. Use only synthetic demo data.
 2. **Clinical Guardrails**: Every AI-generated story, plan, or note is generated as a `draft` and CANNOT be shared with parents or billed until a BCBA signs/approves it.
-3. **Zero Runtime Dependencies**: Maintain the zero-npm-dependency lightweight architecture (Node 24 built-ins + native web frontend).
+3. **Minimal Runtime Dependencies**: Maintain the ultra-lightweight Node 24 built-ins + native web frontend architecture. Only the official PostgreSQL driver (`pg`, listed under `optionalDependencies`) is permitted for HIPAA Cloud SQL production connectivity; local SQLite dev/tests and RFC 6238 MFA/TOTP remain zero-dependency.
 4. **Definition of Done**:
    - `node test.js` must pass 100% cleanly.
    - Code must be tested with both native `node:sqlite` and cloud-fallback `MemoryDB`.

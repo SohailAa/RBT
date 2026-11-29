@@ -827,15 +827,25 @@
     <div class="section-kicker">03B / Commercial B2B SaaS Licensing</div>
     <h2 class="section-heading">Transparent Hybrid Clinic Licensing &amp; Built-In Legal Safeguards</h2>
     <p class="section-lead">
-      Every EBA commercial license combines a predictable <b>Base Clinic Platform Fee</b> with scalable <b>Active Client Census</b> and <b>Clinician Seat Caps</b>—backed by an executable <b>B2B SaaS Master Subscription Agreement (MSA)</b>, <b>HIPAA Business Associate Agreement (BAA)</b>, and <b>Clinical EULA</b>. Save 15% with annual billing.
+      Every EBA commercial license combines a predictable <b>Base Clinic Platform Fee</b> with scalable <b>Active Client Census</b> and <b>Clinician Seat Caps</b>—backed by an executable <b>B2B SaaS Master Subscription Agreement (MSA)</b>, <b>HIPAA Business Associate Agreement (BAA)</b>, and <b>Clinical EULA</b>. Apply below for private HIPAA-compliant pilot onboarding.
     </p>
+
+    <!-- Billing Cycle Toggle + HIPAA Pilot Banner -->
+    <div style="display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:28px">
+      <div style="display:inline-flex;background:#e2f3f0;border:1.5px solid #5ab5b0;border-radius:999px;padding:4px;gap:4px">
+        <button id="cycleBtnAnnual" type="button" class="ok" style="border-radius:999px;padding:8px 18px;font-size:0.84rem" onclick="setPricingCycle('annual')">Annual Agreement · Save 15%</button>
+        <button id="cycleBtnMonthly" type="button" class="sec" style="border-radius:999px;padding:8px 18px;font-size:0.84rem;background:transparent;border-color:transparent;box-shadow:none" onclick="setPricingCycle('monthly')">Monthly Flexible</button>
+      </div>
+      <span id="hipaaModeBadge" class="badge sen" style="padding:6px 12px">🛡️ HIPAA BAA &amp; White-Glove Clinic Onboarding</span>
+    </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px;margin-bottom:28px">
       <!-- Starter Tier -->
       <div style="background:#fff;border:1.5px solid var(--slate-300);border-radius:var(--radius-xl);padding:28px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;justify-content:space-between">
         <div>
-          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.06em">Starter Clinic</div>
-          <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px">$299<span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo base</span></div>
+          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.06em">Starter Clinic · Private Pilot</div>
+          <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px"><span id="priceStarterVal">$681</span><span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo est.</span></div>
+          <div id="priceStarterSub" style="font-size:0.8rem;color:#047857;font-weight:700;margin-bottom:6px">$299 base + 15 clients + 8 seats (15% annual discount)</div>
           <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:18px">Ideal for boutique &amp; newly launching pediatric ABA clinics</div>
           <div style="border-top:1px solid var(--slate-200);padding-top:14px;font-size:0.86rem;line-height:1.85;color:var(--slate-800)">
             <div>✓ <b>Up to 15 Active Clients</b> included (+$18/mo per extra client)</div>
@@ -845,15 +855,16 @@
             <div>✓ Counter-Signed <b>HIPAA BAA</b>, <b>B2B MSA</b> &amp; <b>Clinical EULA</b></div>
           </div>
         </div>
-        <button class="sec" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal()">Request Starter License →</button>
+        <button class="ok" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal('Starter Clinic Plan')">Request Starter Pilot Access →</button>
       </div>
 
       <!-- Growth Tier -->
       <div style="background:linear-gradient(180deg,#f0fdfa 0%,#ffffff 38%);border:2.5px solid #0d9488;border-radius:var(--radius-xl);padding:28px;box-shadow:var(--shadow-md);position:relative;display:flex;flex-direction:column;justify-content:space-between">
         <div style="position:absolute;top:-12px;right:20px;background:#0d9488;color:#fff;font-family:var(--font-mono);font-size:0.7rem;font-weight:700;padding:4px 12px;border-radius:999px;text-transform:uppercase;letter-spacing:0.05em">Most Popular Flagship</div>
         <div>
-          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:0.06em">Growth Practice</div>
-          <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px">$599<span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo base</span></div>
+          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:0.06em">Growth Practice · Private Pilot</div>
+          <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px"><span id="priceGrowthVal">$1,427</span><span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo est.</span></div>
+          <div id="priceGrowthSub" style="font-size:0.8rem;color:#047857;font-weight:700;margin-bottom:6px">$599 base + 40 clients + 20 seats (15% annual discount)</div>
           <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:18px">Built for established center-based &amp; hybrid ABA practices</div>
           <div style="border-top:1px solid #99f6e4;padding-top:14px;font-size:0.86rem;line-height:1.85;color:var(--slate-800)">
             <div>✓ <b>Up to 40 Active Clients</b> included (+$15/mo per extra client)</div>
@@ -863,24 +874,25 @@
             <div>✓ Physical Clinic &amp; Sensory Gym 36-Month Financial Pro-Forma</div>
           </div>
         </div>
-        <button class="ok" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal()">Provision Growth License →</button>
+        <button class="ok" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal('Growth Practice Plan')">Request Growth Pilot Access →</button>
       </div>
 
       <!-- Enterprise Tier -->
       <div style="background:#fff;border:1.5px solid var(--slate-300);border-radius:var(--radius-xl);padding:28px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;justify-content:space-between">
         <div>
-          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#4f46e5;text-transform:uppercase;letter-spacing:0.06em">Enterprise Multi-Site</div>
+          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#4f46e5;text-transform:uppercase;letter-spacing:0.06em">Enterprise Multi-Site · Dedicated Cloud</div>
           <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px">$1,199<span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo base</span></div>
+          <div style="font-size:0.8rem;color:#4338ca;font-weight:700;margin-bottom:6px">Custom Multi-Site BAA &amp; Dedicated Onboarding</div>
           <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:18px">Multi-facility behavioral health groups &amp; regional networks</div>
           <div style="border-top:1px solid var(--slate-200);padding-top:14px;font-size:0.86rem;line-height:1.85;color:var(--slate-800)">
             <div>✓ <b>Up to 100 Active Clients</b> included (+$12/mo per extra client)</div>
             <div>✓ <b>Up to 50 Staff Seats</b> included (+$19/mo per extra BCBA/RBT)</div>
             <div>✓ Dedicated Cryptographic HMAC-SHA256 License Key Vault</div>
-            <div>✓ Executive P&amp;L, Multi-Payer CPT Utilization &amp; CRM Pipeline</div>
-            <div>✓ Custom Legal Exhibits, Priority SLA (99.9% Uptime) &amp; Audit Logs</div>
+            <div>✓ Executive P&amp;L, Multi-Payer CPT Utilization &amp; Audit Exports</div>
+            <div>✓ Custom Legal Exhibits, Priority SLA (99.95% Uptime) &amp; MFA</div>
           </div>
         </div>
-        <button class="sec" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal()">Contact Enterprise Licensing →</button>
+        <button class="sec" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal('Enterprise Multi-Site')">Schedule Enterprise Architecture Review →</button>
       </div>
     </div>
 
@@ -1154,7 +1166,13 @@
       document.getElementById('statDollars').textContent = `$${dollarValue.toLocaleString()}`;
     }
 
-    function openLeadModal() {
+    function openLeadModal(planHint) {
+      if (planHint) {
+        const notesEl = document.getElementById('leadNotes');
+        if (notesEl && !notesEl.value.trim()) {
+          notesEl.value = `Interested in ${planHint} (${currentPricingCycle} agreement) — requesting HIPAA pilot onboarding walkthrough.`;
+        }
+      }
       document.getElementById('leadModal').classList.add('open');
     }
 
@@ -1205,6 +1223,48 @@
         btn.textContent = 'Try Again';
       }
     }
+
+    let currentPricingCycle = 'annual';
+
+    function setPricingCycle(cycle) {
+      currentPricingCycle = cycle === 'monthly' ? 'monthly' : 'annual';
+      const isAnn = currentPricingCycle === 'annual';
+      const btnA = document.getElementById('cycleBtnAnnual');
+      const btnM = document.getElementById('cycleBtnMonthly');
+      if (btnA && btnM) {
+        btnA.className = isAnn ? 'ok' : 'sec';
+        btnA.style.background = isAnn ? '' : 'transparent';
+        btnA.style.borderColor = isAnn ? '' : 'transparent';
+        btnM.className = !isAnn ? 'ok' : 'sec';
+        btnM.style.background = !isAnn ? '' : 'transparent';
+        btnM.style.borderColor = !isAnn ? '' : 'transparent';
+      }
+      // Starter: 299 + 15*18 (270) + 8*29 (232) = 801/mo gross -> 681/mo annual
+      // Growth: 599 + 40*15 (600) + 20*24 (480) = 1679/mo gross -> 1427/mo annual
+      document.getElementById('priceStarterVal').textContent = isAnn ? '$681' : '$801';
+      document.getElementById('priceStarterSub').textContent = isAnn
+        ? '$299 base + 15 clients + 8 seats (15% annual discount · $8,172/yr)'
+        : '$299 base + 15 clients + 8 seats (monthly flexible agreement)';
+      document.getElementById('priceGrowthVal').textContent = isAnn ? '$1,427' : '$1,679';
+      document.getElementById('priceGrowthSub').textContent = isAnn
+        ? '$599 base + 40 clients + 20 seats (15% annual discount · $17,124/yr)'
+        : '$599 base + 40 clients + 20 seats (monthly flexible agreement)';
+    }
+
+    // Boot: detect public config (hide demo sandbox and direct demo links in HIPAA production mode)
+    (async function initPublicMarketingConfig() {
+      try {
+        const cfg = await (await fetch('/api/config/public')).json();
+        const badge = document.getElementById('hipaaModeBadge');
+        if (badge && cfg && cfg.productionMode) {
+          badge.textContent = '🛡️ HIPAA Production Cloud Active · Invite-Only Clinic Onboarding';
+        }
+        if (cfg && cfg.productionMode) {
+          const sb = document.getElementById('sandbox');
+          if (sb) sb.style.display = 'none';
+        }
+      } catch (e) {}
+    })();
 
     async function directLogin(email) {
       try {
