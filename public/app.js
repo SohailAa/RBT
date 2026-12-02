@@ -1649,7 +1649,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261202_1';
+const EBA_CLIENT_BUILD = '20261202_2';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3067,7 +3067,7 @@ function renderAdminKpi(d) {
               <td><b>${esc(m.clientName)}</b></td>
               <td>${esc(m.staffName)}</td>
               <td>${esc(m.date)}</td>
-              <td style="font-weight:600;color:${m.isDelinquent ? 'var(--bad)' : 'var(--slate-700)'}">${m.elapsedHours} hrs ago</td>
+              <td style="font-weight:600;color:${m.isDelinquent ? 'var(--bad)' : 'var(--slate-700)'}">${m.elapsedHours >= 48 ? `${Math.round(m.elapsedHours / 24)} days ago` : `${m.elapsedHours} hr${m.elapsedHours === 1 ? '' : 's'} ago`}</td>
               <td>
                 <span class="tag ${m.isDelinquent ? 'bad' : 'draft'}">
                   ${m.isDelinquent ? 'Overdue (>24h)' : 'Due Soon'}
@@ -13794,6 +13794,58 @@ async function assessmentCenterView(id) {
   `;
 }
 
+function enhanceResponsiveTables(root) {
+  if (!root || typeof document === 'undefined') return;
+  const tables = root.querySelectorAll('table');
+  tables.forEach((tbl) => {
+    if (tbl.dataset.respEnhanced === '1') return;
+    tbl.dataset.respEnhanced = '1';
+
+    let wrap = tbl.parentElement;
+    if (!wrap || !wrap.classList.contains('table-responsive')) {
+      wrap = document.createElement('div');
+      wrap.className = 'table-responsive';
+      if (tbl.parentNode) {
+        tbl.parentNode.insertBefore(wrap, tbl);
+        wrap.appendChild(tbl);
+      }
+    }
+
+    const headerRow = tbl.querySelector('thead tr');
+    const ths = headerRow ? Array.from(headerRow.querySelectorAll('th')) : [];
+    const bodyRows = Array.from(tbl.querySelectorAll('tbody tr'));
+    const hasColSpan = Array.from(tbl.querySelectorAll('th[colspan], td[colspan]')).length > 0;
+    const canStack = ths.length >= 2 && ths.length <= 7 && bodyRows.length > 0 && !hasColSpan && !tbl.hasAttribute('data-no-stack');
+
+    if (canStack) {
+      const labels = ths.map((th) => String(th.textContent || '').replace(/\s+/g, ' ').trim());
+      tbl.classList.add('resp-stack-table');
+      bodyRows.forEach((tr) => {
+        const tds = Array.from(tr.children).filter((el) => el.tagName === 'TD');
+        tds.forEach((td, idx) => {
+          const lbl = labels[idx] || '';
+          if (lbl && !td.getAttribute('data-label')) {
+            td.setAttribute('data-label', lbl);
+          }
+          const isActionHeader = /^(action|actions|remind|manage|controls)$/i.test(lbl);
+          const hasOnlyButtons = td.querySelector('button, .btn') && !td.textContent.replace(Array.from(td.querySelectorAll('button, .btn')).map((b) => b.textContent).join(''), '').trim();
+          if (isActionHeader || hasOnlyButtons) {
+            td.classList.add('resp-cell-action');
+          }
+        });
+      });
+    } else if (ths.length >= 4 || hasColSpan) {
+      tbl.classList.add('resp-scroll-table');
+      if (wrap.parentNode && (!wrap.previousElementSibling || !wrap.previousElementSibling.classList.contains('table-scroll-hint'))) {
+        const hint = document.createElement('div');
+        hint.className = 'table-scroll-hint';
+        hint.textContent = '← Swipe table horizontally →';
+        wrap.parentNode.insertBefore(hint, wrap);
+      }
+    }
+  });
+}
+
 async function render() {
   const rawRoute = (location.hash.slice(1) || '').split('/')[0];
   if (rawRoute === 'website' || rawRoute === 'marketing') {
@@ -13858,6 +13910,7 @@ async function render() {
     else if (route === 'licensing') html = await licensingView();
     else html = '<h1>View Not Found</h1><div class="card">Please select an option from the navigation menu.</div>';
     $app.innerHTML = shell(html, route === 'client' ? 'clients' : route === 'session' ? 'notes' : route);
+    enhanceResponsiveTables($app);
   } catch (e) { $app.innerHTML = shell(`<div class="card err">${esc(e.message)}</div>`, ''); }
 }
 

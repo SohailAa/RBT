@@ -1789,6 +1789,25 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      latestStyleCssText.includes('env(safe-area-inset-bottom'),
      'End Session Reliability, Completed Summary KPIs & Mobile-First Spec: Ending closes active pauses, returns inline session_view, carries KPIs into /api/notes, and enforces mobile-first palette & safe-area layout');
 
+  // 9. App-Wide Phone + Web Responsive Tables & Accurate Missing Session Notes Filter
+  const unendedAppt = await r('POST', '/api/appointments', {
+    client_id: 1,
+    date: '2026-12-02',
+    start_time: '13:00',
+    end_time: '14:00',
+    setting: 'Clinic',
+    start_now: true
+  });
+  const dashAfterUnended = await b('GET', '/api/dashboard');
+  const missingList = (dashAfterUnended.j && dashAfterUnended.j.adminKpi && dashAfterUnended.j.adminKpi.documentationDelinquency && dashAfterUnended.j.adminKpi.documentationDelinquency.missingNotesList) || [];
+  ok(!missingList.some((m) => Number(m.sessionId) === Number(unendedAppt.j.session_id)) &&
+     latestAppJsText.includes('function enhanceResponsiveTables') &&
+     latestAppJsText.includes('resp-stack-table') &&
+     latestStyleCssText.includes('table.resp-stack-table tbody td::before') &&
+     latestStyleCssText.includes('overflow-x: clip') &&
+     !latestStyleCssText.includes('overflow-wrap: anywhere;'),
+     'Phone + Web Responsive Architecture: Un-ended sessions excluded from Missing Session Notes, all tables auto-stack cleanly on phones with data-labels and zero vertical letter-smashing');
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

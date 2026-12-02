@@ -1737,7 +1737,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261202_1';
+const EBA_SERVER_BUILD = '20261202_2';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -3566,7 +3566,7 @@ route('GET', '/api/dashboard', (u) => {
     staff_name: (userMap[s.user_id] || {}).name || 'Staff',
     staff_role: (userMap[s.user_id] || {}).role || 'RBT'
   }));
-  const allCompletedSessions = enrichedSessions.filter(s => s.end !== null);
+  const allCompletedSessions = enrichedSessions.filter(s => Boolean(s.end));
   const completedThisMonth = allCompletedSessions.filter(s => String(s.start || '').startsWith(monthPrefix));
 
   // --- Persona 1: Owner KPI Telemetry (Business Performance & Gross Revenue) ---
@@ -3962,7 +3962,7 @@ route('GET', '/api/dashboard', (u) => {
     sessionDiscrepancies: {
       unstartedAppointmentsCount: unstartedList.length,
       unstartedList,
-      activeIncompleteCount: allSessions.filter(s => s.end === null && (Date.now() - new Date(s.start).getTime()) > 14400000).length
+      activeIncompleteCount: allSessions.filter(s => !s.end && (Date.now() - new Date(s.start).getTime()) > 14400000).length
     },
     billingAndClaims: {
       claimsReadyCount: claimsReadyList.length,
