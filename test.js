@@ -425,8 +425,13 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 
   // Test GET /api/facility-model
   const facGet = (await o('GET', '/api/facility-model')).j;
-  ok(Array.isArray(facGet.models) && facGet.models.length >= 3 && facGet.models[0].proForma && facGet.models[0].proForma.kpis,
-     'GET /api/facility-model returns 3 seeded clinic & sensory gym scenarios with server-computed 36-month projections');
+  ok(Array.isArray(facGet.models) && facGet.models.length >= 4 && facGet.models[0].proForma && facGet.models[0].proForma.kpis,
+     'GET /api/facility-model returns 4 seeded clinic scenarios (incl. San Ramon Lean Clinical-First Launch) with 36-month projections');
+  const sanRamonModel = facGet.models.find((m) => m.name.includes('San Ramon Lean Launch'));
+  ok(sanRamonModel && sanRamonModel.proForma.space.totalSqFt === 2500 && sanRamonModel.proForma.capex.upfrontEquityCash < 45000 && sanRamonModel.proForma.kpis.breakEvenClientsCashFlow <= 6,
+     'San Ramon Lean Clinical-First preset calculates 2,500 sf instrument-first setup (<$45k down) and <=6-client break-even');
+  ok(facGet.competitiveMoat && Array.isArray(facGet.competitiveMoat.pillars) && facGet.competitiveMoat.pillars.length === 6 && Array.isArray(facGet.competitiveMoat.competitors) && facGet.competitiveMoat.competitors.length >= 6,
+     'GET /api/facility-model includes San Ramon competitive moat (6 client-choice pillars & 6 local clinic audit entries)');
   ok(Array.isArray(facGet.signups) && facGet.signups.length >= 12 && facGet.signupSummary.committedMonth1Count === 8 && facGet.signupSummary.projectedMonthlyGrossFromSignups > 80000,
      'GET /api/facility-model returns 12 client therapy signups with committed Month-1 cohort & monthly revenue telemetry');
 
@@ -1686,6 +1691,103 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      !lockedStoryHtml.includes('sunglasses') && lockedStoryHtml.includes('PIN') &&
      unlockedStoryHtml.includes('LEGO'),
      'HIPAA Caregiver Share Hardening: Shared story links expire automatically, enforce optional PIN lock, and set no-referrer + noindex headers');
+
+  // 8. Session Dashboard KPI Spec, Reliable End Session, Pause Active-Time Exclusion, Token Audit & Mobile-First UI
+  const kpiAppt = await r('POST', '/api/appointments', {
+    client_id: 2,
+    date: '2026-12-02',
+    start_time: '10:00',
+    end_time: '11:30',
+    setting: 'Clinic',
+    start_now: true
+  });
+  const kpiSid = kpiAppt.j.session_id;
+  const emptyKpiView = await r('GET', `/api/sessions/${kpiSid}`);
+  ok(emptyKpiView.s === 200 &&
+     emptyKpiView.j.sessionKpis &&
+     emptyKpiView.j.sessionKpis.behaviorEventsCount === 0 &&
+     emptyKpiView.j.sessionKpis.skillTrialsCompleted === 0 &&
+     emptyKpiView.j.sessionKpis.hasScoredTrials === false &&
+     emptyKpiView.j.sessionKpis.independentPct === null &&
+     emptyKpiView.j.sessionKpis.independentDisplay === '—',
+     'Session KPI Spec Empty State: Displays 0 behavior events and "—" (not misleading 0%) when no scored trials exist');
+
+  // Record 3 frequency behavior events + 1 duration episode + 1 ABC log — Behavior Events KPI must count frequency ONLY (= 3)
+  for (let i = 0; i < 3; i++) {
+    await r('POST', `/api/sessions/${kpiSid}/behavior-events`, {
+      behavior_name: 'Screaming / vocal protest',
+      measurement_type: 'frequency',
+      count: 1
+    });
+  }
+  await r('POST', `/api/sessions/${kpiSid}/behavior-events`, {
+    behavior_name: 'Screaming / vocal protest',
+    measurement_type: 'duration',
+    duration_sec: 42
+  });
+  await r('POST', `/api/sessions/${kpiSid}/abc`, {
+    behavior: 'Screaming / vocal protest',
+    antecedent: 'Task transition',
+    consequence: 'Prompted break card',
+    perceived_function: 'Escape'
+  });
+
+  // Record exact Spec Example: 8 Independent, 3 Prompted, 1 Incorrect + 2 N/A unscored => 12 scored, 8/12 = 66.7% => 67%
+  const kpiGoalId = (emptyKpiView.j.goals && emptyKpiView.j.goals[0] && emptyKpiView.j.goals[0].id) || 1;
+  for (let i = 0; i < 8; i++) await r('POST', `/api/sessions/${kpiSid}/trials`, { goal_id: kpiGoalId, level: 'I' });
+  for (let i = 0; i < 3; i++) await r('POST', `/api/sessions/${kpiSid}/trials`, { goal_id: kpiGoalId, level: 'V' });
+  await r('POST', `/api/sessions/${kpiSid}/trials`, { goal_id: kpiGoalId, level: 'INC' });
+  await r('POST', `/api/sessions/${kpiSid}/trials`, { goal_id: kpiGoalId, level: 'NA' });
+  await r('POST', `/api/sessions/${kpiSid}/trials`, { goal_id: kpiGoalId, level: 'NA' });
+
+  // Pause & idempotent double-pause, plus auditable token delivery
+  const kpiPause1 = await r('POST', `/api/sessions/${kpiSid}/pause`, { action: 'start', reason: 'Restroom break' });
+  const kpiPauseDup = await r('POST', `/api/sessions/${kpiSid}/pause`, { action: 'start', reason: 'Duplicate click' });
+  const kpiTokenRes = await r('POST', `/api/sessions/${kpiSid}/tokens`, {
+    tokens_earned: 3,
+    target_tokens: 5,
+    trigger: 'auto_independent_trial',
+    theme: 'Space Rocket',
+    reward: 'LEGO Build Time'
+  });
+  const liveKpiView = await r('GET', `/api/sessions/${kpiSid}`);
+  const lk = liveKpiView.j.sessionKpis || {};
+  ok(lk.behaviorEventsCount === 3 &&
+     lk.otherMeasures && lk.otherMeasures.durationEpisodes === 1 && lk.otherMeasures.abcLogsCount === 1 &&
+     lk.skillTrialsCompleted === 12 &&
+     lk.skillTrialsUnscored === 2 &&
+     lk.independentTrials === 8 &&
+     lk.promptedTrials === 3 &&
+     lk.incorrectTrials === 1 &&
+     lk.independentPct === 67 &&
+     lk.independentDisplay === '67%' &&
+     kpiPause1.j.pauses_count === 1 &&
+     kpiPauseDup.j.already_paused === true && kpiPauseDup.j.pauses_count === 1 &&
+     kpiTokenRes.s === 200 && kpiTokenRes.j.ok === true,
+     'Session KPI Spec & Pause/Token Integrity: Counts frequency-only behavior events (3), computes 8/12 = 67% independent excluding N/A, prevents duplicate pauses, and audits token delivery');
+
+  // End session while paused (auto-closes pause, returns inline session_view + sessionKpis, persists in /api/notes)
+  const kpiEndRes = await r('POST', `/api/sessions/${kpiSid}/end`, { attendance_status: 'Present - Full Session' });
+  const notesWithKpis = await b('GET', '/api/notes');
+  const endedNoteRow = (notesWithKpis.j || []).find((n) => Number(n.id) === Number(kpiSid));
+  const latestStyleCssText = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+  const latestAppJsText = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  ok(kpiEndRes.s === 200 &&
+     kpiEndRes.j.ok === true &&
+     Boolean(kpiEndRes.j.end) &&
+     kpiEndRes.j.session_view && Boolean(kpiEndRes.j.session_view.session.end) &&
+     kpiEndRes.j.session_view.pauseActive === false &&
+     endedNoteRow && endedNoteRow.sessionKpis &&
+     endedNoteRow.sessionKpis.behaviorEventsCount === 3 &&
+     endedNoteRow.sessionKpis.independentPct === 67 &&
+     latestAppJsText.includes('openEndSessionModal') &&
+     latestAppJsText.includes('confirmEndSession') &&
+     latestAppJsText.includes('sess-kpi-grid') &&
+     latestAppJsText.includes('ABC ENTRY') &&
+     latestStyleCssText.includes('--sess-teal: #159F95') &&
+     latestStyleCssText.includes('--sess-destructive: #B51F4A') &&
+     latestStyleCssText.includes('env(safe-area-inset-bottom'),
+     'End Session Reliability, Completed Summary KPIs & Mobile-First Spec: Ending closes active pauses, returns inline session_view, carries KPIs into /api/notes, and enforces mobile-first palette & safe-area layout');
 
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');

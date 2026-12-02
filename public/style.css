@@ -2426,7 +2426,7 @@ tbody tr:hover td {
     margin-top: 0;
   }
   main {
-    padding: 14px 12px;
+    padding: 12px 12px calc(108px + env(safe-area-inset-bottom, 0px));
   }
   .first-then-grid,
   .fba-charts-row,
@@ -2665,4 +2665,539 @@ tbody tr:hover td {
   height: 1px;
   background: var(--slate-200);
   margin: 4px 6px;
+}
+
+/* ============================================================================
+   RBT SEPIA MOBILE-FIRST SESSION WORKSPACE & VISUAL DESIGN SYSTEM
+   Palette: Primary #159F95 · Deep #174B5A · Pale #E7F4F3 · Neutral #F5FAFA · Destructive #B51F4A
+   ============================================================================ */
+:root {
+  --sess-teal: #159F95;
+  --sess-teal-dark: #0f7d75;
+  --sess-deep: #174B5A;
+  --sess-pale: #E7F4F3;
+  --sess-neutral: #F5FAFA;
+  --sess-border: #B8DCDA;
+  --sess-destructive: #B51F4A;
+  --sess-destructive-dark: #931639;
+}
+
+.rbt-simplified-session {
+  max-width: 1040px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+  overflow-x: hidden;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+
+.rbt-simplified-session * {
+  box-sizing: border-box;
+}
+
+/* Compact Session Header Card */
+.sess-header-card {
+  background: #ffffff;
+  border: 1.5px solid var(--sess-border);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 12px;
+  box-shadow: 0 2px 8px rgba(23, 75, 90, 0.06);
+}
+
+.sess-header-top {
+  background: var(--sess-pale);
+  border-bottom: 1px solid var(--sess-border);
+  padding: 10px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sess-brand-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: var(--sess-deep);
+  letter-spacing: 0.02em;
+}
+
+.sess-client-pill {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--sess-deep);
+}
+
+.sess-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sess-status-badge.active {
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+}
+
+.sess-status-badge.paused {
+  background: #ffedd5;
+  color: #9a3412;
+  border: 1px solid #fdba74;
+}
+
+.sess-status-badge.on-break {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.sess-status-badge.ended {
+  background: var(--sess-deep);
+  color: #ffffff;
+  border: 1px solid var(--sess-deep);
+}
+
+.sess-time-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--sess-neutral);
+  border-bottom: 1px solid var(--sess-border);
+}
+
+.sess-time-cell {
+  padding: 10px 14px;
+  min-width: 0;
+}
+
+.sess-time-cell + .sess-time-cell {
+  border-left: 1px solid var(--sess-border);
+}
+
+.sess-time-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sess-time-val {
+  font-family: var(--font-mono);
+  font-size: 1.38rem;
+  font-weight: 900;
+  color: var(--sess-deep);
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.sess-time-sub {
+  font-size: 0.7rem;
+  color: #64748b;
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
+/* Primary Session Control Bar: PAUSE / RESUME | END SESSION */
+.sess-primary-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+}
+
+.sess-btn-pause {
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  background: #ffffff;
+  color: var(--sess-deep);
+  border: 2px solid var(--sess-deep);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.sess-btn-pause.is-paused {
+  background: var(--sess-teal);
+  color: #ffffff;
+  border-color: var(--sess-teal);
+}
+
+.sess-btn-end {
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  background: var(--sess-destructive);
+  color: #ffffff;
+  border: 2px solid var(--sess-destructive);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.sess-btn-end:hover {
+  background: var(--sess-destructive-dark);
+  border-color: var(--sess-destructive-dark);
+}
+
+/* 4-Card Responsive Session KPI Grid (2x2 on mobile, 4-col on tablet/desktop, ZERO horizontal scroll) */
+.sess-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sess-kpi-card {
+  background: #ffffff;
+  border: 1.5px solid var(--sess-border);
+  border-radius: 12px;
+  padding: 11px 10px;
+  text-align: center;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+}
+
+.sess-kpi-val {
+  font-family: var(--font-mono);
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: var(--sess-deep);
+  line-height: 1.1;
+}
+
+.sess-kpi-val.is-accent {
+  color: var(--sess-teal-dark);
+}
+
+.sess-kpi-val.is-empty {
+  color: #94a3b8;
+}
+
+.sess-kpi-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--sess-deep);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.sess-kpi-sub {
+  font-size: 0.68rem;
+  color: #64748b;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* Live Save / Sync / Undo Feedback Banner */
+.sess-feedback-bar {
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.sess-feedback-bar.saved {
+  background: #ecfdf5;
+  border: 1.5px solid #34d399;
+  color: #065f46;
+}
+
+.sess-feedback-bar.pending {
+  background: #fffbeb;
+  border: 1.5px solid #fbbf24;
+  color: #92400e;
+}
+
+.sess-feedback-bar.failed {
+  background: #fff1f2;
+  border: 1.5px solid #f43f5e;
+  color: #9f1239;
+}
+
+/* Section Headers & Responsive Cards */
+.sess-section-bar {
+  background: var(--sess-pale);
+  border: 1.5px solid var(--sess-border);
+  border-radius: 12px;
+  padding: 9px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.sess-section-title {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: var(--sess-deep);
+  letter-spacing: 0.03em;
+}
+
+.sess-section-meta {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.sess-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.sess-item-card {
+  background: #ffffff;
+  border: 1.5px solid var(--sess-border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Behavior Card Primary + ABC Action Bar */
+.sess-beh-split {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sess-btn-record {
+  flex: 1.4;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sess-teal);
+  color: #ffffff;
+  border: none;
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.sess-btn-record:hover {
+  background: var(--sess-teal-dark);
+}
+
+.sess-btn-record.is-recording {
+  background: var(--sess-destructive);
+}
+
+.sess-btn-abc {
+  flex: 1;
+  min-height: 46px;
+  padding: 10px 10px;
+  border-radius: 10px;
+  background: var(--sess-pale);
+  color: var(--sess-deep);
+  border: 1.5px solid var(--sess-border);
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.sess-btn-abc:hover {
+  background: #d2ecea;
+}
+
+.sess-undo-inline {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--sess-neutral);
+  color: var(--sess-deep);
+  border: 1px solid var(--sess-border);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Skill Prompt Buttons (>= 44x44px touch targets) */
+.sess-prompt-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.sess-prompt-btn {
+  min-height: 46px;
+  padding: 10px 6px;
+  border-radius: 10px;
+  border: none;
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+/* Compact Reinforcement Token Bar */
+.sess-token-card {
+  background: #ffffff;
+  border: 1.5px solid var(--sess-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+
+.sess-token-bar {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sess-token-slot {
+  min-height: 46px;
+  border-radius: 10px;
+  border: 1.5px solid var(--sess-border);
+  background: var(--sess-neutral);
+  color: #64748b;
+  font-size: 1.15rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.sess-token-slot.earned {
+  background: var(--sess-teal);
+  border-color: var(--sess-teal-dark);
+  color: #ffffff;
+}
+
+/* Session Tools Grid */
+.sess-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.sess-tool-btn {
+  min-height: 46px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1.5px solid var(--sess-border);
+  background: var(--sess-neutral);
+  color: var(--sess-deep);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.sess-tool-btn.primary {
+  background: var(--sess-teal);
+  border-color: var(--sess-teal);
+  color: #ffffff;
+}
+
+.sess-tool-btn.deep {
+  background: var(--sess-deep);
+  border-color: var(--sess-deep);
+  color: #ffffff;
+}
+
+/* Collapsible Secondary Controls Bar */
+.sess-secondary-drawer {
+  background: var(--sess-neutral);
+  border: 1px solid var(--sess-border);
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+}
+
+.sess-secondary-drawer summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--sess-deep);
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sess-secondary-drawer summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  .sess-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .sess-kpi-card {
+    padding: 10px 8px;
+  }
+  .sess-kpi-val {
+    font-size: 1.38rem;
+  }
+  .sess-time-val {
+    font-size: 1.18rem;
+  }
+  .sess-tools-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sess-header-top {
+    padding: 9px 12px;
+  }
+  .sess-time-cell {
+    padding: 9px 12px;
+  }
 }

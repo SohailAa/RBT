@@ -77,6 +77,9 @@ let traceFilterEventIds = null;
 let lastStartedSessionCache = null;
 let lastStartedSessionClientId = null;
 let lastUndoFeedbackMsg = '';
+let sessionSaveFeedback = null;
+let lastEndedSessionViews = {};
+let lastSessionViewSnapshot = null;
 
 const PROMPT_SHORT_LABELS = {
   I: 'IND',
@@ -1276,6 +1279,7 @@ if (typeof document !== 'undefined') {
 }
 
 function renderBehaviorCardThreeDotMenu(bp, cid, sid = null) {
+  if (!me || !['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role)) return '';
   const isArchived = bp.status === 'archived';
   const ver = bp.version || (Array.isArray(bp.version_history) ? bp.version_history.length : 1) || 1;
   const isOpen = Number(openBehMenuId) === Number(bp.id);
@@ -1645,7 +1649,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261129_2';
+const EBA_CLIENT_BUILD = '20261202_1';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -5051,13 +5055,18 @@ async function sessionView(id) {
   try {
     v = await api('GET', `/api/sessions/${id}${hintClientId ? `?client_id=${hintClientId}` : ''}`);
   } catch (err) {
-    if (lastStartedSessionCache && Number(lastStartedSessionCache.id) === Number(id) && lastStartedSessionCache.view) {
+    if (lastEndedSessionViews[id]) {
+      v = lastEndedSessionViews[id];
+    } else if (lastStartedSessionCache && Number(lastStartedSessionCache.id) === Number(id) && lastStartedSessionCache.view) {
       v = lastStartedSessionCache.view;
     } else {
       // Self-healing fallback if a user opens #/session/:id directly on a cold device/private tab where session :id doesn't exist yet
       const started = await api('POST', `/api/appointments/${id || 1}/start`, { client_id: hintClientId, setting: 'Clinic' });
       v = (started && started.session_view) || await api('GET', `/api/sessions/${started.id}?client_id=${hintClientId}`);
     }
+  }
+  if (lastEndedSessionViews[id] && (!v || !v.session || !v.session.end)) {
+    v = lastEndedSessionViews[id];
   }
   if (v && v.client && v.client.id) {
     lastStartedSessionClientId = Number(v.client.id);
@@ -5067,26 +5076,65 @@ async function sessionView(id) {
     session: s, client, goals, allGoals = goals, plans, stories,
     abcLogs = [], behaviorPrograms = [], behaviorEvents = [], behaviorSummary: rawBehaviorSummary = {}, taskAnalyses = []
   } = v;
+  const isClinicalSupervisor = Boolean(me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
+  if (!isClinicalSupervisor && rbtFullClinicalView) rbtFullClinicalView = false;
   behaviorPrograms.forEach((bp) => { bpNameMap[bp.id] = bp.name; });
   const behaviorSummary = mergeAndSummarizeBehaviorEvents(behaviorEvents, client.id, s.id, (rawBehaviorSummary && rawBehaviorSummary.sessionMinutes) || 60);
   const masteredGoals = (allGoals || []).filter((g) => g.status !== 'active');
   const ended = !!s.end;
+  const breaksCount = Number(v.breaksCount ?? (s && s.breaks_count) ?? 0);
+  const breakActive = Boolean(!ended && (v.breakActive || (s && s.break_started_at)));
+  const pausesCount = Number(v.pausesCount ?? (s && s.pauses_count) ?? 0);
+  const pauseActive = Boolean(!ended && (v.pauseActive || (s && s.pause_started_at)));
+  const totalPauseSec = Number(v.totalPauseSec ?? (s && s.total_pause_sec) ?? 0);
+  const pauseStartedMs = (pauseActive && s && s.pause_started_at) ? new Date(s.pause_started_at).getTime() : null;
   const startMs = new Date(s.start).getTime();
+
+  const fmtHms = (sec) => {
+    const safeSec = Math.max(0, Math.floor(Number(sec) || 0));
+    const hrs = Math.floor(safeSec / 3600);
+    const mins = Math.floor((safeSec % 3600) / 60);
+    const secs = safeSec % 60;
+    return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
+  };
+  const computeActiveElapsedSec = () => {
+    if (ended) {
+      if (v.sessionKpis && Number.isFinite(v.sessionKpis.activeDurationSec)) return v.sessionKpis.activeDurationSec;
+      return Math.max(0, Math.round((new Date(s.end).getTime() - startMs) / 1000) - totalPauseSec);
+    }
+    if (pauseActive && pauseStartedMs) {
+      // Timer stops accumulating active time while paused
+      return Math.max(0, Math.round((pauseStartedMs - startMs) / 1000) - totalPauseSec);
+    }
+    return Math.max(0, Math.floor((Date.now() - startMs) / 1000) - totalPauseSec);
+  };
+  const computeBillableUnitsForSec = (sec) => {
+    const mins = Math.floor(Math.max(0, sec) / 60);
+    const fullUnits = Math.floor(mins / 15);
+    const remMin = mins % 15;
+    return fullUnits + (remMin >= 8 ? 1 : 0);
+  };
+  const initialActiveSec = computeActiveElapsedSec();
+  const initialUnits = ended ? Number(s.units || 0) : computeBillableUnitsForSec(initialActiveSec);
+  const initialElapsedStr = fmtHms(initialActiveSec);
+  const initialBillableStr = fmtHms(initialUnits * 15 * 60);
+
   clearInterval(timer);
   clearInterval(behTimerInterval);
   if (!ended) {
     timer = setInterval(() => {
       const el = document.getElementById('clock');
+      const billEl = document.getElementById('billable_clock');
       const unitsEl = document.getElementById('calc_units');
       if (!el) return clearInterval(timer);
-      const totalSec = Math.floor((Date.now() - startMs) / 1000);
-      const totalMin = Math.floor(totalSec / 60);
-      el.textContent = [Math.floor(totalSec / 3600), Math.floor(totalMin % 60), totalSec % 60].map((n) => String(n).padStart(2, '0')).join(':');
-      if (unitsEl) {
-        const fullUnits = Math.floor(totalMin / 15);
-        const remMin = totalMin % 15;
-        const curUnits = fullUnits + (remMin >= 8 ? 1 : 0);
-        unitsEl.textContent = `${curUnits} unit${curUnits === 1 ? '' : 's'} (${curUnits * 15} mins) · CMS 8-Minute Rule`;
+      if (!pauseActive) {
+        const activeSec = computeActiveElapsedSec();
+        el.textContent = fmtHms(activeSec);
+        const curUnits = computeBillableUnitsForSec(activeSec);
+        if (billEl) billEl.textContent = fmtHms(curUnits * 15 * 60);
+        if (unitsEl) {
+          unitsEl.textContent = `${curUnits} unit${curUnits === 1 ? '' : 's'} (${curUnits * 15} mins) · CMS 8-Minute Rule`;
+        }
       }
       // Update any running behavior duration/latency timers
       Object.entries(behTimers).forEach(([bpId, tInfo]) => {
@@ -5095,7 +5143,7 @@ async function sessionView(id) {
           const sec = Math.max(1, Math.round((Date.now() - tInfo.startMs) / 1000));
           bEl.textContent = rbtFullClinicalView
             ? `⏹ Stop ${tInfo.mode === 'latency' ? 'Latency' : 'Duration'} (${sec}s)`
-            : (tInfo.mode === 'latency' ? `⏹ MARK RESPONSE (${sec}s)` : `⏹ STOP EPISODE (${sec}s)`);
+            : (tInfo.mode === 'latency' ? `■ MARK RESPONSE (${sec}s)` : `■ STOP EPISODE (${sec}s)`);
         }
       });
     }, 1000);
@@ -5161,15 +5209,63 @@ async function sessionView(id) {
     </div>`;
   };
 
-  // Counters for Simplified RBT Session Dashboard (Page 2 of PDF Spec)
-  const totalBehaviorsCount = Math.max(behaviorSummary.frequencyCount || 0, behaviorEvents.length) + abcLogs.length;
-  const totalSkillTrialsCount = goals.reduce((acc, g) => acc + ((g.summary && (g.summary.rawTotal ?? g.summary.total)) || 0), 0);
-  const breaksCount = v.breaksCount || (s && s.breaks_count) || 0;
-  const breakActive = Boolean(v.breakActive || (s && s.break_started_at));
-  const pausesCount = v.pausesCount || (s && s.pauses_count) || 0;
-  const pauseActive = Boolean(v.pauseActive || (s && s.pause_started_at));
+  // Standardized 4 Session KPIs (Session Dashboard KPI Specification)
+  // 1. Behavior Events: strictly frequency occurrences only (never target count, never duration/latency/interval/ABC)
+  const serverKpis = v.sessionKpis || null;
+  const kpiBehaviorEvents = Number(behaviorSummary.frequencyCount || 0);
+  // 2. Skill Trials: completed scored / planned (excluding N/A unscored from denominator)
+  const kpiScoredTrials = goals.reduce((acc, g) => acc + Number((g.summary && g.summary.total) || 0), 0);
+  const kpiUnscoredTrials = goals.reduce((acc, g) => acc + Number((g.summary && g.summary.naCount) || 0), 0);
+  const kpiIndepTrials = goals.reduce((acc, g) => acc + Number((g.summary && g.summary.counts && g.summary.counts.I) || 0), 0);
+  const kpiPlannedTrials = serverKpis && Number.isFinite(serverKpis.skillTrialsPlanned)
+    ? serverKpis.skillTrialsPlanned
+    : goals.reduce((acc, g) => acc + (Number(g.planned_trials) || 10), 0);
+  const kpiSkillTrialsDisplay = kpiPlannedTrials > 0 ? `${kpiScoredTrials}/${kpiPlannedTrials}` : String(kpiScoredTrials);
+  // 3. Breaks / Pauses: consistent recorded count with distinct category breakdown
+  const kpiBreaksPausesCount = breaksCount + pausesCount;
+  const kpiBreaksPausesSub = (breaksCount > 0 || pausesCount > 0)
+    ? `${breaksCount} break${breaksCount === 1 ? '' : 's'} · ${pausesCount} pause${pausesCount === 1 ? '' : 's'}`
+    : 'Recorded pauses';
+  // 4. Independent Responses: independent scored ÷ completed scored × 100 (empty state '—' when 0 scored)
+  const kpiHasScoredTrials = kpiScoredTrials > 0;
+  const kpiIndepPct = kpiHasScoredTrials ? Math.round((kpiIndepTrials / kpiScoredTrials) * 100) : null;
+  const kpiIndepDisplay = kpiHasScoredTrials ? `${kpiIndepPct}%` : '—';
+  const kpiIndepSub = kpiHasScoredTrials ? `${kpiIndepTrials}/${kpiScoredTrials} independent` : 'Not yet recorded';
+
+  const totalBehaviorsCount = kpiBehaviorEvents;
+  const totalSkillTrialsCount = kpiScoredTrials + kpiUnscoredTrials;
   const activeBehPrograms = behaviorPrograms.filter((bp) => bp.status !== 'archived');
-  const hasAnySessionDataToUndo = totalBehaviorsCount > 0 || totalSkillTrialsCount > 0 || breaksCount > 0 || pausesCount > 0 || breakActive || pauseActive || Object.keys(behTimers || {}).length > 0;
+  const hasAnySessionDataToUndo = kpiBehaviorEvents > 0 || behaviorEvents.length > 0 || abcLogs.length > 0 || totalSkillTrialsCount > 0 || breaksCount > 0 || pausesCount > 0 || breakActive || pauseActive || Object.keys(behTimers || {}).length > 0;
+
+  // Store snapshot for End Session Review & Confirmation Modal
+  lastSessionViewSnapshot = {
+    sessionId: s.id,
+    clientName: client.name,
+    clientId: client.id,
+    activeElapsedSec: initialActiveSec,
+    activeElapsedStr: initialElapsedStr,
+    billableStr: initialBillableStr,
+    billableUnits: initialUnits,
+    totalPauseSec,
+    pauseActive,
+    breakActive,
+    attendance_status: s.attendance_status || 'Present - Full Session',
+    barriers: s.barriers || 'None reported',
+    hasNote: Boolean(s.note && String(s.note).trim()),
+    noteStatus: s.note_status || 'none',
+    kpis: {
+      behaviorEvents: kpiBehaviorEvents,
+      skillTrialsDisplay: kpiSkillTrialsDisplay,
+      scoredTrials: kpiScoredTrials,
+      plannedTrials: kpiPlannedTrials,
+      unscoredTrials: kpiUnscoredTrials,
+      breaksCount,
+      pausesCount,
+      breaksPausesCount: kpiBreaksPausesCount,
+      indepDisplay: kpiIndepDisplay,
+      indepSub: kpiIndepSub
+    }
+  };
 
   const renderSessionTimelineAndTraceabilityCard = () => {
     const timeline = Array.isArray(v.sessionTimeline) ? v.sessionTimeline : [];
@@ -5444,112 +5540,116 @@ async function sessionView(id) {
   };
 
   if (!rbtFullClinicalView) {
+    const statusCls = ended ? 'ended' : (pauseActive ? 'paused' : (breakActive ? 'on-break' : 'active'));
+    const statusTxt = ended ? '✓ COMPLETED' : (pauseActive ? '⏸ PAUSED' : (breakActive ? '☕ ON BREAK' : '● ACTIVE'));
+    const activeFeedback = sessionSaveFeedback || (lastUndoFeedbackMsg ? { status: 'saved', message: lastUndoFeedbackMsg, ts: '', canUndoSid: null } : null);
+    const otherMeasuresParts = [];
+    if (serverKpis && serverKpis.otherMeasures) {
+      const om = serverKpis.otherMeasures;
+      if (om.durationEpisodes > 0) otherMeasuresParts.push(`${om.durationEpisodes} dur`);
+      if (om.latencyEpisodes > 0) otherMeasuresParts.push(`${om.latencyEpisodes} lat`);
+      if (om.intervalObservations > 0) otherMeasuresParts.push(`${om.intervalObservations} int`);
+      if (om.abcLogsCount > 0) otherMeasuresParts.push(`${om.abcLogsCount} ABC`);
+    }
+    const behKpiSub = otherMeasuresParts.length ? `Frequency (${otherMeasuresParts.join(' · ')} sep.)` : 'Frequency occurrences';
+
     return `
-    <div class="rbt-simplified-session" style="max-width:1080px;margin:0 auto">
-      <!-- Top Header Card (RBT SEPIA | SESSION) -->
-      <div style="background:#dff1f3;border:2px solid #7fb7be;border-radius:18px;padding:16px 22px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px">
+    <div class="rbt-simplified-session">
+      <!-- Compact Session Header Card (RBT SEPIA | SESSION) -->
+      <div class="sess-header-card">
+        <div class="sess-header-top">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
+            <span class="sess-brand-title">RBT SEPIA | SESSION</span>
+            <span class="sess-client-pill">· Client: <b>${esc(client.name)}</b></span>
+          </div>
+          <span class="sess-status-badge ${statusCls}">${statusTxt}</span>
+        </div>
+
+        <!-- 2-Column Time & Billable Strip -->
+        <div class="sess-time-strip">
+          <div class="sess-time-cell">
+            <div class="sess-time-label">Session Duration</div>
+            <div id="clock" class="sess-time-val">${initialElapsedStr}</div>
+            <div class="sess-time-sub">${ended ? 'Final active session time' : (pauseActive ? 'Paused — timer stopped' : 'Elapsed active time')}${totalPauseSec > 0 ? ` · ${Math.round(totalPauseSec / 60)}m paused excl.` : ''}</div>
+          </div>
+          <div class="sess-time-cell">
+            <div class="sess-time-label">Billable Time</div>
+            <div id="billable_clock" class="sess-time-val">${initialBillableStr}</div>
+            <div id="calc_units" class="sess-time-sub">${initialUnits} unit${initialUnits === 1 ? '' : 's'} (${initialUnits * 15} mins) · Verify per payer rules</div>
+          </div>
+        </div>
+
+        <!-- Primary Session Control Bar (PAUSE / RESUME | END SESSION) -->
+        ${ended ? `
+          <div style="padding:10px 14px;background:#E7F4F3;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <span style="font-size:0.86rem;font-weight:800;color:#174B5A">✓ Session Completed · ${s.units || 0} Billable Units (${(s.units || 0) * 15} mins)</span>
+            <button type="button" class="sess-undo-inline" onclick="act.openSessionNotesSection(${s.id})">📝 Review Session Note</button>
+          </div>
+        ` : `
+          <div class="sess-primary-actions">
+            <button type="button" class="sess-btn-pause ${pauseActive ? 'is-paused' : ''}"
+              onclick="act.sessionPause(${s.id}, '${pauseActive ? 'resume' : 'start'}')">
+              ${pauseActive ? '▶ RESUME SESSION' : '⏸ PAUSE SESSION'}
+            </button>
+            <button type="button" class="sess-btn-end"
+              onclick="act.openEndSessionModal(${s.id})">
+              END SESSION
+            </button>
+          </div>
+        `}
+      </div>
+
+      ${activeFeedback ? `
+        <div class="sess-feedback-bar ${activeFeedback.status || 'saved'}">
+          <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:160px">
+            <span>${activeFeedback.status === 'failed' ? '⚠' : activeFeedback.status === 'pending' ? '⏳' : '✓'}</span>
+            <span>${esc(activeFeedback.message)}${activeFeedback.ts ? ` <span style="font-family:var(--font-mono);font-size:0.72rem;opacity:0.85">(${esc(activeFeedback.ts)})</span>` : ''}</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            ${!ended && activeFeedback.canUndoSid ? `
+              <button type="button" class="sess-undo-inline" style="background:#ffffff;border-color:#0f7d75;color:#174B5A" onclick="act.undoLastSessionAction(${activeFeedback.canUndoSid})">↩ Undo</button>
+            ` : ''}
+            <button type="button" class="sess-undo-inline" style="background:#ffffff" onclick="sessionSaveFeedback=null;lastUndoFeedbackMsg='';render()">✕</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- 4-Card Responsive Session KPI Strip (2x2 mobile, 4-col tablet/desktop, ZERO horizontal scroll) -->
+      <div class="sess-kpi-grid" aria-label="Session KPIs">
+        <div class="sess-kpi-card">
+          <div class="sess-kpi-val">${String(kpiBehaviorEvents).padStart(2, '0')}</div>
+          <div class="sess-kpi-title">Behavior Events</div>
+          <div class="sess-kpi-sub">${esc(behKpiSub)}</div>
+        </div>
+        <div class="sess-kpi-card">
+          <div class="sess-kpi-val is-accent">${esc(kpiSkillTrialsDisplay)}</div>
+          <div class="sess-kpi-title">Skill Trials</div>
+          <div class="sess-kpi-sub">Completed / planned${kpiUnscoredTrials > 0 ? ` · ${kpiUnscoredTrials} N/A` : ''}</div>
+        </div>
+        <div class="sess-kpi-card">
+          <div class="sess-kpi-val">${String(kpiBreaksPausesCount).padStart(2, '0')}</div>
+          <div class="sess-kpi-title">Breaks / Pauses</div>
+          <div class="sess-kpi-sub">${esc(kpiBreaksPausesSub)}</div>
+        </div>
+        <div class="sess-kpi-card">
+          <div class="sess-kpi-val ${kpiHasScoredTrials ? 'is-accent' : 'is-empty'}">${esc(kpiIndepDisplay)}</div>
+          <div class="sess-kpi-title">Independent</div>
+          <div class="sess-kpi-sub">${esc(kpiIndepSub)}</div>
+        </div>
+      </div>
+
+      <!-- Section 1: 1. BEHAVIOR TRACKING -->
+      <div class="sess-section-bar">
         <div>
-          <div style="font-size:1.38rem;font-weight:900;color:#0f4c5c;letter-spacing:0.01em">RBT SEPIA | SESSION</div>
-          <div style="font-size:0.96rem;color:#334155;font-weight:600;margin-top:4px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-            <span>Client: <b style="color:#0f172a">${esc(client.name)}</b></span>
-            <span>Session: <b style="color:${ended ? '#0d7a68' : (pauseActive ? '#9a3412' : (breakActive ? '#d97706' : '#0f4c5c'))}">${ended ? 'Completed' : (pauseActive ? 'Paused' : (breakActive ? 'On Break' : 'Active'))}</b></span>
-            <span id="clock" style="font-family:var(--font-mono);font-weight:800;font-size:0.88rem;color:#0f4c5c;background:#ffffff;border:1.5px solid #8abec4;padding:2px 9px;border-radius:8px">${ended ? `${s.units} units` : '00:00:00'}</span>
-            <span id="calc_units" style="font-family:var(--font-mono);font-size:0.78rem;color:#475569">${ended ? `${s.units} × 15-min units (${s.units * 15} mins)` : '0 units · CMS 8-Minute Rule'}</span>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-            <button type="button" class="sec" style="padding:4px 10px;font-size:0.75rem;background:#ffffff;border-color:#8abec4;color:#0f4c5c;font-weight:700" onclick="act.toggleKidMode()">
-              ★ ${showKidMode ? 'Hide Kid Mode' : 'Kid Mode'}
-            </button>
-            <button type="button" class="sec" style="padding:4px 10px;font-size:0.75rem;background:#ffffff;border-color:#8abec4;color:#0f4c5c;font-weight:700" onclick="go('client', ${client.id})">
-              👧 Client Profile
-            </button>
-            <button type="button" class="sec" style="padding:4px 10px;font-size:0.75rem;background:#ffffff;border-color:#8abec4;color:#0f4c5c;font-weight:700" onclick="rbtFullClinicalView=true;render()">
-              ⚙️ BCBA Full Clinical Controls
-            </button>
-          </div>
+          <span class="sess-section-title">1. BEHAVIOR TRACKING</span>
+          <span class="sess-section-meta" style="margin-left:8px">BCBA-assigned measures</span>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          ${!ended ? `
-            <button type="button" style="background:#ffffff;color:#0f4c5c;border:2px solid #0f4c5c;border-radius:12px;padding:11px 18px;font-size:0.9rem;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 5px rgba(15,76,92,0.12)"
-              onclick="act.undoLastSessionAction(${s.id})" title="Undo the most recent button press or data entry in this session">
-              ↩ UNDO LAST ENTRY
-            </button>
-          ` : ''}
-          ${ended
-            ? `<div style="background:#0d7a68;color:#ffffff;font-weight:800;font-size:0.9rem;padding:12px 20px;border-radius:12px">✓ SESSION ENDED (${s.units} UNITS)</div>`
-            : `<button type="button" style="background:#b91c47;color:#ffffff;border:none;border-radius:12px;padding:13px 26px;font-size:0.98rem;font-weight:800;letter-spacing:0.02em;cursor:pointer;box-shadow:0 2px 6px rgba(185,28,71,0.25)" onclick="act.endSession(${s.id})">END SESSION</button>`
-          }
-        </div>
+        ${!ended && (kpiBehaviorEvents > 0 || behaviorEvents.length > 0) ? `
+          <button type="button" class="sess-undo-inline" onclick="act.undoBehaviorEvent(${s.id})">↩ Undo Last Behavior</button>
+        ` : ''}
       </div>
 
-      ${lastUndoFeedbackMsg ? `
-        <div style="background:#ecfdf5;border:2px solid #10b981;color:#065f46;border-radius:12px;padding:10px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:0.88rem">
-          <span>${esc(lastUndoFeedbackMsg)}</span>
-          <button type="button" class="sec" style="padding:2px 8px;font-size:0.75rem;background:#ffffff;border-color:#10b981;color:#065f46" onclick="lastUndoFeedbackMsg='';render()">✕ Dismiss</button>
-        </div>
-      ` : ''}
-
-      <!-- 3 KPI Counter Cards Row (Behaviors | Skill trials | Breaks & Pauses) -->
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px">
-        <div style="background:#ffffff;border:2px solid #8abec4;border-radius:14px;padding:12px 18px;display:flex;align-items:baseline;gap:12px">
-          <span style="font-size:1.75rem;font-weight:900;color:#0f4c5c;font-family:var(--font-mono)">${String(totalBehaviorsCount).padStart(2, '0')}</span>
-          <span style="font-size:0.96rem;color:#334155;font-weight:600">Behaviors</span>
-        </div>
-        <div style="background:#ffffff;border:2px solid #8abec4;border-radius:14px;padding:12px 18px;display:flex;align-items:baseline;gap:12px">
-          <span style="font-size:1.75rem;font-weight:900;color:#0f4c5c;font-family:var(--font-mono)">${String(totalSkillTrialsCount).padStart(2, '0')}</span>
-          <span style="font-size:0.96rem;color:#334155;font-weight:600">Skill trials</span>
-        </div>
-        <div style="background:#ffffff;border:2px solid #8abec4;border-radius:14px;padding:12px 18px;display:flex;align-items:baseline;gap:12px">
-          <span style="font-size:1.75rem;font-weight:900;color:#0f4c5c;font-family:var(--font-mono)">${String(breaksCount + pausesCount).padStart(2, '0')}</span>
-          <span style="font-size:0.96rem;color:#334155;font-weight:600">Breaks / Pauses${breakActive ? ' <span class="badge tan" style="font-size:0.7rem;margin-left:6px">Break Active</span>' : ''}${pauseActive ? ' <span class="badge esc" style="font-size:0.7rem;margin-left:6px">Paused</span>' : ''}</span>
-        </div>
-      </div>
-
-      ${showKidMode ? `
-        <div class="kid-playground" style="margin-bottom:18px">
-          <div class="kid-top-controls">
-            <div class="kid-theme-pills">
-              ${Object.values(KID_THEMES).map((th) => `
-                <button class="kid-theme-btn ${kidTheme === th.id ? 'active' : ''}" onclick="act.setKidTheme('${th.id}')">${th.name}</button>
-              `).join('')}
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <div class="kid-schedule-pills">
-                ${[3, 5, 10].map((num) => `
-                  <button class="kid-sched-btn ${targetTokens === num ? 'active' : ''}" onclick="act.setTargetTokens(${num})">FR-${num} (${num} ${theme.tokenEarned})</button>
-                `).join('')}
-              </div>
-              <button class="sec" style="font-size:0.78rem;padding:6px 10px;border-radius:999px" onclick="act.toggleKidAutoToken()">
-                ${kidAutoToken ? '⚡ Auto-Token: ON' : '⚪ Auto-Token: OFF'}
-              </button>
-              <button class="sec" style="font-size:0.78rem;padding:6px 10px;border-radius:999px" onclick="act.resetTokens()">🔄 Reset</button>
-            </div>
-          </div>
-          <div class="token-track">
-            ${Array.from({ length: targetTokens }).map((_, idx) => {
-              const isEarned = idx < tokenCount;
-              return `
-                <div class="token-slot ${isEarned ? 'earned' : ''}" onclick="act.toggleToken(${idx}, '${esc(client.name)}', '${esc(activeRewardObj.label)}')">
-                  <div class="token-slot-num">#${idx + 1}</div>
-                  <div class="token-slot-ic">${isEarned ? theme.tokenEarned : theme.tokenEmpty}</div>
-                  <div class="token-slot-lbl">${isEarned ? 'EARNED!' : 'Tap Me'}</div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      ` : ''}
-
-      <!-- Section 1: 1. BEHAVIOR TRACKING | BCBA-assigned measures -->
-      <div style="background:#dff1f3;border:2px solid #7fb7be;border-radius:14px;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-        <span style="font-size:1rem;font-weight:900;color:#0f4c5c;letter-spacing:0.02em">1. BEHAVIOR TRACKING</span>
-        <div style="display:flex;align-items:center;gap:10px">
-          <span style="font-size:0.88rem;color:#334155;font-weight:600">BCBA-assigned measures</span>
-          ${!ended ? `<button type="button" class="sec" style="padding:5px 12px;font-size:0.78rem;background:#fff;border:1.5px solid #0f4c5c;color:#0f4c5c;font-weight:800" onclick="act.undoBehaviorEvent(${s.id})">↩ Undo Last Behavior</button>` : ''}
-        </div>
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:18px">
+      <div class="sess-card-grid">
         ${activeBehPrograms.map((bp) => {
           const bpStats = (behaviorSummary.byBehavior && (behaviorSummary.byBehavior[`id_${bp.id}`] || behaviorSummary.byBehavior[bp.name])) || { frequency: 0, ratePerHour: 0, avgDurationSec: 0, avgLatencySec: 0, intervalPct: null, intervalNumDenom: '0/0', byIntensity: { Mild: 0, Moderate: 0, Severe: 0 } };
           const runningTimer = behTimers[bp.id];
@@ -5558,181 +5658,212 @@ async function sessionView(id) {
           const isMultiMethod = cfgMethods.length > 1;
           const mType = String(bp.measurement_type || 'frequency').toLowerCase();
           let pillLabel = 'FREQUENCY';
-          let pillBg = '#f3d6ce';
-          let pillColor = '#8c2d19';
+          let pillBg = '#F5FAFA';
+          let pillColor = '#B51F4A';
           if (isMultiMethod) {
             pillLabel = cfgMethods.map(m => m.method.toUpperCase().replace('_', ' ')).join(' + ');
-            pillBg = '#d6eff2';
-            pillColor = '#0f4c5c';
+            pillBg = '#E7F4F3';
+            pillColor = '#174B5A';
           } else if (mType === 'duration' || mType === 'irt') {
-            pillLabel = 'FREQUENCY + DURATION';
-            pillBg = '#d6eff2';
-            pillColor = '#0f4c5c';
+            pillLabel = 'DURATION';
+            pillBg = '#E7F4F3';
+            pillColor = '#174B5A';
           } else if (mType === 'latency') {
             pillLabel = 'LATENCY';
-            pillBg = '#d6eff2';
-            pillColor = '#0f4c5c';
+            pillBg = '#E7F4F3';
+            pillColor = '#174B5A';
           } else if (mType === 'partial_interval' || mType === 'whole_interval' || mType === 'mts') {
             pillLabel = 'INTERVAL';
-            pillBg = '#e0e7ff';
-            pillColor = '#1e40af';
+            pillBg = '#E7F4F3';
+            pillColor = '#174B5A';
           } else if (mType === 'abc') {
             pillLabel = 'ABC RECORD';
             pillBg = '#fef3c7';
             pillColor = '#92400e';
           } else if (mType === 'intensity') {
-            pillLabel = 'INTENSITY SCALE';
+            pillLabel = 'INTENSITY';
             pillBg = '#fef3c7';
             pillColor = '#92400e';
           }
+
+          const safeBehArg = JSON.stringify(bp.name || '').replace(/"/g, '&quot;');
+          const abcFollowBtn = `
+            <button type="button" class="sess-btn-abc"
+              onclick="act.openAbcModal(${client.id}, ${s.id}, ${safeBehArg}, ${bp.id})" ${ended ? 'disabled' : ''}>
+              ABC ENTRY
+            </button>
+          `;
 
           let primaryControlHtml = '';
           if (isMultiMethod) {
             const ctrlParts = [];
             if (methodKeys.includes('frequency') || methodKeys.includes('rate')) {
               ctrlParts.push(`
-                <button type="button" style="flex:1;min-width:120px;background:#b91c47;color:#ffffff;border:none;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:800;cursor:pointer"
+                <button type="button" class="sess-btn-record" style="flex:1;min-width:120px"
                   onclick="act.quickTallyBehavior(${client.id}, ${s.id}, ${bp.id})" ${ended ? 'disabled' : ''}>
-                  +1 RECORD (Freq)
+                  ■ +1 RECORD
                 </button>
               `);
             }
             if (methodKeys.includes('duration') || methodKeys.includes('irt')) {
               ctrlParts.push(`
-                <button id="beh_timer_${bp.id}" type="button" style="flex:1;min-width:130px;background:${runningTimer ? '#b91c47' : '#0d6e6e'};color:#ffffff;border:none;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:800;cursor:pointer"
+                <button id="beh_timer_${bp.id}" type="button" class="sess-btn-record ${runningTimer ? 'is-recording' : ''}" style="flex:1;min-width:125px"
                   onclick="act.toggleBehaviorTimer(${client.id}, ${s.id}, ${bp.id}, 'duration')" ${ended ? 'disabled' : ''}>
-                  ${runningTimer ? 'STOP EPISODE' : 'START EPISODE'}
+                  ${runningTimer ? '■ STOP EPISODE' : '▶ START EPISODE'}
                 </button>
               `);
             }
             if (methodKeys.includes('latency')) {
               ctrlParts.push(`
-                <button id="beh_timer_${bp.id}" type="button" style="flex:1;min-width:130px;background:${runningTimer ? '#b91c47' : '#0d6e6e'};color:#ffffff;border:none;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:800;cursor:pointer"
+                <button id="beh_timer_${bp.id}" type="button" class="sess-btn-record ${runningTimer ? 'is-recording' : ''}" style="flex:1;min-width:125px"
                   onclick="act.toggleBehaviorTimer(${client.id}, ${s.id}, ${bp.id}, 'latency')" ${ended ? 'disabled' : ''}>
-                  ${runningTimer ? 'MARK RESPONSE' : 'START AT CUE'}
+                  ${runningTimer ? '■ MARK RESPONSE' : '▶ START AT CUE'}
                 </button>
               `);
             }
             if (methodKeys.some(k => ['partial_interval', 'whole_interval', 'mts'].includes(k))) {
               ctrlParts.push(`
-                <button type="button" style="flex:1;background:#0d6e6e;color:#ffffff;border:none;border-radius:10px;padding:10px 10px;font-size:0.8rem;font-weight:800;cursor:pointer"
+                <button type="button" class="sess-btn-record" style="flex:1;min-width:96px"
                   onclick="act.quickIntervalBehavior(${client.id}, ${s.id}, ${bp.id}, 1)" ${ended ? 'disabled' : ''}>
                   INT +
                 </button>
               `);
             }
+            ctrlParts.push(abcFollowBtn);
             const intensityRow = methodKeys.includes('intensity') ? `
-              <div style="display:flex;align-items:center;gap:6px;margin-top:6px;background:#f8fafc;padding:6px 8px;border-radius:10px;border:1px solid #cbd5e1">
-                <span style="font-size:0.72rem;font-weight:800;color:#334155">Intensity Rating:</span>
-                <button type="button" style="flex:1;background:#10b981;color:#fff;border:none;border-radius:7px;padding:6px 8px;font-size:0.74rem;font-weight:800;cursor:pointer"
+              <div style="display:flex;align-items:center;gap:6px;margin-top:8px;background:#F5FAFA;padding:6px 8px;border-radius:10px;border:1px solid #B8DCDA">
+                <span style="font-size:0.72rem;font-weight:800;color:#174B5A">Intensity:</span>
+                <button type="button" style="flex:1;min-height:36px;background:#159F95;color:#fff;border:none;border-radius:7px;padding:6px;font-size:0.76rem;font-weight:800;cursor:pointer"
                   onclick="act.quickIntensityBehavior(${client.id}, ${s.id}, ${bp.id}, 'Mild')" ${ended ? 'disabled' : ''}>Mild</button>
-                <button type="button" style="flex:1;background:#f59e0b;color:#fff;border:none;border-radius:7px;padding:6px 8px;font-size:0.74rem;font-weight:800;cursor:pointer"
+                <button type="button" style="flex:1;min-height:36px;background:#d97706;color:#fff;border:none;border-radius:7px;padding:6px;font-size:0.76rem;font-weight:800;cursor:pointer"
                   onclick="act.quickIntensityBehavior(${client.id}, ${s.id}, ${bp.id}, 'Moderate')" ${ended ? 'disabled' : ''}>Moderate</button>
-                <button type="button" style="flex:1;background:#e11d48;color:#fff;border:none;border-radius:7px;padding:6px 8px;font-size:0.74rem;font-weight:800;cursor:pointer"
+                <button type="button" style="flex:1;min-height:36px;background:#B51F4A;color:#fff;border:none;border-radius:7px;padding:6px;font-size:0.76rem;font-weight:800;cursor:pointer"
                   onclick="act.quickIntensityBehavior(${client.id}, ${s.id}, ${bp.id}, 'Severe')" ${ended ? 'disabled' : ''}>Severe</button>
               </div>
             ` : '';
             primaryControlHtml = `
-              <div style="display:flex;gap:6px;flex-wrap:wrap">${ctrlParts.join('')}</div>
+              <div class="sess-beh-split" style="flex-wrap:wrap">${ctrlParts.join('')}</div>
               ${intensityRow}
             `;
           } else if (mType === 'duration' || mType === 'irt') {
             primaryControlHtml = `
-              <button id="beh_timer_${bp.id}" type="button" style="width:100%;background:${runningTimer ? '#b91c47' : '#0d6e6e'};color:#ffffff;border:none;border-radius:12px;padding:13px 16px;font-size:0.96rem;font-weight:800;cursor:pointer"
-                onclick="act.toggleBehaviorTimer(${client.id}, ${s.id}, ${bp.id}, 'duration')" ${ended ? 'disabled' : ''}>
-                ${runningTimer ? 'STOP EPISODE' : 'START EPISODE'}
-              </button>
+              <div class="sess-beh-split">
+                <button id="beh_timer_${bp.id}" type="button" class="sess-btn-record ${runningTimer ? 'is-recording' : ''}"
+                  onclick="act.toggleBehaviorTimer(${client.id}, ${s.id}, ${bp.id}, 'duration')" ${ended ? 'disabled' : ''}>
+                  ${runningTimer ? '■ STOP EPISODE' : '▶ START EPISODE'}
+                </button>
+                ${abcFollowBtn}
+              </div>
             `;
           } else if (mType === 'latency') {
             primaryControlHtml = `
-              <button id="beh_timer_${bp.id}" type="button" style="width:100%;background:${runningTimer ? '#b91c47' : '#0d6e6e'};color:#ffffff;border:none;border-radius:12px;padding:13px 16px;font-size:0.96rem;font-weight:800;cursor:pointer"
-                onclick="act.toggleBehaviorTimer(${client.id}, ${s.id}, ${bp.id}, 'latency')" ${ended ? 'disabled' : ''}>
-                ${runningTimer ? 'MARK RESPONSE' : 'START AT CUE'}
-              </button>
+              <div class="sess-beh-split">
+                <button id="beh_timer_${bp.id}" type="button" class="sess-btn-record ${runningTimer ? 'is-recording' : ''}"
+                  onclick="act.toggleBehaviorTimer(${client.id}, ${s.id}, ${bp.id}, 'latency')" ${ended ? 'disabled' : ''}>
+                  ${runningTimer ? '■ MARK RESPONSE' : '▶ START AT CUE'}
+                </button>
+                ${abcFollowBtn}
+              </div>
             `;
           } else if (mType === 'partial_interval' || mType === 'whole_interval' || mType === 'mts') {
             primaryControlHtml = `
-              <div style="display:flex;gap:8px">
-                <button type="button" style="flex:2;background:#0d6e6e;color:#ffffff;border:none;border-radius:12px;padding:13px 12px;font-size:0.86rem;font-weight:800;cursor:pointer"
+              <div class="sess-beh-split">
+                <button type="button" class="sess-btn-record"
                   onclick="act.quickIntervalBehavior(${client.id}, ${s.id}, ${bp.id}, 1)" ${ended ? 'disabled' : ''}>
-                  MARK OCCURRENCE FOR INTERVAL
+                  INTERVAL (+)
                 </button>
-                <button type="button" style="flex:1;background:#64748b;color:#ffffff;border:none;border-radius:12px;padding:13px 10px;font-size:0.82rem;font-weight:700;cursor:pointer"
+                <button type="button" class="sess-btn-abc" style="flex:0.7"
                   onclick="act.quickIntervalBehavior(${client.id}, ${s.id}, ${bp.id}, 0)" ${ended ? 'disabled' : ''}>
                   NO (−)
                 </button>
+                ${abcFollowBtn}
               </div>
             `;
           } else if (mType === 'abc') {
             primaryControlHtml = `
-              <button type="button" style="width:100%;background:#1d5d90;color:#ffffff;border:none;border-radius:12px;padding:13px 16px;font-size:0.96rem;font-weight:800;cursor:pointer"
-                onclick="act.openAbcModal(${client.id}, ${s.id})" ${ended ? 'disabled' : ''}>
-                ADD ABC RECORD
-              </button>
+              <div class="sess-beh-split">
+                <button type="button" class="sess-btn-record"
+                  onclick="act.openAbcModal(${client.id}, ${s.id}, ${safeBehArg}, ${bp.id})" ${ended ? 'disabled' : ''}>
+                  ADD ABC RECORD
+                </button>
+              </div>
             `;
           } else {
             primaryControlHtml = `
-              <button type="button" style="width:100%;background:#b91c47;color:#ffffff;border:none;border-radius:12px;padding:13px 16px;font-size:0.96rem;font-weight:800;cursor:pointer"
-                onclick="act.quickTallyBehavior(${client.id}, ${s.id}, ${bp.id})" ${ended ? 'disabled' : ''}>
-                +1 RECORD
-              </button>
+              <div class="sess-beh-split">
+                <button type="button" class="sess-btn-record"
+                  onclick="act.quickTallyBehavior(${client.id}, ${s.id}, ${bp.id})" ${ended ? 'disabled' : ''}>
+                  ■ +1 RECORD
+                </button>
+                ${abcFollowBtn}
+              </div>
             `;
           }
 
           const byInt = bpStats.byIntensity || { Mild: 0, Moderate: 0, Severe: 0 };
           const bpHasSessionEvents = (bpStats.frequency || 0) > 0 || (bpStats.durationEpisodes || 0) > 0 || (bpStats.latencyEpisodes || 0) > 0 || (bpStats.intervalTotal || 0) > 0 || behaviorEvents.some((ev) => Number(ev.behavior_id) === Number(bp.id) || ev.behavior_name === bp.name);
-          const cardUndoRowHtml = !ended ? `
+          const cardUndoRowHtml = !ended && (runningTimer || bpHasSessionEvents) ? `
             <div style="display:flex;gap:8px;margin-top:8px">
               ${runningTimer ? `
-                <button type="button" class="sec" style="flex:1;padding:7px 10px;font-size:0.76rem;background:#fff1f2;border:1.5px solid #f43f5e;color:#be123c;font-weight:800;border-radius:10px;cursor:pointer"
-                  onclick="act.cancelBehaviorTimer(${bp.id}, '${esc(bp.name)}')">
+                <button type="button" class="sess-undo-inline" style="flex:1;background:#fff1f2;border-color:#fca5a5;color:#B51F4A"
+                  onclick="act.cancelBehaviorTimer(${bp.id}, ${safeBehArg})">
                   ✕ Cancel Running Timer
                 </button>
               ` : ''}
               ${bpHasSessionEvents ? `
-                <button type="button" class="sec" style="flex:1;padding:7px 10px;font-size:0.76rem;background:#f8fafc;border:1.5px solid #64748b;color:#1e293b;font-weight:800;border-radius:10px;cursor:pointer"
-                  onclick="act.undoBehaviorEvent(${s.id}, ${bp.id}, '${esc(bp.name)}')">
-                  ↩ Undo Last for This Behavior
+                <button type="button" class="sess-undo-inline" style="flex:1"
+                  onclick="act.undoBehaviorEvent(${s.id}, ${bp.id}, ${safeBehArg})">
+                  ↩ Undo Last Entry
                 </button>
               ` : ''}
             </div>
           ` : '';
+
+          const displayCount = (mType === 'duration' || mType === 'irt')
+            ? (bpStats.durationEpisodes || 0)
+            : (mType === 'latency')
+              ? (bpStats.latencyEpisodes || 0)
+              : (mType === 'partial_interval' || mType === 'whole_interval' || mType === 'mts')
+                ? (bpStats.intervalOccurred || 0)
+                : (bpStats.frequency || 0);
+          const displayMetricLabel = (mType === 'duration' || mType === 'irt')
+            ? 'Episodes recorded this session'
+            : (mType === 'latency')
+              ? 'Latency probes this session'
+              : (mType === 'partial_interval' || mType === 'whole_interval' || mType === 'mts')
+                ? 'Intervals occurred this session'
+                : 'Count recorded this session';
+
           return `
-            <div style="background:#ffffff;border:2px solid #8abec4;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between">
+            <div class="sess-item-card">
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px">
-                  <div style="font-size:1.08rem;font-weight:800;color:#0f172a;line-height:1.3" title="${esc(bp.operational_definition || bp.definition || '')}">
+                  <div style="font-size:1.02rem;font-weight:800;color:#174B5A;line-height:1.25;min-width:0" title="${esc(bp.operational_definition || bp.definition || '')}">
                     ${esc(bp.name)}
                   </div>
                   <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-                    <span style="background:${pillBg};color:${pillColor};font-size:0.7rem;font-weight:800;padding:4px 10px;border-radius:999px;letter-spacing:0.03em">
+                    <span style="background:${pillBg};color:${pillColor};border:1px solid #B8DCDA;font-size:0.68rem;font-weight:800;padding:3px 9px;border-radius:999px;letter-spacing:0.04em;white-space:nowrap">
                       ${pillLabel}
                     </span>
                     ${renderBehaviorCardThreeDotMenu(bp, client.id, s.id)}
                   </div>
                 </div>
-                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
-                  <div>
-                    <div style="font-size:0.84rem;color:#475569">Count today</div>
-                    <div style="font-size:2rem;font-weight:900;color:${bpStats.frequency > 0 && (mType === 'frequency' || mType === 'rate') ? '#b91c47' : '#0f4c5c'};font-family:var(--font-mono);line-height:1.1;margin-top:2px">
-                      ${bpStats.frequency || 0}
-                    </div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px">
+                  <div style="font-size:0.82rem;color:#475569">${displayMetricLabel}</div>
+                  <div style="font-size:1.85rem;font-weight:900;color:${displayCount > 0 ? '#B51F4A' : '#174B5A'};font-family:var(--font-mono);line-height:1">
+                    ${displayCount}
                   </div>
-                  <div style="text-align:right;font-family:var(--font-mono);font-size:0.74rem;color:#475569;line-height:1.4">
-                    ${isMultiMethod ? `
-                      <div>Rate: <b>${bpStats.ratePerHour || 0}/hr</b> (Base: ${esc(String(cfgMethods[0].baseline_value))})</div>
-                      ${methodKeys.includes('duration') ? `<div>Avg duration: <b>${bpStats.avgDurationSec || 0}s</b></div>` : ''}
-                      ${methodKeys.includes('intensity') ? `<div>Intensity: <b>M:${byInt.Mild || 0} · Mod:${byInt.Moderate || 0} · Sev:${byInt.Severe || 0}</b></div>` : ''}
-                    ` : (
-                      mType === 'duration' || mType === 'irt'
-                        ? `Avg duration: <b>${bpStats.avgDurationSec || 0}s</b>`
-                        : mType === 'latency'
-                          ? `Avg latency: <b>${bpStats.avgLatencySec || 0}s</b>`
-                          : (mType === 'partial_interval' || mType === 'whole_interval' || mType === 'mts')
-                            ? `Intervals: <b>${bpStats.intervalPct ?? 0}% (${bpStats.intervalNumDenom || '0/0'})</b>`
-                            : `Auto rate: <b>${bpStats.ratePerHour || 0}/hr</b>`
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:0.74rem;color:#64748b">
+                  <span>Record each occurrence with timestamp. Add ABC details when clinically relevant.</span>
+                  <span style="font-family:var(--font-mono);color:#174B5A;font-weight:700">
+                    ${isMultiMethod ? `Rate: ${bpStats.ratePerHour || 0}/hr${methodKeys.includes('duration') ? ` · Avg ${bpStats.avgDurationSec || 0}s` : ''}${methodKeys.includes('intensity') ? ` · M:${byInt.Mild || 0}/Mod:${byInt.Moderate || 0}/S:${byInt.Severe || 0}` : ''}` : (
+                      (mType === 'duration' || mType === 'irt') ? `Avg: ${bpStats.avgDurationSec || 0}s`
+                      : mType === 'latency' ? `Avg: ${bpStats.avgLatencySec || 0}s`
+                      : (mType === 'partial_interval' || mType === 'whole_interval' || mType === 'mts') ? `${bpStats.intervalPct ?? 0}% (${bpStats.intervalNumDenom || '0/0'})`
+                      : `Rate: ${bpStats.ratePerHour || 0}/hr`
                     )}
-                  </div>
+                  </span>
                 </div>
               </div>
               <div>
@@ -5744,19 +5875,22 @@ async function sessionView(id) {
         }).join('')}
       </div>
 
-      <!-- Section 2: 2. SKILL ACQUISITION | NET / DTT -->
-      <div style="background:#dff1f3;border:2px solid #7fb7be;border-radius:14px;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-        <span style="font-size:1rem;font-weight:900;color:#0f4c5c;letter-spacing:0.02em">2. SKILL ACQUISITION</span>
-        <div style="display:flex;align-items:center;gap:10px">
-          <span style="font-size:0.88rem;color:#334155;font-weight:600">NET / DTT</span>
-          ${!ended ? `<button type="button" class="sec" style="padding:5px 12px;font-size:0.78rem;background:#fff;border:1.5px solid #0f4c5c;color:#0f4c5c;font-weight:800" onclick="act.undo(${s.id})">↩ Undo Last Trial</button>` : ''}
+      <!-- Section 2: 2. SKILL ACQUISITION -->
+      <div class="sess-section-bar">
+        <div>
+          <span class="sess-section-title">2. SKILL ACQUISITION</span>
+          <span class="sess-section-meta" style="margin-left:8px">NET / DTT · Prompt level & outcome</span>
         </div>
+        ${!ended && totalSkillTrialsCount > 0 ? `
+          <button type="button" class="sess-undo-inline" onclick="act.undo(${s.id})">↩ Undo Last Trial</button>
+        ` : ''}
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:18px">
+      <div class="sess-card-grid">
         ${goals.map((g) => {
           const rawTotal = g.summary ? (g.summary.rawTotal ?? g.summary.total ?? 0) : 0;
           const scoredTotal = g.summary ? (g.summary.total ?? 0) : 0;
+          const plannedGoalTrials = Number(g.planned_trials) || 10;
           const indepPct = g.summary && g.summary.pct ? (g.summary.pct.I ?? 0) : 0;
           const indepND = g.summary ? (g.summary.indepNumDenom || `${g.summary.counts?.I || 0}/${scoredTotal}`) : '0/0';
           const promptedPct = g.summary ? (g.summary.promptedPct ?? 0) : 0;
@@ -5764,37 +5898,39 @@ async function sessionView(id) {
           const cfgPrompts = Array.isArray(g.configuredPrompts) && g.configuredPrompts.length
             ? g.configuredPrompts
             : String(g.configured_prompts || 'I,V,G').split(',').map((x) => x.trim()).filter(Boolean);
+          const safeGoalArg = JSON.stringify(g.title || '').replace(/"/g, '&quot;');
 
           return `
-            <div style="background:#ffffff;border:2px solid #8abec4;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between">
+            <div class="sess-item-card">
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                  <div style="font-size:1.08rem;font-weight:800;color:#0f172a;cursor:pointer;line-height:1.3" onclick="act.openGoalModal(${g.id})" title="Click to review or configure prompt levels">
+                  <div style="font-size:1.02rem;font-weight:800;color:#174B5A;${isClinicalSupervisor ? 'cursor:pointer;' : ''}line-height:1.25"
+                    ${isClinicalSupervisor ? `onclick="act.openGoalModal(${g.id})" title="Click to review or configure prompt levels"` : ''}>
                     ${esc(g.title)}
                   </div>
                   ${g.mastery_met ? `<span class="tag approved" style="font-size:0.68rem;flex-shrink:0">Mastery Met</span>` : ''}
                 </div>
-                <div style="font-size:0.84rem;color:#475569;margin-top:6px">Session trials</div>
-                <div style="display:flex;justify-content:space-between;align-items:baseline;margin:2px 0 12px">
+                <div style="display:flex;justify-content:space-between;align-items:baseline;margin:8px 0 10px;gap:8px">
                   <div>
-                    <span style="font-size:1.95rem;font-weight:900;color:#0d7a68;font-family:var(--font-mono)">${rawTotal} / 10</span>
-                    ${rawTotal > 0 ? `
-                      <div style="font-family:var(--font-mono);font-size:0.74rem;color:#475569;margin-top:2px">
-                        Indep: <b style="color:#0d7a68">${indepPct}% (${esc(indepND)})</b> · Prompted: <b>${promptedPct}% (${esc(promptND)})</b>
-                      </div>
-                    ` : ''}
+                    <div style="font-size:0.74rem;color:#64748b">Completed / planned trials</div>
+                    <div style="font-size:1.65rem;font-weight:900;color:#159F95;font-family:var(--font-mono);line-height:1.15">${scoredTotal} / ${plannedGoalTrials}</div>
+                    <div style="font-family:var(--font-mono);font-size:0.73rem;color:#475569;margin-top:2px">
+                      ${scoredTotal > 0
+                        ? `Indep: <b style="color:#0f7d75">${indepPct}% (${esc(indepND)})</b> · Prompted: <b>${promptedPct}% (${esc(promptND)})</b>`
+                        : 'Independent: Not yet recorded'}
+                    </div>
                   </div>
-                  <span style="font-size:0.92rem;color:#475569;font-weight:600">${g.target || 80}% target</span>
+                  <span style="font-size:0.82rem;color:#475569;font-weight:700;white-space:nowrap">${g.target || 80}% target</span>
                 </div>
               </div>
               <div>
-                <div style="display:grid;grid-template-columns:repeat(${Math.max(1, cfgPrompts.length)},1fr);gap:10px">
+                <div class="sess-prompt-grid" style="grid-template-columns:repeat(${Math.min(4, Math.max(1, cfgPrompts.length))},minmax(0,1fr))">
                   ${cfgPrompts.map((code) => {
                     const pLbl = PROMPT_SHORT_LABELS[code] || code;
-                    const pBg = code === 'I' ? '#0d7a68' : (code === 'INC' ? '#b91c47' : '#1d5d90');
+                    const pBg = code === 'I' ? '#159F95' : (code === 'INC' ? '#B51F4A' : '#174B5A');
                     const cnt = (g.summary && g.summary.counts && g.summary.counts[code]) || 0;
                     return `
-                      <button type="button" style="background:${pBg};color:#ffffff;border:none;border-radius:12px;padding:12px 8px;font-size:0.94rem;font-weight:800;cursor:pointer"
+                      <button type="button" class="sess-prompt-btn" style="background:${pBg}"
                         onclick="act.trial(${s.id}, ${g.id}, '${code}')" ${ended ? 'disabled' : ''}>
                         ${pLbl}${cnt > 0 ? ` (${cnt})` : ''}
                       </button>
@@ -5803,20 +5939,20 @@ async function sessionView(id) {
                 </div>
                 ${!ended && rawTotal > 0 ? `
                   <div style="margin-top:8px">
-                    <button type="button" class="sec" style="width:100%;padding:7px 10px;font-size:0.76rem;background:#f8fafc;border:1.5px solid #64748b;color:#1e293b;font-weight:800;border-radius:10px;cursor:pointer"
-                      onclick="act.undo(${s.id}, ${g.id}, '${esc(g.title)}')">
+                    <button type="button" class="sess-undo-inline" style="width:100%"
+                      onclick="act.undo(${s.id}, ${g.id}, ${safeGoalArg})">
                       ↩ Undo Last Trial for This Goal
                     </button>
                   </div>
                 ` : ''}
                 ${!ended ? `
                   <details style="margin-top:8px">
-                    <summary style="font-size:0.74rem;color:#64748b;cursor:pointer;user-select:none">
-                      + Other response / Error / N/A (record every eligible opportunity)
+                    <summary style="font-size:0.74rem;color:#475569;cursor:pointer;user-select:none;font-weight:600">
+                      + Other prompt / Error / N/A (excluded from % denom)
                     </summary>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
                       ${Object.keys(LV).filter((k) => !cfgPrompts.includes(k)).map((k) => `
-                        <button type="button" class="sec" style="padding:5px 9px;font-size:0.73rem" onclick="act.trial(${s.id}, ${g.id}, '${k}')">
+                        <button type="button" class="sess-undo-inline" style="min-height:36px" onclick="act.trial(${s.id}, ${g.id}, '${k}')">
                           ${PROMPT_SHORT_LABELS[k] || k} (${LV[k].label.split(' ')[0]})
                         </button>
                       `).join('')}
@@ -5827,91 +5963,157 @@ async function sessionView(id) {
             </div>
           `;
         }).join('') || `
-          <div style="background:#ffffff;border:2px dashed #8abec4;border-radius:16px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
-            <div>
-              <div style="font-size:0.96rem;font-weight:800;color:#0f4c5c">
-                ${activeBehPrograms.length > 0
-                  ? `✓ All ${activeBehPrograms.length} Target Behavior Goal${activeBehPrograms.length === 1 ? '' : 's'} for ${esc(client.name)} are active in Section 1 (Behavior Tracking) above.`
-                  : `No Skill Acquisition (NET / DTT) Goals Added Yet for ${esc(client.name)}`}
+          <div class="sess-item-card" style="border-style:dashed;background:#F5FAFA">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:0.94rem;font-weight:800;color:#174B5A">
+                  ${activeBehPrograms.length > 0
+                    ? `✓ ${activeBehPrograms.length} Target Behavior Goal${activeBehPrograms.length === 1 ? '' : 's'} active in Section 1 above.`
+                    : `No Skill Acquisition (NET / DTT) Goals Added Yet for ${esc(client.name)}`}
+                </div>
+                <div style="font-size:0.8rem;color:#475569;margin-top:4px">
+                  Record behavior data above, or ask the supervising BCBA to assign Skill Acquisition targets.
+                </div>
               </div>
-              <div style="font-size:0.82rem;color:#475569;margin-top:4px">
-                You can record behavior data immediately using the Behavior Tracking cards above, or add a Skill Acquisition (DTT / NET) program target for ${esc(client.name)}.
-              </div>
+              ${isClinicalSupervisor ? `
+                <button type="button" class="ok" style="padding:9px 14px;font-size:0.82rem;white-space:nowrap" onclick="act.openCreateGoalModal(${client.id})">
+                  + Add Skill Acquisition Goal
+                </button>
+              ` : ''}
             </div>
-            ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-              <button type="button" class="ok" style="padding:9px 14px;font-size:0.82rem;white-space:nowrap" onclick="act.openCreateGoalModal(${client.id})">
-                + Add Skill Acquisition Goal
-              </button>
-            ` : ''}
           </div>
         `}
       </div>
 
       ${renderInSessionTaskAnalysesBlock()}
 
-      <!-- Section 3: 3. SESSION TOOLS -->
-      <div style="background:#dff1f3;border:2px solid #7fb7be;border-radius:14px;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-        <span style="font-size:1rem;font-weight:900;color:#0f4c5c;letter-spacing:0.02em">3. SESSION TOOLS</span>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span style="font-size:0.88rem;color:#334155;font-weight:600">${pauseActive ? '⏸ Session Currently Paused' : (breakActive ? '⏸ Break Currently Active' : 'Breaks • Pauses • ABC • Session notes')}</span>
-          ${!ended ? `<button type="button" class="sec" style="padding:5px 12px;font-size:0.78rem;background:#fff;border:1.5px solid #0f4c5c;color:#0f4c5c;font-weight:800" onclick="act.undoLastSessionAction(${s.id})">↩ Undo Last Action</button>` : ''}
+      <!-- Compact Reinforcement / Token Board (Placed after Behavior & Skill Entry per UI/UX Review) -->
+      <div class="sess-token-card">
+        <div class="flex-between" style="flex-wrap:wrap;gap:8px">
+          <div>
+            <span style="font-size:0.72rem;font-weight:800;color:#159F95;letter-spacing:0.06em;text-transform:uppercase">REINFORCEMENT</span>
+            <div style="font-size:0.94rem;font-weight:800;color:#174B5A;margin-top:2px">
+              ${esc(theme.name)} · FR-${targetTokens}
+              <span style="font-weight:600;color:#475569;font-size:0.82rem">· ${esc(activeRewardObj.label)}</span>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:0.9rem;font-weight:900;color:#174B5A">${tokenCount} / ${targetTokens} tokens</span>
+            ${!ended && tokenCount > 0 ? `<button type="button" class="sess-undo-inline" onclick="act.resetTokens(${s.id})">Reset</button>` : ''}
+          </div>
         </div>
+        <div class="sess-token-bar" style="grid-template-columns:repeat(${Math.min(10, targetTokens)},minmax(0,1fr))">
+          ${Array.from({ length: targetTokens }).map((_, idx) => {
+            const isEarned = idx < tokenCount;
+            const safeClientArg = JSON.stringify(client.name || '').replace(/"/g, '&quot;');
+            const safeRewardArg = JSON.stringify(activeRewardObj.label || 'Reward').replace(/"/g, '&quot;');
+            return `
+              <button type="button" class="sess-token-slot ${isEarned ? 'earned' : ''}"
+                aria-label="Token ${idx + 1} ${isEarned ? 'earned' : 'not earned'}"
+                onclick="act.toggleToken(${idx}, ${safeClientArg}, ${safeRewardArg}, ${s.id})" ${ended ? 'disabled' : ''}>
+                ${isEarned ? '★' : '■'}
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <div style="font-size:0.72rem;color:#64748b;margin-top:6px">
+          ${kidAutoToken ? '⚡ Auto-token awards on Independent (IND) trials only · Manual taps logged in audit trail.' : 'Manual token delivery mode · Every token award is logged in the session audit trail.'}
+        </div>
+        <details ${showKidMode ? 'open' : ''} style="margin-top:8px">
+          <summary style="cursor:pointer;font-size:0.76rem;font-weight:700;color:#174B5A;user-select:none">
+            ⚙️ Token Board Theme, Schedule & Auto-Token Settings ▾
+          </summary>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+            ${Object.values(KID_THEMES).map((th) => `
+              <button type="button" class="sess-undo-inline" style="${kidTheme === th.id ? 'background:#159F95;color:#fff;border-color:#159F95' : ''}" onclick="act.setKidTheme('${th.id}')">${th.name}</button>
+            `).join('')}
+            ${[3, 5, 10].map((num) => `
+              <button type="button" class="sess-undo-inline" style="${targetTokens === num ? 'background:#174B5A;color:#fff;border-color:#174B5A' : ''}" onclick="act.setTargetTokens(${num})">FR-${num}</button>
+            `).join('')}
+            <button type="button" class="sess-undo-inline" onclick="act.toggleKidAutoToken()">
+              ${kidAutoToken ? '⚡ Auto-Token (IND): ON' : '⚪ Auto-Token: OFF'}
+            </button>
+          </div>
+        </details>
       </div>
 
-      <!-- Action Buttons Grid (START BREAK, END BREAK, PAUSE SESSION, RESUME SESSION, ADD ABC, SESSION NOTES) -->
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px">
-        <button type="button" style="background:#0d7a68;color:#ffffff;border:none;border-radius:12px;padding:14px;font-size:0.94rem;font-weight:800;cursor:pointer"
-          onclick="act.sessionBreak(${s.id}, 'start')" ${ended ? 'disabled' : ''}>
+      <!-- Section 3: 3. SESSION TOOLS -->
+      <div class="sess-section-bar">
+        <div>
+          <span class="sess-section-title">3. SESSION TOOLS</span>
+          <span class="sess-section-meta" style="margin-left:8px">${pauseActive ? '⏸ Session Paused' : (breakActive ? '☕ Client Break Active' : 'Breaks · ABC · Notes')}</span>
+        </div>
+        ${!ended && hasAnySessionDataToUndo ? `
+          <button type="button" class="sess-undo-inline" onclick="act.undoLastSessionAction(${s.id})">↩ Undo Last Entry</button>
+        ` : ''}
+      </div>
+
+      <div class="sess-tools-grid">
+        <button type="button" class="sess-tool-btn primary"
+          onclick="act.sessionBreak(${s.id}, 'start')" ${ended || breakActive ? 'disabled' : ''}>
           START BREAK
         </button>
-        <button type="button" style="background:#0d7a68;color:#ffffff;border:none;border-radius:12px;padding:14px;font-size:0.94rem;font-weight:800;cursor:pointer"
+        <button type="button" class="sess-tool-btn ${breakActive ? 'primary' : ''}"
           onclick="act.sessionBreak(${s.id}, 'end')" ${ended ? 'disabled' : ''}>
           END BREAK
         </button>
-        <button type="button" style="background:#b45309;color:#ffffff;border:none;border-radius:12px;padding:14px;font-size:0.94rem;font-weight:800;cursor:pointer"
-          onclick="act.sessionPause(${s.id}, '${pauseActive ? 'resume' : 'start'}')" ${ended ? 'disabled' : ''}>
-          ${pauseActive ? 'RESUME SESSION' : 'PAUSE SESSION'}
-        </button>
-        <button type="button" style="background:#1d5d90;color:#ffffff;border:none;border-radius:12px;padding:14px;font-size:0.94rem;font-weight:800;cursor:pointer"
+        <button type="button" class="sess-tool-btn deep"
           onclick="act.openAbcModal(${client.id}, ${s.id})" ${ended ? 'disabled' : ''}>
           ADD ABC
         </button>
-        <button type="button" style="background:#1d5d90;color:#ffffff;border:none;border-radius:12px;padding:14px;font-size:0.94rem;font-weight:800;cursor:pointer"
+        <button type="button" class="sess-tool-btn"
           onclick="act.openBehaviorEventModal(${client.id}, ${s.id})" ${ended ? 'disabled' : ''}>
-          TIMED / BACKDATED ENTRY
+          TIMED / BACKDATED
         </button>
-        <button type="button" style="background:#1d5d90;color:#ffffff;border:none;border-radius:12px;padding:14px;font-size:0.94rem;font-weight:800;cursor:pointer"
+        <button type="button" class="sess-tool-btn"
           onclick="act.openSessionNotesSection(${s.id})">
           SESSION NOTES
         </button>
+        <button type="button" class="sess-tool-btn"
+          onclick="act.sessionPause(${s.id}, '${pauseActive ? 'resume' : 'start'}')" ${ended ? 'disabled' : ''}>
+          ${pauseActive ? '▶ RESUME' : '⏸ PAUSE'}
+        </button>
       </div>
+
+      <!-- Collapsible Secondary Controls (Collapsed by default to keep mobile workspace uncluttered) -->
+      <details class="sess-secondary-drawer">
+        <summary>
+          <span>${isClinicalSupervisor ? 'BCBA controls · Client profile · Additional settings' : 'Client profile · Additional settings'}</span>
+          <span>▾</span>
+        </summary>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button type="button" class="sess-undo-inline" onclick="go('client', ${client.id})">👧 Open Client Profile</button>
+          <button type="button" class="sess-undo-inline" onclick="act.toggleKidMode()">★ ${showKidMode ? 'Collapse Token Settings' : 'Expand Token Settings'}</button>
+          ${isClinicalSupervisor ? `
+            <button type="button" class="sess-undo-inline" style="background:#174B5A;color:#fff;border-color:#174B5A" onclick="rbtFullClinicalView=true;render()">
+              ⚙️ BCBA Full Clinical Controls
+            </button>
+          ` : ''}
+        </div>
+      </details>
 
       ${renderSessionTimelineAndTraceabilityCard()}
 
       <!-- SESSION DOCUMENTATION Card -->
-      <div id="session_doc_card" style="background:#ffffff;border:2px solid #8abec4;border-radius:16px;padding:18px 20px;margin-bottom:18px">
-        <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:6px">
+      <div id="session_doc_card" class="sess-item-card" style="margin-bottom:18px">
+        <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
           <div>
-            <div style="font-size:1.05rem;font-weight:900;color:#0f4c5c;letter-spacing:0.01em">
+            <div style="font-size:1rem;font-weight:900;color:#174B5A;letter-spacing:0.01em">
               SESSION DOCUMENTATION
               <span class="tag ${s.note_status === 'none' ? 'draft' : s.note_status}" style="margin-left:8px">
                 ${s.note_status === 'pending_approval' ? 'Pending BCBA Co-Signature' : s.note_status}
               </span>
             </div>
-            <div style="font-size:0.92rem;color:#334155;margin-top:6px">
-              Attendance: <b>${esc((s.attendance_status || 'Present').replace('Present - Full Session', 'Present'))}</b> &nbsp;|&nbsp; Barriers: <b>${esc(s.barriers || 'None reported')}</b>
+            <div style="font-size:0.84rem;color:#334155;margin-top:4px">
+              Attendance: <b>${esc((s.attendance_status || 'Present').replace('Present - Full Session', 'Present'))}</b> · Barriers: <b>${esc(s.barriers || 'None reported')}</b>
             </div>
-            <div style="font-size:0.9rem;color:#475569;margin-top:4px">
-              ABC entries and notes are available for therapist completion.
+            <div style="font-family:var(--font-mono);font-size:0.75rem;color:#174B5A;margin-top:4px">
+              Summary KPIs: <b>${kpiBehaviorEvents}</b> Behavior Events · <b>${esc(kpiSkillTrialsDisplay)}</b> Skill Trials · <b>${esc(kpiIndepDisplay)}</b> Indep · <b>${kpiBreaksPausesCount}</b> Breaks/Pauses
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            ${!ended ? `
-              <button type="button" class="sec" style="font-size:0.78rem;padding:6px 12px" onclick="act.undo(${s.id})">↩ Undo Last Trial</button>
-              <button type="button" class="sec" style="font-size:0.78rem;padding:6px 12px" onclick="act.undoBehaviorEvent(${s.id})">↩ Undo Last Behavior</button>
-            ` : ''}
             ${s.note_status !== 'signed' ? `
-              <button type="button" class="ok" style="font-size:0.8rem;padding:7px 14px;background:#0d7a68" onclick="act.genNote(${s.id})">
+              <button type="button" class="ok" style="font-size:0.8rem;padding:8px 14px;background:#159F95" onclick="act.genNote(${s.id})">
                 🤖 Auto-Draft Clinical Note
               </button>
             ` : ''}
@@ -5919,7 +6121,7 @@ async function sessionView(id) {
         </div>
 
         ${abcLogs.length ? `
-          <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin:10px 0">
+          <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin:8px 0">
             <div style="font-size:0.8rem;font-weight:800;color:#92400e;margin-bottom:4px">Recorded ABC Observations (${abcLogs.length}) — Organized for BCBA Review:</div>
             ${abcLogs.map((a) => `
               <div style="font-size:0.82rem;color:#78350f;margin-bottom:3px">
@@ -5930,8 +6132,8 @@ async function sessionView(id) {
           </div>
         ` : ''}
 
-        <details ${ended || showSessionNotesBox || s.note ? 'open' : ''} style="margin-top:10px">
-          <summary style="cursor:pointer;font-weight:700;font-size:0.86rem;color:#0f4c5c">
+        <details ${ended || showSessionNotesBox || s.note ? 'open' : ''} style="margin-top:8px">
+          <summary style="cursor:pointer;font-weight:700;font-size:0.84rem;color:#174B5A">
             📝 Edit Attendance, Barriers & Session SOAP Note
           </summary>
           <div class="row" style="margin-top:10px">
@@ -5949,7 +6151,7 @@ async function sessionView(id) {
             </div>
           </div>
 
-          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:0.78rem;color:#475569">
+          <div style="background:#F5FAFA;border:1px solid #B8DCDA;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:0.78rem;color:#475569">
             <b>Clinical Verification Safeguard:</b> Auto-compiled or AI-assisted session observations remain pending therapist verification and BCBA co-signature until confirmed under the agency's workflow. Independent and prompted responses are reported separately.
           </div>
 
@@ -5962,8 +6164,8 @@ async function sessionView(id) {
           ${s.note_status !== 'signed' ? `
             <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">
               <button type="button" class="sec" onclick="act.saveNote(${s.id})">💾 Save Draft</button>
-              ${me.role === 'RBT' ? `<button type="button" class="ok" style="background:#0d7a68" onclick="act.submitNote(${s.id})">📤 Confirm & Submit Note for BCBA Review</button>` : ''}
-              ${me.role === 'BCBA' ? `<button type="button" class="ok" style="background:#0d7a68" onclick="act.signNote(${s.id})">✍️ BCBA Co-Sign & Approve Note</button>` : ''}
+              ${me.role === 'RBT' ? `<button type="button" class="ok" style="background:#159F95" onclick="act.submitNote(${s.id})">📤 Confirm & Submit Note for BCBA Review</button>` : ''}
+              ${me.role === 'BCBA' ? `<button type="button" class="ok" style="background:#159F95" onclick="act.signNote(${s.id})">✍️ BCBA Co-Sign & Approve Note</button>` : ''}
             </div>
           ` : `<div style="color:var(--ok);font-weight:700;margin-top:10px">✓ Clinical note finalized, co-signed by BCBA, and units deducted from authorization.</div>`}
         </details>
@@ -6508,22 +6710,31 @@ async function notesView() {
     </div>
   </div>
   <div class="card">
+    <div class="table-responsive">
     <table>
       <thead>
         <tr>
           <th>Session Date</th>
           <th>Client Name</th>
           <th>Billed Units / Time</th>
+          <th>Session KPIs (Behavior · Trials · Indep · Breaks)</th>
           <th>Documentation Status</th>
           <th>Action</th>
         </tr>
       </thead>
       <tbody>
-        ${ns.map((n) => `
+        ${ns.map((n) => {
+          const k = n.sessionKpis || null;
+          return `
           <tr>
             <td><span style="font-family:'JetBrains Mono',monospace">${fmtT(n.start)}</span></td>
             <td><b>${esc(n.client)}</b></td>
             <td>${n.units} units (${n.units * 15} mins)</td>
+            <td style="font-family:var(--font-mono);font-size:0.78rem;color:#174B5A">
+              ${k
+                ? `<b>${k.behaviorEventsCount}</b> Beh · <b>${esc(k.skillTrialsDisplay)}</b> Trials · <b>${esc(k.independentDisplay)}</b> Indep · <b>${k.breaksAndPausesCount}</b> Brk/Pau`
+                : '—'}
+            </td>
             <td>
               <span class="tag ${n.note_status === 'none' ? 'draft' : n.note_status}">
                 ${n.note_status === 'pending_approval' ? 'Pending BCBA Sign' : n.note_status}
@@ -6531,9 +6742,11 @@ async function notesView() {
             </td>
             <td><button class="sec" onclick="go('session',${n.id})">Open Note →</button></td>
           </tr>
-        `).join('')}
+        `;
+        }).join('')}
       </tbody>
     </table>
+    </div>
   </div>`;
 }
 
@@ -7630,7 +7843,37 @@ function computeClientFacilityModel(rawCfg = {}) {
   const landlordTiCredit = Math.round(totalSqFt * landlordTiAllowancePerSqFt);
   const netTiConstruction = Math.max(0, grossTiConstruction - landlordTiCredit);
 
-  const gymEquipmentItems = [
+  const isInstrumentFirst = Boolean(c.instrumentFirstMode);
+  const gymEquipmentItems = isInstrumentFirst ? [
+    {
+      key: 'gymCeilingRiggingCost',
+      label: 'Freestanding 1,000-lb Clinical Swing Frame & 5 Therapeutic Swings',
+      category: 'Clinical Sensory & Motor Instruments',
+      cost: Math.max(0, Number(c.gymCeilingRiggingCost) ?? 9500),
+      note: 'Commercial A/C-frame w/ rotational swivel + Platform, Bolster, Lycra Cuddle, Net & Disk swings (zero roof-truss demolition)'
+    },
+    {
+      key: 'gymClimbingFoamPitCost',
+      label: 'Proprioceptive, Heavy-Work & Regulation Instruments',
+      category: 'Clinical Sensory & Motor Instruments',
+      cost: Math.max(0, Number(c.gymClimbingFoamPitCost) ?? 7800),
+      note: 'Clinical Steamroller squeeze machine, 3 hospital-grade vinyl crash pads, weighted vests/blankets, scooter ramp & padded-handle rebounder'
+    },
+    {
+      key: 'gymTrampolineObstacleCost',
+      label: 'Modular Gross-Motor Social Circuit & Tactile Sensory Wall Panels',
+      category: 'Clinical Sensory & Motor Instruments',
+      cost: Math.max(0, Number(c.gymTrampolineObstacleCost) ?? 6200),
+      note: 'Balance beams, stepping stones, crawl tunnels, antimicrobial ball pit & 4–6 ft interactive sensory wall panels (no harnesses/belays)'
+    },
+    {
+      key: 'gymSensoryWallTactileCost',
+      label: 'Standardized Assessments (Vineland-3/VB-MAPP/ABLLS/PEAK), AAC iPads & DTT Kits',
+      category: 'Clinical Assessment & Communication Lab',
+      cost: Math.max(0, Number(c.gymSensoryWallTactileCost) ?? 16500),
+      note: 'Vineland-3, VB-MAPP, ABLLS-R, AFLS, SRS-2, PEAK ($5.8k); 3 AAC iPads w/ Proloquo2Go/TouchChat/LAMP + PECS lab ($4.2k); 6-suite DTT kits ($6.5k)'
+    }
+  ] : [
     {
       key: 'gymCeilingRiggingCost',
       label: 'Structural Steel Overhead Swing Rigging & Vestibular System',
@@ -7666,31 +7909,41 @@ function computeClientFacilityModel(rawCfg = {}) {
   const clinicalTechItems = [
     {
       key: 'dttRoomFurnishingPerRoom',
-      label: `1:1 DTT Therapy Suites Furnishing (${dttRooms} Suites @ $${(Number(c.dttRoomFurnishingPerRoom) ?? 3200).toLocaleString()})`,
+      label: isInstrumentFirst
+        ? `Clinical Suite, BCBA Office & Parent Intake Furnishings (${dttRooms} Suites)`
+        : `1:1 DTT Therapy Suites Furnishing (${dttRooms} Suites @ $${(Number(c.dttRoomFurnishingPerRoom) ?? 3200).toLocaleString()})`,
       category: 'Clinical Suites',
       cost: dttFurnishingTotal,
-      note: 'Adjustable pediatric tables, ergonomic RBT stools, locked stimulus cabinets & visual boards'
+      note: 'Adjustable pediatric tables, ergonomic RBT stools, locked HIPAA stimulus cabinets, BCBA desk & parent intake seating'
     },
     {
       key: 'calmingRoomSnoezelenCost',
-      label: 'Snoezelen Multi-Sensory De-Escalation & Crisis Safety Suite',
+      label: isInstrumentFirst
+        ? 'Compact Mini-Snoezelen Calming & De-Escalation Suite'
+        : 'Snoezelen Multi-Sensory De-Escalation & Crisis Safety Suite',
       category: 'Clinical Suites',
       cost: Math.max(0, Number(c.calmingRoomSnoezelenCost) ?? 22000),
-      note: 'Impact-padded wall panels, LED bubble tubes, fiber-optic cascade & dimmable circadian lighting'
+      note: 'Class-A fire-retardant acoustic wall padding, LED bubble tube, fiber-optic cascade & dimmable circadian lighting'
     },
     {
       key: 'techSecurityAvCost',
-      label: 'RBT iPads, Badge Access Control & HIPAA Observation AV',
+      label: isInstrumentFirst
+        ? 'Elopement Safety (Fire-Interlocked Locks/AED), HIPAA AV & 6 RBT iPads'
+        : 'RBT iPads, Badge Access Control & HIPAA Observation AV',
       category: 'Clinical Tech & Safety',
       cost: Math.max(0, Number(c.techSecurityAvCost) ?? 26000),
-      note: 'Fleet tablets with rugged cases, magnetic door locks, parent/BCBA observation cameras & Wi-Fi 6E'
+      note: 'Fire-alarm-interlocked mag-locks, pediatric/adult AED, parent/BCBA observation cameras, rugged RBT iPads & HIPAA Wi-Fi 6E'
     },
     {
       key: 'preOpeningLicensingCost',
-      label: 'Architectural/MEP Blueprints, Permits, Licensing & Lease Deposit',
+      label: isInstrumentFirst
+        ? 'Legal/CPOM, 6–8 Payer Credentialing, Malpractice/Abuse Bind, Permits & Deposit'
+        : 'Architectural/MEP Blueprints, Permits, Licensing & Lease Deposit',
       category: 'Soft Costs & Pre-Opening',
       cost: Math.max(0, Number(c.preOpeningLicensingCost) ?? 35000),
-      note: 'Architect stamping, city building permits, fire marshal inspection & initial staff credentialing'
+      note: isInstrumentFirst
+        ? 'Entity/CPOM review ($4.5k), CA payer credentialing/EDI ($4.5k), $1M/$3M Malpractice/CGL/Abuse bind ($6.5k), Group B permits/signage ($8.5k) & lease deposit ($14.6k)'
+        : 'Architect stamping, city building permits, fire marshal inspection & initial staff credentialing'
     }
   ];
   const totalClinicalTechPreOpen = clinicalTechItems.reduce((s, x) => s + x.cost, 0);
@@ -8289,6 +8542,14 @@ async function facilityModelView() {
         <div class="kpi-tab-sub">Per-Client Margin, Staffing & Schedule</div>
       </div>
       <span class="badge ${facilitySubTab === 'pnl' ? 'esc' : 'sec'}">P&L</span>
+    </button>
+    <button class="kpi-persona-tab ${facilitySubTab === 'moat' ? 'active' : ''}" onclick="act.setFacilitySubTab('moat')">
+      <div class="kpi-tab-icon">🏆</div>
+      <div class="kpi-tab-text">
+        <div class="kpi-tab-title">5. Why Families Choose Us</div>
+        <div class="kpi-tab-sub">San Ramon Audit & Competitive Moat</div>
+      </div>
+      <span class="badge ${facilitySubTab === 'moat' ? 'ok' : 'sec'}">Moat</span>
     </button>
   </div>
 
@@ -8990,79 +9251,259 @@ async function facilityModelView() {
       </div>
     </div>
   ` : ''}
+
+  ${facilitySubTab === 'moat' && facilityData.competitiveMoat ? (() => {
+    const moat = facilityData.competitiveMoat;
+    return `
+    <!-- TAB 5: WHY SAN RAMON FAMILIES CHOOSE US & COMPETITIVE MOAT -->
+    <div class="card" style="background:linear-gradient(135deg,#ecfdf5 0%,#eef2ff 100%);border:1.5px solid #a7f3d0">
+      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
+        <div>
+          <span class="badge ok" style="margin-bottom:6px">${esc(moat.market)}</span>
+          <h3 style="margin:4px 0 4px;color:#065f46">🏆 ${esc(moat.headline)}</h3>
+        </div>
+        <span class="badge p">Clinical Advantage → Financial Margin</span>
+      </div>
+      <p style="margin:0;font-size:0.9rem;color:#1e293b;line-height:1.55">${esc(moat.positioningStatement)}</p>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:18px">
+      ${(moat.pillars || []).map((p) => `
+        <div class="card" style="margin:0;border-top:4px solid var(--primary)">
+          <div class="flex-between" style="gap:8px;margin-bottom:8px;align-items:flex-start">
+            <h4 style="margin:0;font-size:0.96rem;color:var(--primary)">${esc(p.icon)} ${esc(p.title)}</h4>
+            <span class="badge ok" style="white-space:nowrap;font-size:0.68rem">${esc(p.badge)}</span>
+          </div>
+          <p style="margin:0 0 8px;font-size:0.84rem;color:#1e293b"><b>Why Families Choose Us:</b> ${esc(p.clientBenefit)}</p>
+          <p style="margin:0 0 8px;font-size:0.82rem;color:#64748b"><b>Local Competitor Gap Solved:</b> ${esc(p.competitorGapSolved)}</p>
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 10px;font-size:0.8rem;color:#065f46">
+            <b>💰 Direct Financial Impact:</b> ${esc(p.financialImpact)}
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 4px">🗺️ San Ramon Physical Clinic Competitive Audit</h3>
+      <p style="margin:0 0 12px;font-size:0.84rem;color:var(--slate-500)">How EBA captures the unserved center-based ABA + clinical sensory-motor niche while turning local OT/Speech practices into zero-CAC co-referral partners.</p>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Local Facility / Competitor</th>
+              <th>What They Offer</th>
+              <th>Insurance Model</th>
+              <th>Gap / Pain Point</th>
+              <th>Our Winning Edge / Strategy</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(moat.competitors || []).map((comp) => `
+              <tr>
+                <td><b>${esc(comp.name)}</b><div style="font-size:0.74rem;color:var(--slate-500)">${esc(comp.location)}</div></td>
+                <td style="font-size:0.82rem">${esc(comp.offers)}</td>
+                <td style="font-size:0.8rem">${esc(comp.insurance)}</td>
+                <td style="font-size:0.82rem;color:#991b1b">${esc(comp.gap)}</td>
+                <td style="font-size:0.82rem;color:#065f46;font-weight:600">${esc(comp.ourEdge)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px">🚀 2-Phase Self-Funded San Ramon Growth Roadmap</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+        ${(moat.phasedRoadmap || []).map((ph, idx) => `
+          <div style="background:${idx === 0 ? '#eef2ff' : '#ecfdf5'};border:1.5px solid ${idx === 0 ? '#c7d2fe' : '#a7f3d0'};border-radius:12px;padding:14px">
+            <div style="font-weight:800;font-size:0.95rem;color:${idx === 0 ? '#312e81' : '#065f46'};margin-bottom:6px">${esc(ph.phase)}</div>
+            <div style="font-size:0.82rem;margin-bottom:4px"><b>Footprint:</b> ${esc(ph.footprint)}</div>
+            <div style="font-size:0.82rem;margin-bottom:6px"><b>Capital Stack:</b> ${esc(ph.capital)}</div>
+            <div style="font-size:0.82rem;color:#334155">${esc(ph.focus)}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+    `;
+  })() : ''}
   `;
 }
 
 // Modal renderer
 function renderModal() {
+  if (activeModal.type === 'end_session_confirm') {
+    const sid = activeModal.sessionId;
+    const snap = activeModal.snapshot || lastSessionViewSnapshot || {};
+    const k = snap.kpis || { behaviorEvents: 0, skillTrialsDisplay: '0/0', breaksPausesCount: 0, indepDisplay: '—', indepSub: 'Not yet recorded', breaksCount: 0, pausesCount: 0 };
+    const runningBehTimers = Object.entries(behTimers || {}).map(([bpId, info]) => ({
+      bpId,
+      name: bpNameMap[bpId] || `Behavior #${bpId}`,
+      sec: info && info.startMs ? Math.max(1, Math.round((Date.now() - info.startMs) / 1000)) : 0
+    }));
+    const warnings = [];
+    if (runningBehTimers.length) {
+      warnings.push(`⏱️ ${runningBehTimers.length} active behavior timer(s) running (${runningBehTimers.map(t => `${t.name}: ${t.sec}s`).join(', ')}). Ending will stop and clear running timers.`);
+    }
+    if (snap.pauseActive) warnings.push('⏸ Session is currently paused — ending will automatically close the active pause without adding pause time to billable duration.');
+    if (snap.breakActive) warnings.push('☕ A client break is currently active — ending will automatically close the break.');
+    if (!snap.hasNote) warnings.push('📝 Clinical SOAP session note has not been drafted yet (you can auto-draft and submit it immediately after ending).');
+    if (sessionSaveFeedback && sessionSaveFeedback.status === 'failed') warnings.push('⚠ Last data entry failed to sync — verify your timeline before closing.');
+
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card modal-flex" style="max-width:560px;width:95%">
+        <div class="modal-fixed-head">
+          <div>
+            <h3 style="margin:0;color:#174B5A">Review & End Session</h3>
+            <div style="font-size:0.8rem;color:#475569;margin-top:2px">Client: <b>${esc(snap.clientName || 'Client')}</b> · Confirm before completing</div>
+          </div>
+          <button type="button" class="sec" style="padding:4px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div class="modal-scroll-body">
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px">
+            <div style="background:#F5FAFA;border:1.5px solid #B8DCDA;border-radius:12px;padding:10px 12px">
+              <div style="font-size:0.7rem;font-weight:800;color:#475569;text-transform:uppercase">Active Session Duration</div>
+              <div style="font-family:var(--font-mono);font-size:1.25rem;font-weight:900;color:#174B5A;margin-top:2px">${esc(snap.activeElapsedStr || '00:00:00')}</div>
+              <div style="font-size:0.7rem;color:#64748b">${snap.totalPauseSec > 0 ? `${Math.round(snap.totalPauseSec / 60)}m paused excluded` : 'No pause time excluded'}</div>
+            </div>
+            <div style="background:#F5FAFA;border:1.5px solid #B8DCDA;border-radius:12px;padding:10px 12px">
+              <div style="font-size:0.7rem;font-weight:800;color:#475569;text-transform:uppercase">Estimated Billable Time</div>
+              <div style="font-family:var(--font-mono);font-size:1.25rem;font-weight:900;color:#159F95;margin-top:2px">${esc(snap.billableStr || '00:00:00')}</div>
+              <div style="font-size:0.7rem;color:#64748b">${snap.billableUnits || 0} unit${(snap.billableUnits || 0) === 1 ? '' : 's'} · verify per payer rules</div>
+            </div>
+          </div>
+
+          <div class="sess-kpi-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px">
+            <div class="sess-kpi-card">
+              <div class="sess-kpi-val">${String(k.behaviorEvents || 0).padStart(2, '0')}</div>
+              <div class="sess-kpi-title">Behavior Events</div>
+              <div class="sess-kpi-sub">Frequency occurrences</div>
+            </div>
+            <div class="sess-kpi-card">
+              <div class="sess-kpi-val is-accent">${esc(k.skillTrialsDisplay || '0/0')}</div>
+              <div class="sess-kpi-title">Skill Trials</div>
+              <div class="sess-kpi-sub">Completed / planned</div>
+            </div>
+            <div class="sess-kpi-card">
+              <div class="sess-kpi-val">${String(k.breaksPausesCount || 0).padStart(2, '0')}</div>
+              <div class="sess-kpi-title">Breaks / Pauses</div>
+              <div class="sess-kpi-sub">${k.breaksCount || 0} breaks · ${k.pausesCount || 0} pauses</div>
+            </div>
+            <div class="sess-kpi-card">
+              <div class="sess-kpi-val ${k.indepDisplay && k.indepDisplay !== '—' ? 'is-accent' : 'is-empty'}">${esc(k.indepDisplay || '—')}</div>
+              <div class="sess-kpi-title">Independent</div>
+              <div class="sess-kpi-sub">${esc(k.indepSub || 'Not yet recorded')}</div>
+            </div>
+          </div>
+
+          ${warnings.length ? `
+            <div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:0.8rem;color:#92400e;line-height:1.45">
+              <div style="font-weight:800;margin-bottom:4px">Pre-Completion Review Checklist:</div>
+              ${warnings.map((w) => `<div style="margin-bottom:3px">${esc(w)}</div>`).join('')}
+            </div>
+          ` : `
+            <div style="background:#ecfdf5;border:1.5px solid #6ee7b7;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:0.8rem;color:#065f46;font-weight:700">
+              ✓ All entries synced and no open timers detected. Ready to complete session.
+            </div>
+          `}
+
+          <label>Final Attendance Status</label>
+          <select id="end_sess_attendance">
+            ${['Present - Full Session', 'Late Arrival', 'Early Departure', 'Cancelled - Client Sick', 'No Show'].map((opt) => `
+              <option value="${opt}" ${(snap.attendance_status || 'Present - Full Session') === opt ? 'selected' : ''}>${opt}</option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div class="modal-fixed-foot">
+          <button type="button" class="sec" style="min-height:44px;flex:1" onclick="act.closeModal()">Keep Session Active</button>
+          <button type="button" id="confirm_end_session_btn" style="min-height:44px;flex:1.2;background:#B51F4A;color:#ffffff;border:none;border-radius:10px;font-weight:800;font-size:0.9rem;cursor:pointer"
+            onclick="act.confirmEndSession(${sid})">
+            ✓ Confirm & End Session
+          </button>
+        </div>
+      </div>
+    </div>`;
+  }
   if (activeModal.type === 'abc') {
     const cid = activeModal.clientId;
     const sid = activeModal.sessionId;
+    const prefillBeh = String(activeModal.prefillBehavior || '').trim();
+    const behId = activeModal.behaviorId || null;
+    const behOptions = prefillBeh && !BEHAVIORS.includes(prefillBeh) ? [prefillBeh, ...BEHAVIORS] : BEHAVIORS;
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
-      <div class="modal-card" style="max-width:640px;width:95%">
-        <div class="flex-between">
-          <h3 style="margin:0">⚡ Log ABC Incident</h3>
-          <button class="sec" style="padding:4px 10px" onclick="act.closeModal()">✕</button>
-        </div>
-        <p style="font-size:0.85rem;color:var(--slate-500);margin:6px 0 14px">Structured Antecedent–Behavior–Consequence field entry with setting, activity, and intensity rating.</p>
-        
-        <div class="row">
+      <div class="modal-card modal-flex" style="max-width:640px;width:95%">
+        <div class="modal-fixed-head">
           <div>
-            <label>Target Maladaptive Behavior</label>
-            <select id="m_behavior">${BEHAVIORS.map(b => `<option>${b}</option>`).join('')}</select>
+            <h3 style="margin:0;color:#174B5A">⚡ Quick ABC Context Entry</h3>
+            ${prefillBeh ? `<div style="font-size:0.78rem;color:#159F95;font-weight:700;margin-top:2px">Linked to behavior: ${esc(prefillBeh)}</div>` : ''}
           </div>
-          <div>
-            <label>Perceived Behavioral Function</label>
-            <select id="m_function">
-              <option value="Escape">Escape / Avoidance</option>
-              <option value="Attention">Attention Seeking</option>
-              <option value="Tangible">Access to Preferred Tangible / Item</option>
-              <option value="Sensory">Automatic / Sensory Reinforcement</option>
-            </select>
-          </div>
+          <button type="button" class="sec" style="padding:4px 10px" onclick="act.closeModal()">✕</button>
         </div>
 
-        <label>Antecedent (What immediately preceded the behavior?)</label>
-        <select id="m_antecedent">${ANTS.map(a => `<option>${a}</option>`).join('')}</select>
-        
-        <label>Consequence / Staff Response</label>
-        <input id="m_consequence" value="Prompted replacement communication, provided calm break space">
-        
-        <div class="row">
-          <div>
-            <label>Setting</label>
-            <select id="m_setting">
-              <option>Clinic</option>
-              <option>School</option>
-              <option>Home</option>
-              <option>Community</option>
-            </select>
+        <div class="modal-scroll-body">
+          <p style="font-size:0.82rem;color:#475569;margin:0 0 12px">Structured Antecedent–Behavior–Consequence entry linked to this session occurrence.</p>
+          <input type="hidden" id="m_behavior_id" value="${behId || ''}">
+          <div class="row">
+            <div>
+              <label>Target Behavior</label>
+              <select id="m_behavior">${behOptions.map(b => `<option value="${esc(b)}" ${b === prefillBeh ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+            </div>
+            <div>
+              <label>Perceived Behavioral Function</label>
+              <select id="m_function">
+                <option value="Escape">Escape / Avoidance</option>
+                <option value="Attention">Attention Seeking</option>
+                <option value="Tangible">Access to Preferred Tangible / Item</option>
+                <option value="Sensory">Automatic / Sensory Reinforcement</option>
+              </select>
+            </div>
           </div>
-          <div>
-            <label>Ongoing Activity</label>
-            <input id="m_activity" value="Tabletop DTT / Transition">
+
+          <label>Antecedent (What immediately preceded the behavior?)</label>
+          <select id="m_antecedent">${ANTS.map(a => `<option>${a}</option>`).join('')}</select>
+
+          <label>Consequence / Staff Response</label>
+          <input id="m_consequence" value="Prompted replacement communication, provided calm break space">
+
+          <div class="row">
+            <div>
+              <label>Setting</label>
+              <select id="m_setting">
+                <option>Clinic</option>
+                <option>School</option>
+                <option>Home</option>
+                <option>Community</option>
+              </select>
+            </div>
+            <div>
+              <label>Ongoing Activity</label>
+              <input id="m_activity" value="Tabletop DTT / Transition">
+            </div>
+            <div>
+              <label>Intensity Rating</label>
+              <select id="m_intensity">
+                <option>Mild</option>
+                <option selected>Moderate</option>
+                <option>Severe</option>
+              </select>
+            </div>
+            <div>
+              <label>Duration (seconds)</label>
+              <input id="m_duration_sec" type="number" min="0" value="45">
+            </div>
           </div>
-          <div>
-            <label>Intensity Rating</label>
-            <select id="m_intensity">
-              <option>Mild</option>
-              <option selected>Moderate</option>
-              <option>Severe</option>
-            </select>
-          </div>
-          <div>
-            <label>Duration (seconds)</label>
-            <input id="m_duration_sec" type="number" min="0" value="45">
-          </div>
+
+          <label>Clinical Notes & People Present (Optional)</label>
+          <textarea id="m_notes" rows="2" placeholder="e.g. RBT + peer present; client accepted visual timer after FCT prompt."></textarea>
         </div>
-        
-        <label>Clinical Notes & People Present</label>
-        <textarea id="m_notes" rows="2" placeholder="e.g. RBT + peer present; client accepted visual timer after FCT prompt."></textarea>
-        
-        <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">
-          <button class="sec" onclick="act.closeModal()">Cancel</button>
-          <button class="ok" onclick="act.submitAbcModal(${cid}, ${sid || 'null'})">Save ABC Incident</button>
+
+        <div class="modal-fixed-foot">
+          <button type="button" class="sec" style="min-height:44px" onclick="act.closeModal()">Cancel</button>
+          <button type="button" class="ok" style="min-height:44px;background:#159F95" onclick="act.submitAbcModal(${cid}, ${sid || 'null'})">✓ Save ABC Entry</button>
         </div>
       </div>
     </div>`;
@@ -11112,7 +11553,10 @@ const act = {
     }
   },
   toggleCrisis: () => { showCrisis = !showCrisis; render(); },
-  openAbcModal: (cid, sid = null) => { activeModal = { type: 'abc', clientId: cid, sessionId: sid }; render(); },
+  openAbcModal: (cid, sid = null, prefillBehavior = '', behaviorId = null) => {
+    activeModal = { type: 'abc', clientId: cid, sessionId: sid, prefillBehavior: prefillBehavior || '', behaviorId: behaviorId || null };
+    render();
+  },
   toggleBehMenu: (bpId) => {
     openBehMenuId = Number(openBehMenuId) === Number(bpId) ? null : bpId;
     render();
@@ -11411,7 +11855,8 @@ const act = {
     render();
   }),
   quickTallyBehavior: safe(async (cid, sid, bpId) => {
-    const ts = new Date(Date.now() + (++tallySeq)).toISOString();
+    const nowDt = new Date(Date.now() + (++tallySeq));
+    const ts = nowDt.toISOString();
     const behName = bpNameMap[bpId] || 'Target Behavior';
     const payload = {
       ts,
@@ -11428,12 +11873,25 @@ const act = {
       notes: '1-Tap Frequency Tally'
     };
     localBehEvents.push({ ...payload, client_id: cid, session_id: sid || null, localUid: tallySeq });
-    if (sid) await api('POST', `/api/sessions/${sid}/behavior-events`, payload);
-    else await api('POST', `/api/clients/${cid}/behavior-events`, payload);
+    try {
+      if (sid) await api('POST', `/api/sessions/${sid}/behavior-events`, payload);
+      else await api('POST', `/api/clients/${cid}/behavior-events`, payload);
+      lastUndoFeedbackMsg = '';
+      sessionSaveFeedback = {
+        status: 'saved',
+        message: `Saved: +1 ${behName}`,
+        ts: nowDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        canUndoSid: sid || null
+      };
+    } catch (e) {
+      sessionSaveFeedback = { status: 'failed', message: `Save failed for ${behName}: ${e.message || 'Network error'}`, ts: '', canUndoSid: null };
+      throw e;
+    }
     render();
   }),
   quickIntensityBehavior: safe(async (cid, sid, bpId, intensityLevel = 'Moderate') => {
-    const ts = new Date(Date.now() + (++tallySeq)).toISOString();
+    const nowDt = new Date(Date.now() + (++tallySeq));
+    const ts = nowDt.toISOString();
     const behName = bpNameMap[bpId] || 'Target Behavior';
     const payload = {
       ts,
@@ -11452,6 +11910,13 @@ const act = {
     localBehEvents.push({ ...payload, client_id: cid, session_id: sid || null, localUid: tallySeq });
     if (sid) await api('POST', `/api/sessions/${sid}/behavior-events`, payload);
     else await api('POST', `/api/clients/${cid}/behavior-events`, payload);
+    lastUndoFeedbackMsg = '';
+    sessionSaveFeedback = {
+      status: 'saved',
+      message: `Saved ${intensityLevel} intensity: ${behName}`,
+      ts: nowDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      canUndoSid: sid || null
+    };
     render();
   }),
   toggleBehaviorTimer: safe(async (cid, sid, bpId, mode = 'duration') => {
@@ -11484,8 +11949,21 @@ const act = {
       localBehEvents.push({ ...payload, client_id: cid, session_id: sid || null, localUid: tallySeq });
       if (sid) await api('POST', `/api/sessions/${sid}/behavior-events`, payload);
       else await api('POST', `/api/clients/${cid}/behavior-events`, payload);
+      lastUndoFeedbackMsg = '';
+      sessionSaveFeedback = {
+        status: 'saved',
+        message: `Saved ${mode}: ${behName} (${elapsedSec}s)`,
+        ts: new Date(endMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        canUndoSid: sid || null
+      };
     } else {
       behTimers[bpId] = { startMs: Date.now(), startIso: new Date().toISOString(), mode };
+      sessionSaveFeedback = {
+        status: 'pending',
+        message: `Recording ${mode} timer for ${behName} — tap STOP when finished`,
+        ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        canUndoSid: null
+      };
     }
     render();
   }),
@@ -11552,7 +12030,8 @@ const act = {
     render();
   },
   quickIntervalBehavior: safe(async (cid, sid, bpId, occurred) => {
-    const ts = new Date(Date.now() + (++tallySeq)).toISOString();
+    const nowDt = new Date(Date.now() + (++tallySeq));
+    const ts = nowDt.toISOString();
     const behName = bpNameMap[bpId] || 'Target Behavior';
     const payload = {
       ts,
@@ -11571,16 +12050,25 @@ const act = {
     localBehEvents.push({ ...payload, client_id: cid, session_id: sid || null, localUid: tallySeq });
     if (sid) await api('POST', `/api/sessions/${sid}/behavior-events`, payload);
     else await api('POST', `/api/clients/${cid}/behavior-events`, payload);
+    lastUndoFeedbackMsg = '';
+    sessionSaveFeedback = {
+      status: 'saved',
+      message: `Saved interval (${occurred ? '+' : '−'}): ${behName}`,
+      ts: nowDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      canUndoSid: sid || null
+    };
     render();
   }),
   cancelBehaviorTimer: (bpId, behLabel = '') => {
     if (behTimers[bpId]) {
       delete behTimers[bpId];
+      sessionSaveFeedback = null;
       lastUndoFeedbackMsg = `✓ Cancelled running timer for ${behLabel || bpNameMap[bpId] || 'Target Behavior'} (no episode recorded)`;
       render();
     }
   },
   undoBehaviorEvent: safe(async (sid, bpId = null, behLabel = '') => {
+    sessionSaveFeedback = null;
     if (bpId && behTimers[bpId]) {
       delete behTimers[bpId];
       lastUndoFeedbackMsg = `✓ Cancelled running timer for ${behLabel || bpNameMap[bpId] || 'Target Behavior'}`;
@@ -11609,6 +12097,7 @@ const act = {
     render();
   }),
   undoLastSessionAction: safe(async (sid) => {
+    sessionSaveFeedback = null;
     const runningBpIds = Object.keys(behTimers || {});
     if (runningBpIds.length > 0) {
       const lastBpId = runningBpIds[runningBpIds.length - 1];
@@ -11633,6 +12122,7 @@ const act = {
     render();
   }),
   undoSpecificTimelineEvent: safe(async (sid, targetTable, targetId) => {
+    sessionSaveFeedback = null;
     const res = await api('POST', `/api/sessions/${sid}/undo`, {
       target_table: targetTable,
       target_id: targetId
@@ -11780,8 +12270,10 @@ const act = {
   },
   closeModal: () => { activeModal = null; render(); },
   submitAbcModal: safe(async (cid, sid) => {
+    const behIdVal = val('m_behavior_id');
     const payload = {
       behavior: val('m_behavior'),
+      behavior_id: behIdVal ? +behIdVal : null,
       antecedent: val('m_antecedent'),
       consequence: val('m_consequence'),
       perceived_function: val('m_function'),
@@ -11794,6 +12286,13 @@ const act = {
     };
     if (sid) {
       await api('POST', `/api/sessions/${sid}/abc`, payload);
+      lastUndoFeedbackMsg = '';
+      sessionSaveFeedback = {
+        status: 'saved',
+        message: `Saved ABC entry: ${payload.behavior}`,
+        ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        canUndoSid: sid
+      };
     } else {
       await api('POST', `/api/clients/${cid}/abc`, payload);
     }
@@ -11833,10 +12332,25 @@ const act = {
   }),
   sessionBreak: safe(async (sid, action = 'start') => {
     await api('POST', `/api/sessions/${sid}/breaks`, { action });
+    lastUndoFeedbackMsg = '';
+    sessionSaveFeedback = {
+      status: 'saved',
+      message: action === 'end' ? 'Client break ended & logged' : 'Client break started & timestamped',
+      ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      canUndoSid: sid
+    };
     render();
   }),
   sessionPause: safe(async (sid, action = 'start') => {
     await api('POST', `/api/sessions/${sid}/pause`, { action });
+    lastUndoFeedbackMsg = '';
+    const isResume = action === 'resume' || action === 'end' || action === 'stop';
+    sessionSaveFeedback = {
+      status: 'saved',
+      message: isResume ? 'Session resumed — active timer running' : 'Session paused — active timer stopped',
+      ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      canUndoSid: sid
+    };
     render();
   }),
   openSessionNotesSection: safe(async (sid) => {
@@ -12210,9 +12724,26 @@ const act = {
     go('session', r.id);
   }),
   trial: safe(async (sid, gid, level) => {
-    await api('POST', `/api/sessions/${sid}/trials`, { goal_id: gid, level, trial_type: activeTrialType });
-    if (showKidMode && kidAutoToken && !['N', 'INC', 'NA'].includes(level) && tokenCount < targetTokens) {
+    const res = await api('POST', `/api/sessions/${sid}/trials`, { goal_id: gid, level, trial_type: activeTrialType });
+    const shortLbl = PROMPT_SHORT_LABELS[level] || level;
+    lastUndoFeedbackMsg = '';
+    sessionSaveFeedback = {
+      status: 'saved',
+      message: `Saved trial (${shortLbl})`,
+      ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      canUndoSid: sid
+    };
+    // Auto-token strictly requires configured Independent (I) earning criterion + audit trail
+    if (kidAutoToken && level === 'I' && tokenCount < targetTokens) {
       tokenCount++;
+      const th = KID_THEMES[kidTheme] || KID_THEMES.space;
+      api('POST', `/api/sessions/${sid}/tokens`, {
+        tokens_earned: tokenCount,
+        target_tokens: targetTokens,
+        trigger: 'auto_independent_trial',
+        theme: th.name,
+        reward: kidRewardChoice || 'Reinforcer'
+      }).catch(() => {});
       if (tokenCount >= targetTokens) {
         playKidSound('victory');
         kidPraiseMsg = '🎉 ALL TOKENS EARNED! REWARD TIME!';
@@ -12226,6 +12757,7 @@ const act = {
   undo: safe(async (sid, gid = null, goalTitle = '') => {
     const qs = gid ? `?goal_id=${encodeURIComponent(gid)}` : '';
     const res = await api('DELETE', `/api/sessions/${sid}/trials/last${qs}`);
+    sessionSaveFeedback = null;
     if (res && res.undone) {
       lastUndoFeedbackMsg = `✓ Undid skill trial: ${res.undone_label || goalTitle || 'Skill Trial'}`;
     } else {
@@ -12233,7 +12765,53 @@ const act = {
     }
     render();
   }),
-  endSession: safe(async (sid) => { if (confirm('End clinical session?')) { await api('POST', `/api/sessions/${sid}/end`, {}); render(); } }),
+  openEndSessionModal: (sid) => {
+    activeModal = {
+      type: 'end_session_confirm',
+      sessionId: Number(sid),
+      snapshot: lastSessionViewSnapshot && Number(lastSessionViewSnapshot.sessionId) === Number(sid)
+        ? lastSessionViewSnapshot
+        : (lastSessionViewSnapshot || { sessionId: Number(sid) })
+    };
+    render();
+  },
+  confirmEndSession: safe(async (sid) => {
+    const btn = document.getElementById('confirm_end_session_btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Ending Session...';
+    }
+    const attEl = document.getElementById('end_sess_attendance');
+    const attendance_status = attEl ? attEl.value : undefined;
+    const snap = (activeModal && activeModal.snapshot) || lastSessionViewSnapshot || {};
+    const payload = {
+      ...(attendance_status ? { attendance_status } : {}),
+      ...(snap.clientId ? { client_id: snap.clientId } : {})
+    };
+    const res = await api('POST', `/api/sessions/${sid}/end`, payload);
+    clearInterval(timer);
+    clearInterval(behTimerInterval);
+    behTimers = {};
+    if (res && res.session_view) {
+      lastEndedSessionViews[sid] = res.session_view;
+      if (res.session_view.client && res.session_view.client.id) {
+        lastStartedSessionCache = { id: Number(sid), clientId: Number(res.session_view.client.id), view: res.session_view };
+      }
+    }
+    activeModal = null;
+    lastUndoFeedbackMsg = '';
+    sessionSaveFeedback = {
+      status: 'saved',
+      message: `Session completed (${res && res.units !== undefined ? `${res.units} units` : 'saved'}) — ready for clinical note`,
+      ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      canUndoSid: null
+    };
+    showSessionNotesBox = true;
+    render();
+  }),
+  endSession: (sid) => {
+    act.openEndSessionModal(sid);
+  },
   genNote: safe(async (sid) => { const r = await api('POST', `/api/sessions/${sid}/note/generate`, {}); document.getElementById('note').value = r.note; }),
   saveNote: safe(async (sid) => { await api('PUT', `/api/sessions/${sid}/note`, { note: val('note') }); alert('Draft note saved'); render(); }),
   submitNote: safe(async (sid) => {
@@ -12288,7 +12866,8 @@ const act = {
       render();
     }
   },
-  toggleToken: (idx, clientName, rewardLabel) => {
+  toggleToken: (idx, clientName, rewardLabel, sid = null) => {
+    const th = KID_THEMES[kidTheme] || KID_THEMES.space;
     if (idx < tokenCount) {
       tokenCount = idx;
     } else {
@@ -12302,9 +12881,38 @@ const act = {
         kidPraiseMsg = PRAISE_CHEERS[tokenCount % PRAISE_CHEERS.length];
       }
     }
+    if (sid) {
+      api('POST', `/api/sessions/${sid}/tokens`, {
+        tokens_earned: tokenCount,
+        target_tokens: targetTokens,
+        trigger: 'manual_override',
+        theme: th.name,
+        reward: rewardLabel || 'Reinforcer'
+      }).catch(() => {});
+      sessionSaveFeedback = {
+        status: 'saved',
+        message: `Token board updated: ${tokenCount}/${targetTokens} tokens`,
+        ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        canUndoSid: null
+      };
+    }
     render();
   },
-  resetTokens: () => { tokenCount = 0; kidFirstDone = false; kidPraiseMsg = ''; render(); },
+  resetTokens: (sid = null) => {
+    tokenCount = 0;
+    kidFirstDone = false;
+    kidPraiseMsg = '';
+    if (sid) {
+      const th = KID_THEMES[kidTheme] || KID_THEMES.space;
+      api('POST', `/api/sessions/${sid}/tokens`, {
+        tokens_earned: 0,
+        target_tokens: targetTokens,
+        trigger: 'reset',
+        theme: th.name
+      }).catch(() => {});
+    }
+    render();
+  },
   setSessionMode: (m) => { sessionMode = m; render(); },
   openReauthReportModal: safe(async (cid) => {
     const report = await api('GET', `/api/clients/${cid}/reauth-report`);

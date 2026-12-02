@@ -1168,19 +1168,21 @@ function upgradeExistingData() {
       'Our RBTs are burning out collecting data in CentralReach. We need a modern tablet-first system with built-in BACB 5% supervision tracking and clean CPT unit billing.',
       'demo_scheduled', 'Scheduled live zoom walkthrough for Thursday at 2 PM EST.', tLead2);
   }
-  if (!get("SELECT COUNT(*) c FROM facility_models").c) {
-    const nowStr = new Date().toISOString();
-    (G.DEFAULT_FACILITY_MODELS || []).forEach((preset) => {
+  const existingModels = all('SELECT name FROM facility_models');
+  const existingModelNames = new Set(existingModels.map((m) => m.name));
+  const nowModelStr = new Date().toISOString();
+  (G.DEFAULT_FACILITY_MODELS || []).forEach((preset) => {
+    if (!existingModelNames.has(preset.name)) {
       run(
         'INSERT INTO facility_models(name, subtitle, is_default, config_json, updated_at) VALUES(?,?,?,?,?)',
         preset.name,
         preset.subtitle,
         preset.is_default ? 1 : 0,
         JSON.stringify(preset.config),
-        nowStr
+        nowModelStr
       );
-    });
-  }
+    }
+  });
   if (!get("SELECT COUNT(*) c FROM facility_signups").c) {
     const initialSignups = [
       ['Eleanor Carter', 8, 'ASD (F84.0)', 'Focused', 20, 'Sample Commercial PPO #A123', 'Afternoon Cohort (1–5 PM)', 'Sensory Gym NET + Climbing Wall Regulation', 'committed', 1, 'Transitioning from school/home to center-based DTT + sensory gym'],
@@ -1735,7 +1737,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261129_2';
+const EBA_SERVER_BUILD = '20261202_1';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -3186,7 +3188,8 @@ function buildFacilityPayload() {
     livePracticeTelemetry: {
       activeDbClientsCount,
       totalLeadsCount
-    }
+    },
+    competitiveMoat: G.SAN_RAMON_COMPETITIVE_MOAT
   };
 }
 
@@ -6496,6 +6499,117 @@ function ensureSessionRecord(u, sid, b = {}, ctx = {}) {
   return s;
 }
 
+function computeSessionKpis(s, goals = [], behaviorEvents = [], sessionTrials = [], abcLogs = []) {
+  // 1. Behavior Events: strictly count recorded frequency occurrences during this session.
+  // Never count behavior target definitions; keep duration, latency, interval, intensity, and ABC separate.
+  let frequencyOccurrences = 0;
+  let durationEpisodes = 0;
+  let latencyEpisodes = 0;
+  let intervalObservations = 0;
+  let intensityRatings = 0;
+  (behaviorEvents || []).forEach((ev) => {
+    const mt = String(ev.measurement_type || 'frequency').toLowerCase();
+    if (mt === 'frequency' || mt === 'rate') {
+      frequencyOccurrences += Math.max(1, Number(ev.count) || 1);
+    } else if (mt === 'duration' || mt === 'irt') {
+      durationEpisodes += 1;
+    } else if (mt === 'latency') {
+      latencyEpisodes += 1;
+    } else if (mt === 'partial_interval' || mt === 'whole_interval' || mt === 'mts') {
+      intervalObservations += Math.max(1, Number(ev.interval_total) || 1);
+    } else if (mt === 'intensity') {
+      intensityRatings += 1;
+    }
+  });
+
+  // 2. Skill Trials: distinguish completed scored, unscored (N/A), independent, prompted, and incorrect/error
+  let independentTrials = 0;
+  let promptedTrials = 0;
+  let incorrectTrials = 0;
+  let unscoredTrials = 0;
+  const promptedCodes = new Set(['V', 'G', 'Vi', 'M', 'PP', 'P']);
+  const errorCodes = new Set(['INC', 'N']);
+  (sessionTrials || []).forEach((t) => {
+    const lvl = String(t.level || '').trim();
+    if (lvl === 'NA') {
+      unscoredTrials += 1;
+    } else if (lvl === 'I') {
+      independentTrials += 1;
+    } else if (promptedCodes.has(lvl)) {
+      promptedTrials += 1;
+    } else if (errorCodes.has(lvl)) {
+      incorrectTrials += 1;
+    } else if (lvl) {
+      promptedTrials += 1;
+    }
+  });
+  const completedScoredTrials = independentTrials + promptedTrials + incorrectTrials;
+  const rawTrialsCount = completedScoredTrials + unscoredTrials;
+  const plannedTrials = (goals || []).reduce((acc, g) => acc + (Number(g.planned_trials) || 10), 0);
+  const skillTrialsDisplay = plannedTrials > 0 ? `${completedScoredTrials}/${plannedTrials}` : String(completedScoredTrials);
+
+  // 3. Independent Responses: independent scored ÷ all completed scored × 100
+  // Exclude incomplete/unscored (N/A) trials; return null/'—' when no scored trials exist.
+  const hasScoredTrials = completedScoredTrials > 0;
+  const independentPct = hasScoredTrials ? Math.round((independentTrials / completedScoredTrials) * 100) : null;
+  const independentDisplay = hasScoredTrials ? `${independentPct}%` : '—';
+
+  // 4. Breaks / Pauses: keep categories distinct and consistent
+  const breaksCount = Number(s && s.breaks_count) || 0;
+  const pausesCount = Number(s && s.pauses_count) || 0;
+  const breaksAndPausesCount = breaksCount + pausesCount;
+  const breakActive = Boolean(s && s.break_started_at && !s.end);
+  const pauseActive = Boolean(s && s.pause_started_at && !s.end);
+
+  // 5. Active Elapsed & Billable Time (stops accumulating while Paused)
+  const startMs = s && s.start ? new Date(s.start).getTime() : Date.now();
+  const basePauseSec = Number(s && s.total_pause_sec) || 0;
+  const baseBreakSec = Number(s && s.total_break_sec) || 0;
+  const effectiveNowMs = s && s.end
+    ? new Date(s.end).getTime()
+    : (pauseActive && s.pause_started_at ? new Date(s.pause_started_at).getTime() : Date.now());
+  const rawElapsedSec = Math.max(0, Math.round((effectiveNowMs - startMs) / 1000));
+  const activeDurationSec = Math.max(0, rawElapsedSec - basePauseSec);
+  const activeMinutes = Math.floor(activeDurationSec / 60);
+  const billableUnits = s && s.end && s.units !== undefined && s.units !== null
+    ? Number(s.units)
+    : G.calcUnits(activeMinutes);
+  const billableMinutes = billableUnits * 15;
+
+  return {
+    behaviorEventsCount: frequencyOccurrences,
+    frequencyOccurrences,
+    otherMeasures: {
+      durationEpisodes,
+      latencyEpisodes,
+      intervalObservations,
+      intensityRatings,
+      abcLogsCount: (abcLogs || []).length
+    },
+    skillTrialsCompleted: completedScoredTrials,
+    skillTrialsPlanned: plannedTrials,
+    skillTrialsUnscored: unscoredTrials,
+    skillTrialsRaw: rawTrialsCount,
+    skillTrialsDisplay,
+    independentTrials,
+    promptedTrials,
+    incorrectTrials,
+    hasScoredTrials,
+    independentPct,
+    independentDisplay,
+    breaksCount,
+    pausesCount,
+    breaksAndPausesCount,
+    breakActive,
+    pauseActive,
+    totalPauseSec: basePauseSec,
+    totalBreakSec: baseBreakSec,
+    activeDurationSec,
+    billableUnits,
+    billableMinutes
+  };
+}
+
 function sessionView(u, sid, b = {}, ctx = {}) {
   const s = ensureSessionRecord(u, sid, b, ctx);
   if (!s) bad(404, 'Not found');
@@ -6559,9 +6673,10 @@ function sessionView(u, sid, b = {}, ctx = {}) {
   const totalSkillTrials = goals.reduce((acc, g) => acc + ((g.summary && g.summary.rawTotal) || 0), 0);
   const totalBehaviorsToday = (behaviorSummary && behaviorSummary.totalEvents) || behaviorEvents.reduce((acc, ev) => acc + (Number(ev.count) || 1), 0);
   const breaksCount = Number(s.breaks_count) || 0;
-  const breakActive = Boolean(s.break_started_at);
+  const breakActive = Boolean(s.break_started_at && !s.end);
   const pausesCount = Number(s.pauses_count) || 0;
-  const pauseActive = Boolean(s.pause_started_at);
+  const pauseActive = Boolean(s.pause_started_at && !s.end);
+  const sessionKpis = computeSessionKpis(s, goals, behaviorEvents, sessionTrials, abcLogs);
 
   return {
     session: s,
@@ -6581,6 +6696,7 @@ function sessionView(u, sid, b = {}, ctx = {}) {
     taskAnalyses,
     auditLogs,
     dataCompleteness,
+    sessionKpis,
     totalSkillTrials,
     totalBehaviorsToday,
     breaksCount,
@@ -6648,36 +6764,47 @@ route('POST', '/api/sessions/:id/breaks', (u, b, p, ctx) => {
 route('POST', '/api/sessions/:id/pause', (u, b, p, ctx) => {
   const s = ensureSessionRecord(u, p.id, b, ctx);
   clientOr403(u, s.client_id); if (u.role === 'PARENT') bad(403, 'Not allowed');
+  if (s.end) bad(400, 'Session already ended');
   const action = String(b.action || (s.pause_started_at ? 'end' : 'start')).toLowerCase();
   const recordedAt = new Date().toISOString();
   const observedAt = b.observed_at ? String(b.observed_at) : recordedAt;
+  const pauseReason = String(b.reason || b.notes || '').trim();
   let nextCount = Number(s.pauses_count) || 0;
   let nextStartedAt = s.pause_started_at || '';
   let totalPauseSec = Number(s.total_pause_sec) || 0;
   let createdEvent = null;
 
   if (action === 'end' || action === 'stop' || action === 'resume') {
+    if (!nextStartedAt && !b.start_ts && b.duration_sec === undefined) {
+      // Idempotent resume — never create duplicate pause time
+      return { ok: true, already_resumed: true, pauses_count: nextCount, pause_active: false, pause_started_at: '', total_pause_sec: totalPauseSec, event: null, session_event: null };
+    }
     const startTs = b.start_ts || nextStartedAt || observedAt;
     const endTs = b.end_ts || observedAt;
-    const durSec = b.duration_sec !== undefined ? +b.duration_sec : (startTs ? Math.max(1, Math.round((new Date(endTs).getTime() - new Date(startTs).getTime()) / 1000)) : 0);
+    const durSec = b.duration_sec !== undefined ? Math.max(0, +b.duration_sec) : (startTs ? Math.max(1, Math.round((new Date(endTs).getTime() - new Date(startTs).getTime()) / 1000)) : 0);
     if (nextCount === 0) nextCount = 1;
     nextStartedAt = '';
     totalPauseSec += durSec;
     run('UPDATE sessions SET pauses_count=?, pause_started_at=?, total_pause_sec=? WHERE id=?', nextCount, nextStartedAt, totalPauseSec, s.id);
     const orig = { event_type: 'PAUSE_END', label: `Session Resumed from Pause #${nextCount} (${durSec}s)`, start_ts: startTs, end_ts: endTs, duration_sec: durSec, observed_at: observedAt, recorded_at: recordedAt };
     const seRes = run('INSERT INTO session_events(session_id,client_id,user_id,event_type,label,start_ts,end_ts,duration_sec,observed_at,recorded_at,notes,original_value_json,edit_history_json,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      s.id, s.client_id, u.id, 'PAUSE_END', orig.label, startTs, endTs, durSec, observedAt, recordedAt, b.notes || '', JSON.stringify(orig), '[]', JSON.stringify({ pause_number: nextCount }));
+      s.id, s.client_id, u.id, 'PAUSE_END', orig.label, startTs, endTs, durSec, observedAt, recordedAt, pauseReason, JSON.stringify(orig), '[]', JSON.stringify({ pause_number: nextCount, reason: pauseReason }));
     createdEvent = enrichSessionEvent(get('SELECT * FROM session_events WHERE id=?', Number(seRes.lastInsertRowid)));
     logAudit(u, { client_id: s.client_id, session_id: s.id, entity_type: 'session_pause', entity_id: s.id, action: 'END_PAUSE', details: `Resumed session from pause #${nextCount} (${durSec}s duration)` });
   } else {
+    if (nextStartedAt) {
+      // Already paused — idempotent so we do not duplicate pause events
+      return { ok: true, already_paused: true, pauses_count: nextCount, pause_active: true, pause_started_at: nextStartedAt, total_pause_sec: totalPauseSec, event: null, session_event: null };
+    }
     nextCount += 1;
     nextStartedAt = b.start_ts || observedAt;
     run('UPDATE sessions SET pauses_count=?, pause_started_at=? WHERE id=?', nextCount, nextStartedAt, s.id);
-    const orig = { event_type: 'PAUSE_START', label: `Session Paused #${nextCount}`, start_ts: nextStartedAt, end_ts: '', duration_sec: 0, observed_at: observedAt, recorded_at: recordedAt };
+    const reasonSuffix = pauseReason ? ` — ${pauseReason}` : '';
+    const orig = { event_type: 'PAUSE_START', label: `Session Paused #${nextCount}${reasonSuffix}`, start_ts: nextStartedAt, end_ts: '', duration_sec: 0, observed_at: observedAt, recorded_at: recordedAt };
     const seRes = run('INSERT INTO session_events(session_id,client_id,user_id,event_type,label,start_ts,end_ts,duration_sec,observed_at,recorded_at,notes,original_value_json,edit_history_json,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      s.id, s.client_id, u.id, 'PAUSE_START', orig.label, nextStartedAt, '', 0, observedAt, recordedAt, b.notes || '', JSON.stringify(orig), '[]', JSON.stringify({ pause_number: nextCount }));
+      s.id, s.client_id, u.id, 'PAUSE_START', orig.label, nextStartedAt, '', 0, observedAt, recordedAt, pauseReason, JSON.stringify(orig), '[]', JSON.stringify({ pause_number: nextCount, reason: pauseReason }));
     createdEvent = enrichSessionEvent(get('SELECT * FROM session_events WHERE id=?', Number(seRes.lastInsertRowid)));
-    logAudit(u, { client_id: s.client_id, session_id: s.id, entity_type: 'session_pause', entity_id: s.id, action: 'START_PAUSE', details: `Paused session #${nextCount} at ${nextStartedAt.slice(11, 19)}` });
+    logAudit(u, { client_id: s.client_id, session_id: s.id, entity_type: 'session_pause', entity_id: s.id, action: 'START_PAUSE', details: `Paused session #${nextCount} at ${nextStartedAt.slice(11, 19)}${reasonSuffix}` });
   }
   return { ok: true, pauses_count: nextCount, pause_active: Boolean(nextStartedAt), pause_started_at: nextStartedAt, total_pause_sec: totalPauseSec, event: createdEvent, session_event: createdEvent };
 });
@@ -6882,28 +7009,70 @@ route('POST', '/api/sessions/:id/abc', (u, b, p, ctx) => {
   const abcId = Number(r.lastInsertRowid);
   run('INSERT INTO session_events(session_id,client_id,user_id,event_type,label,start_ts,end_ts,duration_sec,observed_at,recorded_at,notes,original_value_json,edit_history_json,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     s.id, s.client_id, u.id, 'ABC_EVENT', `ABC: ${b.antecedent || 'Unspecified'} -> ${b.behavior} -> ${b.consequence || 'Prompted replacement'}`,
-    startTs || observedAt, endTs || observedAt, durSec, observedAt, recordedAt, b.notes || '', JSON.stringify({ abc_id: abcId, ...orig }), '[]', JSON.stringify({ source_table: 'abc_logs', source_id: abcId }));
+    startTs || observedAt, endTs || observedAt, durSec, observedAt, recordedAt, b.notes || '', JSON.stringify({ abc_id: abcId, ...orig }), '[]', JSON.stringify({ source_table: 'abc_logs', source_id: abcId, behavior_id: b.behavior_id ? +b.behavior_id : null, linked_behavior_event_id: b.linked_behavior_event_id ? +b.linked_behavior_event_id : null }));
+  logAudit(u, { client_id: s.client_id, session_id: s.id, entity_type: 'abc_log', entity_id: abcId, action: 'LOG_ABC', details: `ABC logged for ${b.behavior} (${b.perceived_function || 'Escape'})` });
   return { id: abcId, observed_at: observedAt, recorded_at: recordedAt, duration_sec: durSec };
+});
+route('POST', '/api/sessions/:id/tokens', (u, b, p, ctx) => {
+  const s = ensureSessionRecord(u, p.id, b, ctx); clientOr403(u, s.client_id); if (u.role === 'PARENT') bad(403, 'Not allowed');
+  if (s.end) bad(400, 'Session ended');
+  const recordedAt = new Date().toISOString();
+  const tokensEarned = Math.max(0, Number(b.tokens_earned) || 0);
+  const targetTokens = Math.max(1, Number(b.target_tokens) || 5);
+  const trigger = String(b.trigger || 'manual_override');
+  const reward = String(b.reward || 'Reinforcer');
+  const theme = String(b.theme || 'Space Rocket');
+  const isReset = trigger === 'reset';
+  const label = isReset
+    ? `Token Board Reset (${theme} · 0/${targetTokens})`
+    : `Token ${tokensEarned}/${targetTokens} Earned (${theme} · ${trigger === 'auto_independent_trial' ? 'Auto on Independent Trial' : 'Manual Delivery'})`;
+  const orig = { event_type: isReset ? 'TOKEN_RESET' : 'TOKEN_EARNED', tokens_earned: tokensEarned, target_tokens: targetTokens, trigger, reward, theme, triggered_by: u.name, recorded_at: recordedAt };
+  const seRes = run('INSERT INTO session_events(session_id,client_id,user_id,event_type,label,start_ts,end_ts,duration_sec,observed_at,recorded_at,notes,original_value_json,edit_history_json,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    s.id, s.client_id, u.id, orig.event_type, label, recordedAt, recordedAt, 0, recordedAt, recordedAt, b.notes || '', JSON.stringify(orig), '[]', JSON.stringify({ trigger, tokens_earned: tokensEarned, target_tokens: targetTokens, reward, theme, triggered_by: u.name }));
+  logAudit(u, { client_id: s.client_id, session_id: s.id, entity_type: 'token_board', entity_id: Number(seRes.lastInsertRowid), action: orig.event_type, details: `${label} by ${u.name}` });
+  return { ok: true, id: Number(seRes.lastInsertRowid), tokens_earned: tokensEarned, target_tokens: targetTokens, trigger, recorded_at: recordedAt };
 });
 route('POST', '/api/sessions/:id/end', (u, b, p, ctx) => {
   const s = ensureSessionRecord(u, p.id, b, ctx); clientOr403(u, s.client_id); if (u.role === 'PARENT') bad(403, 'Not allowed');
   if (s.end) {
     const existingEndEvt = get('SELECT * FROM session_events WHERE session_id=? AND event_type=?', s.id, 'SESSION_END');
-    return { units: s.units, end: s.end, session_end_event: enrichSessionEvent(existingEndEvt) };
+    const existingView = sessionView(u, s.id, b, ctx);
+    return { ok: true, units: s.units, end: s.end, session_end_event: enrichSessionEvent(existingEndEvt), sessionKpis: existingView.sessionKpis, session_view: existingView };
   }
   const recordedAt = new Date().toISOString();
-  const observedEnd = (b && b.observed_at) ? String(b.observed_at) : recordedAt;
+  const observedEnd = (b && (b.observed_at || b.end_ts)) ? String(b.observed_at || b.end_ts) : recordedAt;
   const endDt = new Date(observedEnd);
-  const durationSec = Math.max(1, Math.round((endDt.getTime() - new Date(s.start).getTime()) / 1000));
+  let finalTotalPauseSec = Number(s.total_pause_sec) || 0;
+  let finalTotalBreakSec = Number(s.total_break_sec) || 0;
+  if (s.pause_started_at) {
+    const pDur = Math.max(0, Math.round((endDt.getTime() - new Date(s.pause_started_at).getTime()) / 1000));
+    finalTotalPauseSec += pDur;
+    const pOrig = { event_type: 'PAUSE_END', label: `Pause Closed on Session End (${pDur}s)`, start_ts: s.pause_started_at, end_ts: observedEnd, duration_sec: pDur, observed_at: observedEnd, recorded_at: recordedAt };
+    run('INSERT INTO session_events(session_id,client_id,user_id,event_type,label,start_ts,end_ts,duration_sec,observed_at,recorded_at,notes,original_value_json,edit_history_json,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      s.id, s.client_id, u.id, 'PAUSE_END', pOrig.label, s.pause_started_at, observedEnd, pDur, observedEnd, recordedAt, 'Auto-closed when session ended', JSON.stringify(pOrig), '[]', JSON.stringify({ auto_closed: true }));
+  }
+  if (s.break_started_at) {
+    const bDur = Math.max(0, Math.round((endDt.getTime() - new Date(s.break_started_at).getTime()) / 1000));
+    finalTotalBreakSec += bDur;
+    const bOrig = { event_type: 'BREAK_END', label: `Break Closed on Session End (${bDur}s)`, start_ts: s.break_started_at, end_ts: observedEnd, duration_sec: bDur, observed_at: observedEnd, recorded_at: recordedAt };
+    run('INSERT INTO session_events(session_id,client_id,user_id,event_type,label,start_ts,end_ts,duration_sec,observed_at,recorded_at,notes,original_value_json,edit_history_json,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      s.id, s.client_id, u.id, 'BREAK_END', bOrig.label, s.break_started_at, observedEnd, bDur, observedEnd, recordedAt, 'Auto-closed when session ended', JSON.stringify(bOrig), '[]', JSON.stringify({ auto_closed: true }));
+  }
+  const rawDurationSec = Math.max(1, Math.round((endDt.getTime() - new Date(s.start).getTime()) / 1000));
+  const durationSec = Math.max(1, rawDurationSec - finalTotalPauseSec);
   const minutes = Math.max(1, Math.round(durationSec / 60));
   const units = G.calcUnits((b && +b.minutes_override) || minutes);
-  run('UPDATE sessions SET end=?, units=?, break_started_at=?, pause_started_at=? WHERE id=?', observedEnd, units, '', '', s.id);
-  const origEnd = { event_type: 'SESSION_END', label: `Session Ended (${units} billable units)`, start_ts: s.start, end_ts: observedEnd, duration_sec: durationSec, observed_at: observedEnd, recorded_at: recordedAt, units };
+  const nextAttendance = (b && b.attendance_status) ? String(b.attendance_status) : (s.attendance_status || 'Completed');
+  const nextBarriers = (b && b.barriers !== undefined) ? String(b.barriers) : (s.barriers || '');
+  run('UPDATE sessions SET end=?, units=?, break_started_at=?, pause_started_at=?, total_pause_sec=?, total_break_sec=?, attendance_status=?, barriers=? WHERE id=?',
+    observedEnd, units, '', '', finalTotalPauseSec, finalTotalBreakSec, nextAttendance, nextBarriers, s.id);
+  const origEnd = { event_type: 'SESSION_END', label: `Session Ended (${units} billable units)`, start_ts: s.start, end_ts: observedEnd, duration_sec: durationSec, raw_duration_sec: rawDurationSec, total_pause_sec: finalTotalPauseSec, observed_at: observedEnd, recorded_at: recordedAt, units };
   const seRes = run('INSERT INTO session_events(session_id,client_id,user_id,event_type,label,start_ts,end_ts,duration_sec,observed_at,recorded_at,notes,original_value_json,edit_history_json,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    s.id, s.client_id, u.id, 'SESSION_END', origEnd.label, s.start, observedEnd, durationSec, observedEnd, recordedAt, (b && b.notes) || '', JSON.stringify(origEnd), '[]', JSON.stringify({ units, minutes }));
-  logAudit(u, { client_id: s.client_id, session_id: s.id, entity_type: 'session', entity_id: s.id, action: 'END_SESSION', details: `Ended session #${s.id} at ${observedEnd} (${durationSec}s / ${units} billable units)` });
+    s.id, s.client_id, u.id, 'SESSION_END', origEnd.label, s.start, observedEnd, durationSec, observedEnd, recordedAt, (b && b.notes) || '', JSON.stringify(origEnd), '[]', JSON.stringify({ units, minutes, total_pause_sec: finalTotalPauseSec }));
+  logAudit(u, { client_id: s.client_id, session_id: s.id, entity_type: 'session', entity_id: s.id, action: 'END_SESSION', details: `Ended session #${s.id} at ${observedEnd} (${durationSec}s active / ${finalTotalPauseSec}s paused / ${units} billable units)` });
   const endEvent = enrichSessionEvent(get('SELECT * FROM session_events WHERE id=?', Number(seRes.lastInsertRowid)));
-  return { units, end: observedEnd, recorded_at: recordedAt, duration_sec: durationSec, session_end_event: endEvent };
+  const endView = sessionView(u, s.id, b, ctx);
+  return { ok: true, units, end: observedEnd, recorded_at: recordedAt, duration_sec: durationSec, raw_duration_sec: rawDurationSec, total_pause_sec: finalTotalPauseSec, session_end_event: endEvent, sessionKpis: endView.sessionKpis, session_view: endView };
 });
 route('POST', '/api/sessions/:id/note/generate', (u, b, p, ctx) => {
   const v = sessionView(u, p.id, b, ctx); const s = v.session;
@@ -6942,7 +7111,14 @@ route('POST', '/api/sessions/:id/note/sign', (u, b, p, ctx) => {
   return { status: 'signed', signed_by: u.name, bcba_signed_at: now };
 });
 route('GET', '/api/notes', (u) => {
-  return all('SELECT s.*, c.name client FROM sessions s JOIN clients c ON c.id=s.client_id WHERE s.end IS NOT NULL ORDER BY s.id DESC').filter((s) => u.role !== 'PARENT' && canSeeClient(u, s.client_id));
+  const rows = all('SELECT s.*, c.name client FROM sessions s JOIN clients c ON c.id=s.client_id WHERE s.end IS NOT NULL ORDER BY s.id DESC').filter((s) => u.role !== 'PARENT' && canSeeClient(u, s.client_id));
+  return rows.map((s) => {
+    const goals = all('SELECT * FROM goals WHERE client_id=? AND status IN (\'active\',\'revised\')', s.client_id);
+    const behEvs = all('SELECT * FROM behavior_events WHERE session_id=?', s.id);
+    const trials = all('SELECT * FROM trials WHERE session_id=?', s.id);
+    const abcs = all('SELECT * FROM abc_logs WHERE session_id=?', s.id);
+    return { ...s, sessionKpis: computeSessionKpis(s, goals, behEvs, trials, abcs) };
+  });
 });
 
 // ---------- parent story page (HIPAA hardened: expiring link + optional PIN + noindex + no-referrer) ----------
