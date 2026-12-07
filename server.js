@@ -1748,7 +1748,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261206_1';
+const EBA_SERVER_BUILD = '20261206_2';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -3230,6 +3230,7 @@ route('POST', '/api/facility-model', (u, b) => {
 
 route('PUT', '/api/facility-model/:id', (u, b, p) => {
   need(u, 'OWNER', 'ADMIN', 'BCBA');
+  if (!isPlatformAdmin(u) && getUserClinicId(u) !== 1) bad(403, 'Not allowed');
   const id = Number(p.id);
   const row = get('SELECT * FROM facility_models WHERE id=?', id);
   if (!row) bad(404, 'Scenario not found');
@@ -4524,6 +4525,7 @@ route('POST', '/api/clients/:id/progress-report-template/populate', (u, b, p) =>
 });
 route('PUT', '/api/clients/:id', (u, b, p) => {
   need(u, 'BCBA');
+  clientOr403(u, +p.id);
   const f = ['name', 'dob', 'diagnosis', 'guardian', 'school', 'emergency', 'insurance', 'reinforcers', 'sensory', 'triggers', 'communication', 'crisis_plan'];
   run(`UPDATE clients SET ${f.map((x) => x + '=?').join(',')} WHERE id=?`, ...f.map((x) => b[x] ?? ''), +p.id);
   logAudit(u, { client_id: +p.id, entity_type: 'client', entity_id: +p.id, action: 'UPDATE_CLIENT_VITALS', details: `Updated Client 360 profile for ${b.name || 'Client'}` });
@@ -4969,12 +4971,23 @@ route('POST', '/api/goals/:id/status', (u, b, p) => {
   need(u, 'BCBA');
   if (!b.status) bad(400, 'Status required');
   const g = get('SELECT * FROM goals WHERE id=?', +p.id);
+  if (!g) bad(404, 'Goal not found');
+  clientOr403(u, g.client_id);
   run('UPDATE goals SET status=? WHERE id=?', b.status, +p.id);
-  if (g) logAudit(u, { client_id: g.client_id, entity_type: 'goal', entity_id: g.id, action: 'CHANGE_GOAL_STATUS', details: `Changed goal "${g.title}" status to ${b.status}` });
+  logAudit(u, { client_id: g.client_id, entity_type: 'goal', entity_id: g.id, action: 'CHANGE_GOAL_STATUS', details: `Changed goal "${g.title}" status to ${b.status}` });
   return { id: +p.id, status: b.status };
 });
 route('POST', '/api/clients/:id/auths', (u, b, p) => {
-  need(u, 'BCBA', 'OWNER', 'ADMIN'); run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', +p.id, b.code, +b.authorized || 0); return {};
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  clientOr403(u, +p.id);
+  const code = String(b.code || '').trim();
+  if (!code) bad(400, 'CPT code is required');
+  const authorized = Number(b.authorized);
+  if (!Number.isFinite(authorized) || authorized <= 0 || authorized > 100000) {
+    bad(400, 'Authorized units must be a positive number');
+  }
+  run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', +p.id, code, Math.round(authorized));
+  return { ok: true, client_id: +p.id, code, authorized: Math.round(authorized) };
 });
 
 // Target Behavior Program Definitions & Continuous / Interval Behavior Events
@@ -6027,22 +6040,56 @@ route('POST', '/api/supervision/fidelity-ioa', (u, b) => {
 
 // plans
 route('POST', '/api/clients/:id/plans/generate', (u, b, p) => {
-  need(u, 'BCBA'); const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  need(u, 'BCBA');
+  clientOr403(u, +p.id);
+  const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  if (!c) bad(404, 'Client not found');
   if (!b.behavior) bad(400, 'Target behavior required');
   const data = G.generatePlan({ child: c.name, behavior: b.behavior, antecedents: b.antecedents, reinforcers: (c.reinforcers || '').split(',').map((s) => s.trim()).filter(Boolean) });
   const r = run('INSERT INTO plans(client_id,behavior,data) VALUES(?,?,?)', c.id, b.behavior, JSON.stringify(data)); return { id: Number(r.lastInsertRowid) };
 });
-route('PUT', '/api/plans/:id', (u, b, p) => { need(u, 'BCBA'); run('UPDATE plans SET data=?, status=\'draft\', approved_by=NULL WHERE id=?', JSON.stringify(b.data), +p.id); return {}; });
-route('POST', '/api/plans/:id/approve', (u, b, p) => { need(u, 'BCBA'); run('UPDATE plans SET status=\'approved\', approved_by=? WHERE id=?', u.name, +p.id); return {}; });
+route('PUT', '/api/plans/:id', (u, b, p) => {
+  need(u, 'BCBA');
+  const pl = get('SELECT * FROM plans WHERE id=?', +p.id);
+  if (!pl) bad(404, 'Plan not found');
+  clientOr403(u, pl.client_id);
+  run('UPDATE plans SET data=?, status=\'draft\', approved_by=NULL WHERE id=?', JSON.stringify(b.data), +p.id);
+  return {};
+});
+route('POST', '/api/plans/:id/approve', (u, b, p) => {
+  need(u, 'BCBA');
+  const pl = get('SELECT * FROM plans WHERE id=?', +p.id);
+  if (!pl) bad(404, 'Plan not found');
+  clientOr403(u, pl.client_id);
+  run('UPDATE plans SET status=\'approved\', approved_by=? WHERE id=?', u.name, +p.id);
+  return {};
+});
 
 // stories
 route('POST', '/api/clients/:id/stories/generate', (u, b, p) => {
-  need(u, 'BCBA'); const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  need(u, 'BCBA');
+  clientOr403(u, +p.id);
+  const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  if (!c) bad(404, 'Client not found');
   const inputs = { child: c.name, situation: b.situation, challenge: b.challenge, goal: b.goal, interest: b.interest, visuals: b.visuals };
   const r = run('INSERT INTO stories(client_id,inputs,content) VALUES(?,?,?)', c.id, JSON.stringify(inputs), JSON.stringify(G.generateStory(inputs))); return { id: Number(r.lastInsertRowid) };
 });
-route('PUT', '/api/stories/:id', (u, b, p) => { need(u, 'BCBA'); run('UPDATE stories SET content=?, status=\'draft\', approved_by=NULL, token=NULL WHERE id=?', JSON.stringify(b.content), +p.id); return {}; });
-route('POST', '/api/stories/:id/approve', (u, b, p) => { need(u, 'BCBA'); run('UPDATE stories SET status=\'approved\', approved_by=? WHERE id=?', u.name, +p.id); return {}; });
+route('PUT', '/api/stories/:id', (u, b, p) => {
+  need(u, 'BCBA');
+  const st = get('SELECT * FROM stories WHERE id=?', +p.id);
+  if (!st) bad(404, 'Story not found');
+  clientOr403(u, st.client_id);
+  run('UPDATE stories SET content=?, status=\'draft\', approved_by=NULL, token=NULL WHERE id=?', JSON.stringify(b.content), +p.id);
+  return {};
+});
+route('POST', '/api/stories/:id/approve', (u, b, p) => {
+  need(u, 'BCBA');
+  const st = get('SELECT * FROM stories WHERE id=?', +p.id);
+  if (!st) bad(404, 'Story not found');
+  clientOr403(u, st.client_id);
+  run('UPDATE stories SET status=\'approved\', approved_by=? WHERE id=?', u.name, +p.id);
+  return {};
+});
 route('POST', '/api/stories/:id/share', (u, b, p) => {
   need(u, 'BCBA'); const s = get('SELECT * FROM stories WHERE id=?', +p.id);
   if (!s) bad(404, 'Story not found');
@@ -6988,6 +7035,11 @@ route('PUT', '/api/schedule/availability', (u, b) => {
   need(u, 'BCBA', 'OWNER', 'ADMIN');
   const userId = +(b.user_id || 0);
   if (!userId) bad(400, 'user_id is required');
+  const targetUser = get('SELECT id,clinic_id FROM users WHERE id=?', userId);
+  if (!targetUser) bad(404, 'Staff member not found');
+  if (u.role !== 'SUPER_ADMIN' && (Number(targetUser.clinic_id) || 1) !== getUserClinicId(u)) {
+    bad(403, 'Not allowed to modify availability for another clinic');
+  }
   const cfg = getScheduleConfig();
   const current = getStaffAvailabilityEntry(cfg, userId);
   if (b.workingHours && typeof b.workingHours === 'object') {
@@ -7030,6 +7082,7 @@ route('POST', '/api/schedule/holidays', (u, b) => {
   const cfg = getScheduleConfig();
   const entry = {
     id: `hol_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    clinic_id: getUserClinicId(u),
     date: dateStr,
     label: String(b.label || 'Agency Holiday / Blackout').trim(),
     scope: ['agency', 'clinician', 'client'].includes(b.scope) ? b.scope : 'agency',
@@ -7045,6 +7098,10 @@ route('POST', '/api/schedule/holidays', (u, b) => {
 route('DELETE', '/api/schedule/holidays/:id', (u, b, p) => {
   need(u, 'BCBA', 'OWNER', 'ADMIN');
   const cfg = getScheduleConfig();
+  const target = (cfg.holidays || []).find((h) => String(h.id) === String(p.id));
+  if (target && target.clinic_id && u.role !== 'SUPER_ADMIN' && Number(target.clinic_id) !== getUserClinicId(u)) {
+    bad(403, 'Not allowed to delete another clinic holiday');
+  }
   cfg.holidays = (cfg.holidays || []).filter((h) => String(h.id) !== String(p.id));
   saveScheduleConfig(cfg);
   return { ok: true, holidays: cfg.holidays };
@@ -7110,6 +7167,11 @@ route('POST', '/api/appointments/:id/start', (u, b, p) => {
     const ar = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting) VALUES(?,?,?,?,?,?)',
       fallbackCid, +(b && b.user_id) || u.id, (b && b.start) || `${today}T09:00`, (b && b.end) || `${today}T12:00`, (b && b.role) || u.role, (b && b.setting) || 'Clinic');
     a = get('SELECT * FROM appointments WHERE id=?', Number(ar.lastInsertRowid));
+  }
+  const apptClient = get('SELECT id,clinic_id FROM clients WHERE id=?', a.client_id);
+  if (!apptClient) bad(404, 'Client not found');
+  if (u.role !== 'SUPER_ADMIN' && (Number(apptClient.clinic_id) || 1) !== getUserClinicId(u)) {
+    bad(403, 'Not allowed to start sessions for another clinic');
   }
   if (u.role === 'RBT' && !get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', a.client_id, u.id)) {
     run('INSERT INTO assignments VALUES(?,?)', a.client_id, u.id);
@@ -8018,6 +8080,7 @@ route('POST', '/api/sessions/:id/note/submit', (u, b, p, ctx) => {
 });
 route('POST', '/api/sessions/:id/note/sign', (u, b, p, ctx) => {
   need(u, 'BCBA'); const s = ensureSessionRecord(u, p.id, b, ctx);
+  if (s.note_status === 'signed') bad(409, 'Session note is already co-signed and locked');
   const note = b.note !== undefined ? b.note : s.note;
   if (!note) bad(400, 'Note is empty');
   if (!s.end) bad(400, 'Session must be ended before signing note');
@@ -8064,7 +8127,7 @@ function storyPage(token, providedPin = '') {
     html: `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>Caregiver Social Story</title>
 <style>body{font-family:system-ui;background:#fff8e7;margin:0;padding:16px;max-width:640px;margin:auto}h1{text-align:center;color:#3a2e7a}
 .p{background:#fff;border-radius:20px;padding:20px;margin:14px 0;font-size:1.4rem;box-shadow:0 2px 8px #0002;display:flex;gap:14px;align-items:center}.i{font-size:3rem}</style>
-<h1>${esc(c.title)}</h1>${c.sentences.map((x) => `<div class=p><span class=i>${x.icon}</span><span>${esc(x.text)}</span></div>`).join('')}`
+<h1>${esc(c.title)}</h1>${c.sentences.map((x) => `<div class=p><span class=i>${esc(x.icon)}</span><span>${esc(x.text)}</span></div>`).join('')}`
   };
 }
 
@@ -8284,7 +8347,12 @@ async function handler(req, res) {
       bad(404, 'Unknown endpoint');
     }
     if (url.pathname.startsWith('/s/')) {
-      const sp = storyPage(url.pathname.slice(3), url.searchParams.get('pin') || '');
+      const storyTok = url.pathname.slice(3);
+      const pinParam = url.searchParams.get('pin') || '';
+      if (pinParam) {
+        checkRateLimit(`story_pin:${clientIp || 'anon'}:${storyTok}`, 10, 300000);
+      }
+      const sp = storyPage(storyTok, pinParam);
       res.writeHead(sp.status, {
         'Content-Type': 'text/html',
         'Referrer-Policy': 'no-referrer',

@@ -1970,6 +1970,86 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      latestStyleCssText.includes('.cal-event-block'),
      'Find Availability & Google-Calendar UI Spec: Open-slot finder ranks 100% open RBT windows and frontend delivers Day/Week/Month/Agency web + phone calendar views');
 
+  // 11. Security Hardening Audit Patches (IDOR on Write Routes, Double-Sign Replay, Negative Units, Story PIN Rate-Limit & Inline onclick XSS)
+  // Invite a BCBA in Clinic #2 to verify cross-clinic IDOR writes are blocked with 403 across all BCBA write routes
+  const c2BcbaInv = await owner2('POST', '/api/invites', {
+    name: 'Dr. Clinic2 BCBA',
+    email: 'bcba2@sunriseaba.test',
+    role: 'BCBA'
+  });
+  await fetch(base + `/api/invites/${c2BcbaInv.j.token}/accept`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Dr. Clinic2 BCBA', password: 'Bcba2!StrongPassword' })
+  });
+  const bcba2 = await login('bcba2@sunriseaba.test', 'Bcba2!StrongPassword');
+  const rbt2Fresh = await login('samira.rbt@sunriseaba.test', 'Rbt2!StrongPassword');
+  const c1Hol = await b('POST', '/api/schedule/holidays', { date: '2027-07-04', label: 'Clinic 1 Holiday', scope: 'agency' });
+
+  const idorClientPut = await bcba2('PUT', '/api/clients/1', { name: 'Hacked' });
+  const idorAuthPost = await bcba2('POST', '/api/clients/1/auths', { code: '97153', authorized: 100 });
+  const idorGoalStat = await bcba2('POST', '/api/goals/1/status', { status: 'mastered' });
+  const idorPlanGen = await bcba2('POST', '/api/clients/1/plans/generate', { behavior: 'Test' });
+  const idorPlanPut = await bcba2('PUT', '/api/plans/1', { data: { hacked: true } });
+  const idorPlanApp = await bcba2('POST', '/api/plans/1/approve', {});
+  const idorStoryGen = await bcba2('POST', '/api/clients/1/stories/generate', { situation: 'Test' });
+  const idorStoryPut = await bcba2('PUT', '/api/stories/1', { content: { title: 'Hacked', sentences: [] } });
+  const idorStoryApp = await bcba2('POST', '/api/stories/1/approve', {});
+  const idorAvailPut = await bcba2('PUT', '/api/schedule/availability', { user_id: 2, workingHours: {} });
+  const idorHolDel = await bcba2('DELETE', `/api/schedule/holidays/${encodeURIComponent(c1Hol.j.holiday.id)}`);
+  const idorFacPut = await bcba2('PUT', '/api/facility-model/1', { name: 'Hacked Model' });
+  const idorRbtStart = await rbt2Fresh('POST', '/api/appointments/1/start', { client_id: 1 });
+  await b('DELETE', `/api/schedule/holidays/${encodeURIComponent(c1Hol.j.holiday.id)}`);
+
+  ok(idorClientPut.s === 403 && idorAuthPost.s === 403 && idorGoalStat.s === 403 &&
+     idorPlanGen.s === 403 && idorPlanPut.s === 403 && idorPlanApp.s === 403 &&
+     idorStoryGen.s === 403 && idorStoryPut.s === 403 && idorStoryApp.s === 403 &&
+     idorAvailPut.s === 403 && idorHolDel.s === 403 && idorFacPut.s === 403 && idorRbtStart.s === 403,
+     'Security Audit Patch 1 (Cross-Tenant IDOR): Clinic #2 BCBA/RBT blocked with HTTP 403 on all 13 cross-clinic write routes');
+
+  // Patch 2: Negative / zero authorization units rejected (HTTP 400)
+  const negAuthRes = await b('POST', '/api/clients/1/auths', { code: '97153', authorized: -50 });
+  const zeroAuthRes = await b('POST', '/api/clients/1/auths', { code: '97153', authorized: 0 });
+  ok(negAuthRes.s === 400 && zeroAuthRes.s === 400,
+     'Security Audit Patch 2 (Negative Quantities): POST /api/clients/:id/auths rejects negative and zero authorized units with HTTP 400');
+
+  // Patch 3: Double-signing replay protection on POST /api/sessions/:id/note/sign (HTTP 409, zero double unit deduction)
+  const clientBeforeReplay = await b('GET', '/api/clients/1');
+  const usedBeforeReplay = (clientBeforeReplay.j.auths || []).reduce((s, a) => s + Number(a.used || 0), 0);
+  const doubleSignRes = await b('POST', `/api/sessions/${sid}/note/sign`, { note: 'Replay attempt' });
+  const clientAfterReplay = await b('GET', '/api/clients/1');
+  const usedAfterReplay = (clientAfterReplay.j.auths || []).reduce((s, a) => s + Number(a.used || 0), 0);
+  ok(doubleSignRes.s === 409 && usedAfterReplay === usedBeforeReplay,
+     'Security Audit Patch 3 (Replay Protection): Re-signing an already co-signed note returns HTTP 409 without double-deducting auth units');
+
+  // Patch 4: Caregiver shared-story PIN brute-force rate limiting (HTTP 429) & icon XSS escaping
+  const xssStoryCreate = await b('POST', '/api/clients/1/stories/generate', {
+    situation: 'Transitions', challenge: 'Waiting', goal: 'Calm waiting', interest: 'Trains', visuals: 'Icons'
+  });
+  await b('PUT', `/api/stories/${xssStoryCreate.j.id}`, {
+    content: { title: 'Safe Story', sentences: [{ icon: '<img src=x onerror=alert(1)>', text: 'Wait calmly.' }] }
+  });
+  await b('POST', `/api/stories/${xssStoryCreate.j.id}/approve`);
+  const xssShare = await b('POST', `/api/stories/${xssStoryCreate.j.id}/share`, { access_pin: '4821' });
+  const unlockedHtml = await fetch(base + xssShare.j.url + '?pin=4821').then((x) => x.text());
+  let hit429 = false;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const pinTry = await fetch(base + xssShare.j.url + `?pin=000${attempt}`);
+    if (pinTry.status === 429) { hit429 = true; break; }
+  }
+  ok(unlockedHtml.includes('&lt;img') && !unlockedHtml.includes('<img src=x') && hit429 === true,
+     'Security Audit Patch 4 (Story PIN Brute-Force & Icon XSS): Shared story escapes raw HTML in icons and enforces HTTP 429 rate-limit on PIN guesses');
+
+  // Patch 5: Inline onclick XSS hardening (escJs present and zero single-quoted ${esc(...)} inside onclick="...")
+  const remainingUnsafeOnclick = (latestAppJsText.match(/onclick="[^"]*'\$\{esc\((?!JSON\.stringify)[^)]+\)\}'[^"]*"/g) || []).length;
+  const escJsFn = (t) => String(t ?? '').replace(/[\\'"`<>&\r\n\u2028\u2029]/g, (m) => ({
+    '\\': '\\\\', "'": '\\x27', '"': '\\x22', '`': '\\x60', '<': '\\x3c', '>': '\\x3e', '&': '\\x26', '\r': '\\r', '\n': '\\n', '\u2028': '\\u2028', '\u2029': '\\u2029'
+  }[m]));
+  const escapedXss = escJsFn("O'Brien');alert(1);//");
+  ok(latestAppJsText.includes('const escJs =') &&
+     remainingUnsafeOnclick === 0 &&
+     !escapedXss.includes("'") && !escapedXss.includes('"') && escapedXss.includes('\\x27'),
+     'Security Audit Patch 5 (Inline onclick XSS): public/app.js defines escJs, eliminates single-quoted ${esc(...)} inside onclick attributes, and blocks apostrophe JS breakout');
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

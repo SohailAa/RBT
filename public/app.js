@@ -775,7 +775,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
           <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Client will decrease hitting behavior during structured demands', 'behavior_reduction', 'Behavior Reduction — Aggression')">
             🛑 Decrease Hitting Behavior (Frequency/Rate + ABC)
           </button>
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'When assistance is needed, ${esc(c.name)} will independently request a break or help across 80% of opportunities across 3 consecutive sessions', 'skill_acquisition', 'Functional Communication (Mand / FCT)')">
+          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'When assistance is needed, ${escJs(c.name)} will independently request a break or help across 80% of opportunities across 3 consecutive sessions', 'skill_acquisition', 'Functional Communication (Mand / FCT)')">
             🗣️ Request Break / Assistance (FCT % Opps + Trial-by-Trial)
           </button>
           <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Decrease crying and screaming tantrum episodes during transitions', 'behavior_reduction', 'Behavior Reduction — Tantrum')">
@@ -1444,6 +1444,19 @@ function speakKidPraise(text) {
   } catch (e) {}
 }
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+const escJs = (t) => String(t ?? '').replace(/[\\'"`<>&\r\n\u2028\u2029]/g, (m) => ({
+  '\\': '\\\\',
+  "'": '\\x27',
+  '"': '\\x22',
+  '`': '\\x60',
+  '<': '\\x3c',
+  '>': '\\x3e',
+  '&': '\\x26',
+  '\r': '\\r',
+  '\n': '\\n',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029'
+}[m]));
 const val = (id) => (document.getElementById(id) || {}).value || '';
 const LV = {
   I: { label: 'Independent', code: 'I', icon: '☑', cls: 'ok' },
@@ -1649,7 +1662,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261206_1';
+const EBA_CLIENT_BUILD = '20261206_2';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -2636,7 +2649,7 @@ window.renderClientBillingRowsHtml = function(list) {
         </td>
         <td style="text-align:right;white-space:nowrap">
           ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-            <button class="sec" style="padding:6px 10px;font-size:0.78rem;margin-right:4px" onclick="act.openScheduleRbtModal(${c.clientId}, '${esc(c.clientName)}')">📅 Schedule RBT</button>
+            <button class="sec" style="padding:6px 10px;font-size:0.78rem;margin-right:4px" onclick="act.openScheduleRbtModal(${c.clientId}, '${escJs(c.clientName)}')">📅 Schedule RBT</button>
           ` : ''}
           <button class="ok" style="padding:6px 12px;font-size:0.78rem;margin-right:4px" onclick="act.openClientBillingModal(${c.clientId})">💳 Billing Snapshot</button>
           <button class="sec" style="padding:6px 10px;font-size:0.78rem" onclick="act.quickPillar(${c.clientId}, 'services')" title="Open Insurance & Supervision Tab">360 →</button>
@@ -2778,7 +2791,7 @@ window.renderBcbaClientCardsHtml = function(profiles) {
 
         <!-- Dedicated Action Button Row Inside Card Bounds -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;width:100%">
-          <button class="sec" style="flex:1;min-width:130px;padding:8px 12px;font-size:0.8rem;text-align:center;justify-content:center" onclick="act.openScheduleRbtModal(${c.id}, '${esc(c.name)}')">
+          <button class="sec" style="flex:1;min-width:130px;padding:8px 12px;font-size:0.8rem;text-align:center;justify-content:center" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">
             📅 Schedule RBT
           </button>
           <button class="ok" style="flex:1.2;min-width:155px;padding:8px 14px;font-size:0.82rem;text-align:center;justify-content:center" onclick="go('client', ${c.id})">
@@ -2925,7 +2938,7 @@ function renderRbtKpi(d) {
                 </span>
               </td>
               <td style="text-align:right">
-                <button class="${t.status === 'Completed' ? 'sec' : 'ok'}" onclick="act.start(${t.appointmentId}, ${t.clientId || 'null'}, '${esc(t.clientName || '')}', '${esc(t.setting || 'Clinic')}')">
+                <button class="${t.status === 'Completed' ? 'sec' : 'ok'}" onclick="act.start(${t.appointmentId}, ${t.clientId || 'null'}, '${escJs(t.clientName || '')}', '${escJs(t.setting || 'Clinic')}')">
                   ${t.status === 'In Session' ? 'Resume Session →' : t.status === 'Completed' ? 'Review Note' : '▶ Start Session'}
                 </button>
               </td>
@@ -3074,7 +3087,7 @@ function renderAdminKpi(d) {
                 </span>
               </td>
               <td style="text-align:right">
-                <button class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.sendClinicianReminder('${esc(m.staffName)}', ${m.sessionId})">Send Reminder</button>
+                <button class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.sendClinicianReminder('${escJs(m.staffName)}', ${m.sessionId})">Send Reminder</button>
               </td>
             </tr>
           `).join('')}
@@ -3104,7 +3117,7 @@ function renderAdminKpi(d) {
                 Therapist: ${esc(u.staffName)} · Scheduled: ${esc(u.scheduledTime)}
               </div>
             </div>
-            <button class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.openScheduleRbtModal(null, '${esc(u.clientName)}')">📅 Schedule / Reassign RBT</button>
+            <button class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.openScheduleRbtModal(null, '${escJs(u.clientName)}')">📅 Schedule / Reassign RBT</button>
           </div>
         </div>
       `).join('') : '<p style="color:var(--slate-500);font-size:0.84rem;padding:12px 0">✓ All scheduled sessions are properly logged.</p>'}
@@ -3310,7 +3323,7 @@ async function clientsView() {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-            <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal(${c.id}, '${esc(c.name)}')">📅 Schedule RBT</button>
+            <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">📅 Schedule RBT</button>
           ` : ''}
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openClientBillingModal(${c.id})">💳 Billing Snapshot</button>
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">📄 Re-Auth Report</button>
@@ -3649,8 +3662,8 @@ async function clientView(id) {
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-          <button class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.openRecurringScheduleModal(${c.id}, '${esc(c.name)}')">🔁 Recurring Schedule</button>
-          <button class="sec" style="padding:7px 12px;font-size:0.8rem;border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openScheduleRbtModal(${c.id}, '${esc(c.name)}')">📅 + Single Session</button>
+          <button class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.openRecurringScheduleModal(${c.id}, '${escJs(c.name)}')">🔁 Recurring Schedule</button>
+          <button class="sec" style="padding:7px 12px;font-size:0.8rem;border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">📅 + Single Session</button>
         ` : ''}
         ${!P ? `
           <button class="ok" style="padding:7px 12px;font-size:0.8rem;background:#0f766e" onclick="act.setTab('assessments')">🧠 Smart Goal & Measurement AI</button>
@@ -5065,7 +5078,7 @@ function calRenderAgendaCard(x) {
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px" onclick="event.stopPropagation()">
         ${!isCancelled && !isPaused ? `
-          <button class="ok" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.start(${x.id}, ${x.client_id}, '${esc(x.client)}', '${esc(x.setting)}', '${esc(x.start)}', '${esc(x.end)}', ${x.user_id})">
+          <button class="ok" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.start(${x.id}, ${x.client_id}, '${escJs(x.client)}', '${escJs(x.setting)}', '${escJs(x.start)}', '${escJs(x.end)}', ${x.user_id})">
             ${x.session ? (x.session.end ? '📝 Session Note' : '⚡ Resume Session') : '▶ Start Session'}
           </button>
         ` : ''}
@@ -5141,7 +5154,7 @@ async function scheduleView() {
           </div>
           <div style="display:flex;gap:6px;flex-shrink:0">
             ${n.appointment_id ? `<button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.openAppointmentDetailModal(${n.appointment_id})">View</button>` : ''}
-            <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.markScheduleNotificationsRead('${esc(n.id)}')">Dismiss</button>
+            <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.markScheduleNotificationsRead('${escJs(n.id)}')">Dismiss</button>
           </div>
         </div>
       `).join('')}
@@ -5976,7 +5989,7 @@ async function sessionView(id) {
                     </button>
                   ` : ''}
                   ${!ended && ev.raw_table && ev.raw_id && !['SESSION_START', 'SESSION_END'].includes(ev.event_type) ? `
-                    <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;border-color:#fca5a5;color:#b91c47;background:#fff1f2;font-weight:700" onclick="act.undoSpecificTimelineEvent(${s.id}, '${esc(ev.raw_table)}', ${ev.raw_id})">
+                    <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;border-color:#fca5a5;color:#b91c47;background:#fff1f2;font-weight:700" onclick="act.undoSpecificTimelineEvent(${s.id}, '${escJs(ev.raw_table)}', ${ev.raw_id})">
                       ↩ Undo
                     </button>
                   ` : ''}
@@ -6775,8 +6788,8 @@ async function sessionView(id) {
             <p class="kid-stage-sub">${esc(theme.subtitle)}</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="kid-praise-btn" onclick="act.triggerPraiseBurst('${esc(client.name)}')">🙌 Super Praise Burst!</button>
-            ${tokenCount < targetTokens ? `<button class="kid-bonus-btn" onclick="act.awardBonusToken('${esc(client.name)}', '${esc(activeRewardObj.label)}')">+1 Bonus ${theme.tokenEarned}</button>` : ''}
+            <button class="kid-praise-btn" onclick="act.triggerPraiseBurst('${escJs(client.name)}')">🙌 Super Praise Burst!</button>
+            ${tokenCount < targetTokens ? `<button class="kid-bonus-btn" onclick="act.awardBonusToken('${escJs(client.name)}', '${escJs(activeRewardObj.label)}')">+1 Bonus ${theme.tokenEarned}</button>` : ''}
           </div>
         </div>
 
@@ -6808,7 +6821,7 @@ async function sessionView(id) {
         ${Array.from({ length: targetTokens }).map((_, idx) => {
           const isEarned = idx < tokenCount;
           return `
-            <div class="token-slot ${isEarned ? 'earned' : ''}" onclick="act.toggleToken(${idx}, '${esc(client.name)}', '${esc(activeRewardObj.label)}')">
+            <div class="token-slot ${isEarned ? 'earned' : ''}" onclick="act.toggleToken(${idx}, '${escJs(client.name)}', '${escJs(activeRewardObj.label)}')">
               <div class="token-slot-num">#${idx + 1}</div>
               <div class="token-slot-ic">${isEarned ? theme.tokenEarned : theme.tokenEmpty}</div>
               <div class="token-slot-lbl">${isEarned ? 'EARNED!' : 'Tap Me'}</div>
@@ -6825,7 +6838,7 @@ async function sessionView(id) {
             It's time for your reward: ${activeRewardObj.icon} ${esc(activeRewardObj.label)}!
           </p>
           <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">
-            <button class="kid-praise-btn" onclick="speakKidPraise('Amazing job ${esc(client.name)}! You earned all ${targetTokens} tokens! Time for ${esc(activeRewardObj.label)}!')">🔊 Read Celebration Aloud</button>
+            <button class="kid-praise-btn" onclick="speakKidPraise('Amazing job ${escJs(client.name)}! You earned all ${targetTokens} tokens! Time for ${escJs(activeRewardObj.label)}!')">🔊 Read Celebration Aloud</button>
             <button class="ok" style="background:#ffffff;color:#15803d;font-weight:800;padding:10px 20px;border-radius:999px" onclick="act.resetTokens()">🎁 Claim Reward & Start Next Round</button>
           </div>
         </div>
@@ -6847,7 +6860,7 @@ async function sessionView(id) {
           ${rewardOptions.map((r) => {
             const isSel = r.label === activeRewardObj.label;
             return `
-              <div class="kid-choice-card ${isSel ? 'selected' : ''}" onclick="act.selectKidReward('${esc(r.label)}')">
+              <div class="kid-choice-card ${isSel ? 'selected' : ''}" onclick="act.selectKidReward('${escJs(r.label)}')">
                 <div class="kid-choice-ic">${r.icon}</div>
                 <div class="kid-choice-lbl">${esc(r.label)}</div>
                 ${isSel ? `<div class="kid-choice-check">✓ Working For</div>` : ''}
@@ -6862,7 +6875,7 @@ async function sessionView(id) {
         <div class="first-box ${kidFirstDone ? 'done' : ''}">
           <div class="flex-between" style="margin-bottom:8px">
             <div class="ft-label" style="color:#1d4ed8;margin:0">01 · FIRST (My Learning Task)</div>
-            <button class="${kidFirstDone ? 'ok' : 'sec'}" style="font-size:0.78rem;padding:4px 10px;border-radius:999px" onclick="act.toggleKidFirstDone('${esc(client.name)}')">
+            <button class="${kidFirstDone ? 'ok' : 'sec'}" style="font-size:0.78rem;padding:4px 10px;border-radius:999px" onclick="act.toggleKidFirstDone('${escJs(client.name)}')">
               ${kidFirstDone ? '✓ Task Completed!' : '○ Mark Task Done'}
             </button>
           </div>
@@ -7773,7 +7786,7 @@ async function licensingView() {
         <div style="font-weight:800;color:#065f46;margin-bottom:6px">✅ New Isolated Pilot Clinic Provisioned — Send This Private Owner Invite Link:</div>
         <div style="display:flex;gap:8px;align-items:center">
           <input readonly value="${esc(lastProvisionedOwnerInviteUrl)}" style="font-family:var(--font-mono);font-size:0.78rem;margin:0;background:#fff">
-          <button class="ok" style="white-space:nowrap;padding:8px 14px" onclick="navigator.clipboard?.writeText('${esc(lastProvisionedOwnerInviteUrl)}');alert('Clinic Owner invite link copied!')">📋 Copy Link</button>
+          <button class="ok" style="white-space:nowrap;padding:8px 14px" onclick="navigator.clipboard?.writeText('${escJs(lastProvisionedOwnerInviteUrl)}');alert('Clinic Owner invite link copied!')">📋 Copy Link</button>
         </div>
       </div>
     ` : ''}
@@ -7846,7 +7859,7 @@ async function licensingView() {
             <div style="font-weight:700;color:#065f46;margin-bottom:4px">✓ Share this 7-day private invite link:</div>
             <div style="display:flex;gap:8px;align-items:center">
               <input readonly value="${esc(lastGeneratedInviteUrl)}" style="font-family:var(--font-mono);font-size:0.76rem;margin:0;background:#fff">
-              <button class="sec" style="white-space:nowrap;padding:8px 12px" onclick="navigator.clipboard?.writeText('${esc(lastGeneratedInviteUrl)}');alert('Invite link copied to clipboard!')">📋 Copy</button>
+              <button class="sec" style="white-space:nowrap;padding:8px 12px" onclick="navigator.clipboard?.writeText('${escJs(lastGeneratedInviteUrl)}');alert('Invite link copied to clipboard!')">📋 Copy</button>
             </div>
           </div>
         ` : ''}
@@ -7885,7 +7898,7 @@ async function licensingView() {
                   <td><span class="badge p">${esc(st.role)}</span></td>
                   <td><span class="badge ${st.mfa_enabled ? 'ok' : 'tan'}">${st.mfa_enabled ? '✓ 2FA' : 'Off'}</span></td>
                   <td style="font-family:var(--font-mono);font-weight:700">${st.active_sessions}</td>
-                  <td><button class="sec" style="padding:4px 9px;font-size:0.74rem" onclick="act.revokeStaffSessions(${st.id}, '${esc(st.name)}')">🔒 Revoke</button></td>
+                  <td><button class="sec" style="padding:4px 9px;font-size:0.74rem" onclick="act.revokeStaffSessions(${st.id}, '${escJs(st.name)}')">🔒 Revoke</button></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -11529,7 +11542,7 @@ function renderModal() {
               👧 Open Full Client Profile →
             </button>
             ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-              <button class="sec" style="padding:8px 14px;font-size:0.82rem" onclick="act.openScheduleRbtModal(${c.id}, '${esc(c.name)}')">
+              <button class="sec" style="padding:8px 14px;font-size:0.82rem" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">
                 📅 Schedule RBT
               </button>
             ` : ''}
@@ -11539,7 +11552,7 @@ function renderModal() {
           </div>
           <div style="display:flex;gap:8px">
             ${activeModal.appointmentId ? `
-              <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="const aid=${activeModal.appointmentId};act.closeModal();act.start(aid, ${c.id}, '${esc(c.name)}')">
+              <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="const aid=${activeModal.appointmentId};act.closeModal();act.start(aid, ${c.id}, '${escJs(c.name)}')">
                 ▶ Start / Open Session
               </button>
             ` : ''}
@@ -11575,7 +11588,7 @@ function renderModal() {
             <h3 style="margin:4px 0 0">📅 Schedule Session${activeModal.clientName ? ` for ${esc(activeModal.clientName)}` : ''}</h3>
           </div>
           <div style="display:flex;gap:6px;align-items:center">
-            ${canManage ? `<button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem;border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openRecurringScheduleModal(${selectedClientId}, '${esc(activeModal.clientName || '')}', { user_id: ${defaultRbtId}, start_date: '${esc(defaultDate)}', start_time: '${esc(defaultStartTime)}', end_time: '${esc(defaultEndTime)}' })">🔁 Make Recurring →</button>` : ''}
+            ${canManage ? `<button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem;border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openRecurringScheduleModal(${selectedClientId}, '${escJs(activeModal.clientName || '')}', { user_id: ${defaultRbtId}, start_date: '${escJs(defaultDate)}', start_time: '${escJs(defaultStartTime)}', end_time: '${escJs(defaultEndTime)}' })">🔁 Make Recurring →</button>` : ''}
             <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
           </div>
         </div>
@@ -11695,7 +11708,7 @@ function renderModal() {
         <!-- Primary Clinical Workflow Bar -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;padding:12px;background:linear-gradient(135deg,#f0fdfa,#ecfeff);border:1.5px solid #5eead4;border-radius:12px">
           ${st !== 'cancelled' && st !== 'paused' ? `
-            <button type="button" class="ok" style="font-weight:700" onclick="activeModal=null;act.start(${ap.id}, ${ap.client_id}, '${esc(c.name || ap.client)}', '${esc(ap.setting)}', '${esc(ap.start)}', '${esc(ap.end)}', ${ap.user_id})">
+            <button type="button" class="ok" style="font-weight:700" onclick="activeModal=null;act.start(${ap.id}, ${ap.client_id}, '${escJs(c.name || ap.client)}', '${escJs(ap.setting)}', '${escJs(ap.start)}', '${escJs(ap.end)}', ${ap.user_id})">
               ${sess ? (sess.end ? '📝 Open Completed Session & SOAP Note' : '⚡ Resume Live Session Cockpit') : '▶ Start Live Session Now'}
             </button>
           ` : ''}
@@ -12100,7 +12113,7 @@ function renderModal() {
                     ${m.sample_conflicts && m.sample_conflicts.length ? `<div style="font-size:0.74rem;color:#92400e;margin-top:2px">Exceptions: ${m.sample_conflicts.map((sc) => `${esc(sc.date)} (${esc(sc.reason)})`).join('; ')}</div>` : ''}
                   </div>
                   <button type="button" class="ok" style="padding:6px 10px;font-size:0.76rem;min-height:34px;flex-shrink:0"
-                    onclick="act.bookFromAvailabilityMatch(${m.user_id}, '${esc(m.start_time)}', '${esc(m.end_time)}', '${esc(m.setting)}', ${Number(m.buffer_min) || 0})">
+                    onclick="act.bookFromAvailabilityMatch(${m.user_id}, '${escJs(m.start_time)}', '${escJs(m.end_time)}', '${escJs(m.setting)}', ${Number(m.buffer_min) || 0})">
                     🔁 Book Recurring →
                   </button>
                 </div>
@@ -12181,7 +12194,7 @@ function renderModal() {
                 ${av.unavailableBlocks.map((ub) => `
                   <div class="flex-between" style="background:#fff;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;font-size:0.82rem">
                     <span><b>${esc(ub.date)}</b> (${esc(ub.start)}–${esc(ub.end)}) · ${esc(ub.reason || 'Unavailable')}</span>
-                    <button type="button" class="bad" style="padding:3px 8px;font-size:0.74rem;min-height:28px" onclick="act.removeStaffUnavailableBlock(${selStaffId}, '${esc(ub.id)}')">✕</button>
+                    <button type="button" class="bad" style="padding:3px 8px;font-size:0.74rem;min-height:28px" onclick="act.removeStaffUnavailableBlock(${selStaffId}, '${escJs(ub.id)}')">✕</button>
                   </div>
                 `).join('')}
               </div>
@@ -12226,7 +12239,7 @@ function renderModal() {
                   <b>${esc(h.date)}</b> — ${esc(h.label)}
                   <span class="badge" style="margin-left:6px">${esc(h.scope || 'agency')}</span>
                 </div>
-                <button type="button" class="bad" style="padding:3px 8px;font-size:0.74rem;min-height:28px" onclick="act.deleteScheduleHoliday('${esc(h.id)}')">✕</button>
+                <button type="button" class="bad" style="padding:3px 8px;font-size:0.74rem;min-height:28px" onclick="act.deleteScheduleHoliday('${escJs(h.id)}')">✕</button>
               </div>
             `).join('') : '<div style="padding:16px;text-align:center;color:var(--slate-500)">No holidays or blackout dates configured.</div>'}
           </div>
