@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS assignments(client_id INTEGER, user_id INTEGER);
 CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, client_id INTEGER, title TEXT, baseline INTEGER, target INTEGER, status TEXT DEFAULT 'active', domain TEXT DEFAULT 'DTT / Skill Acquisition', prompt_strategy TEXT DEFAULT 'Least-to-Most', scoring_rule TEXT DEFAULT 'independent_only', mastery_sessions INTEGER DEFAULT 3);
 CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY, client_id INTEGER, behavior TEXT, data TEXT, status TEXT DEFAULT 'draft', approved_by TEXT);
 CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY, client_id INTEGER, inputs TEXT, content TEXT, status TEXT DEFAULT 'draft', approved_by TEXT, token TEXT, expires_at TEXT DEFAULT '', access_pin TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, role TEXT, setting TEXT);
+CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, role TEXT, setting TEXT, bcba_id INTEGER, status TEXT DEFAULT 'scheduled', series_id TEXT DEFAULT '', series_meta_json TEXT DEFAULT '{}', buffer_min INTEGER DEFAULT 0, notes TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT UNIQUE, value_json TEXT DEFAULT '{}', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, appointment_id INTEGER, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, units INTEGER, note TEXT DEFAULT '', note_status TEXT DEFAULT 'none', signed_by TEXT, submitted_by TEXT, rbt_signed_at TEXT, bcba_signed_at TEXT, attendance_status TEXT DEFAULT 'Completed', barriers TEXT DEFAULT '', breaks_count INTEGER DEFAULT 0, break_started_at TEXT DEFAULT '', pauses_count INTEGER DEFAULT 0, pause_started_at TEXT DEFAULT '', total_break_sec INTEGER DEFAULT 0, total_pause_sec INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS trials(id INTEGER PRIMARY KEY, session_id INTEGER, goal_id INTEGER, level TEXT, ts TEXT, trial_type TEXT DEFAULT 'acquisition', notes TEXT DEFAULT '', user_id INTEGER, observed_at TEXT DEFAULT '', recorded_at TEXT DEFAULT '', original_value_json TEXT DEFAULT '', edit_history_json TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS authorizations(id INTEGER PRIMARY KEY, client_id INTEGER, code TEXT, authorized INTEGER, used INTEGER DEFAULT 0);
@@ -146,6 +147,16 @@ try { db.exec("ALTER TABLE session_events ADD COLUMN notes TEXT DEFAULT ''"); } 
 try { db.exec("ALTER TABLE session_events ADD COLUMN meta_json TEXT DEFAULT '{}'"); } catch (e) {}
 try { db.exec("ALTER TABLE session_events ADD COLUMN original_value_json TEXT DEFAULT '{}'"); } catch (e) {}
 try { db.exec("ALTER TABLE session_events ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
+try { db.exec('ALTER TABLE appointments ADD COLUMN bcba_id INTEGER'); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN status TEXT DEFAULT 'scheduled'"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN series_id TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN series_meta_json TEXT DEFAULT '{}'"); } catch (e) {}
+try { db.exec('ALTER TABLE appointments ADD COLUMN buffer_min INTEGER DEFAULT 0'); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN created_by TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN updated_by TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN updated_at TEXT DEFAULT ''"); } catch (e) {}
 
 // ---------- helpers ----------
 let isSeeding = false;
@@ -1737,7 +1748,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261202_2';
+const EBA_SERVER_BUILD = '20261206_1';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -6046,12 +6057,417 @@ route('POST', '/api/stories/:id/share', (u, b, p) => {
   return { url: '/s/' + token, expires_at: expiresAt, pin_protected: Boolean(accessPin) };
 });
 
+// ==================== RECURRING SCHEDULING & AGENCY CALENDAR ENGINE ====================
+const DEFAULT_WEEKDAY_HOURS = {
+  0: { enabled: false, start: '09:00', end: '15:00' }, // Sun
+  1: { enabled: true, start: '08:00', end: '18:00' },  // Mon
+  2: { enabled: true, start: '08:00', end: '18:00' },  // Tue
+  3: { enabled: true, start: '08:00', end: '18:00' },  // Wed
+  4: { enabled: true, start: '08:00', end: '18:00' },  // Thu
+  5: { enabled: true, start: '08:00', end: '18:00' },  // Fri
+  6: { enabled: false, start: '09:00', end: '15:00' }  // Sat
+};
+const DEFAULT_SCHEDULE_BUFFERS = { Clinic: 0, Center: 0, Telehealth: 0, Home: 15, School: 15, Community: 15 };
+
+function parseTimeToMin(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return null;
+  return (Number(m[1]) * 60) + Number(m[2]);
+}
+function minToHhmm(totalMin) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMin)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+function isoDateAddDays(isoDate, deltaDays) {
+  const parts = String(isoDate || '').slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return String(isoDate || '');
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + Number(deltaDays || 0)));
+  return dt.toISOString().slice(0, 10);
+}
+function isoDateWeekday(isoDate) {
+  const parts = String(isoDate || '').slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return 1;
+  return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
+}
+function defaultScheduleConfig() {
+  return {
+    staffAvailability: {},
+    holidays: [
+      { id: 'hol_xmas_2026', date: '2026-12-25', label: 'Christmas Day (Agency Closed)', scope: 'agency', target_id: null, notes: 'Clinic holiday closure' },
+      { id: 'hol_nyd_2027', date: '2027-01-01', label: "New Year's Day (Agency Closed)", scope: 'agency', target_id: null, notes: 'Clinic holiday closure' }
+    ],
+    defaultBuffers: { ...DEFAULT_SCHEDULE_BUFFERS },
+    notifications: []
+  };
+}
+function getScheduleConfig() {
+  const row = get('SELECT * FROM meta WHERE key=?', 'schedule_config');
+  const parsed = row && row.value_json ? parse(row.value_json) : null;
+  const def = defaultScheduleConfig();
+  if (!parsed || typeof parsed !== 'object') return def;
+  return {
+    staffAvailability: (parsed.staffAvailability && typeof parsed.staffAvailability === 'object') ? parsed.staffAvailability : {},
+    holidays: Array.isArray(parsed.holidays) ? parsed.holidays : def.holidays,
+    defaultBuffers: { ...DEFAULT_SCHEDULE_BUFFERS, ...(parsed.defaultBuffers || {}) },
+    notifications: Array.isArray(parsed.notifications) ? parsed.notifications : []
+  };
+}
+function saveScheduleConfig(cfg) {
+  const nowIso = new Date().toISOString();
+  const payload = JSON.stringify(cfg);
+  const existing = get('SELECT key FROM meta WHERE key=?', 'schedule_config');
+  if (existing) {
+    run('UPDATE meta SET value_json=?, updated_at=? WHERE key=?', payload, nowIso, 'schedule_config');
+  } else {
+    run('INSERT INTO meta(key,value_json,updated_at) VALUES(?,?,?)', 'schedule_config', payload, nowIso);
+  }
+  return cfg;
+}
+function getStaffAvailabilityEntry(cfg, userId) {
+  const raw = (cfg && cfg.staffAvailability && cfg.staffAvailability[String(userId)]) || {};
+  const workingHours = {};
+  for (let d = 0; d <= 6; d++) {
+    const src = (raw.workingHours && (raw.workingHours[String(d)] || raw.workingHours[d])) || DEFAULT_WEEKDAY_HOURS[d];
+    workingHours[String(d)] = {
+      enabled: src.enabled !== false,
+      start: src.start || DEFAULT_WEEKDAY_HOURS[d].start,
+      end: src.end || DEFAULT_WEEKDAY_HOURS[d].end
+    };
+  }
+  return {
+    user_id: Number(userId),
+    workingHours,
+    confirmedBlocks: Array.isArray(raw.confirmedBlocks) ? raw.confirmedBlocks : [],
+    unavailableBlocks: Array.isArray(raw.unavailableBlocks) ? raw.unavailableBlocks : [],
+    defaultBufferMin: Number.isFinite(Number(raw.defaultBufferMin)) ? Number(raw.defaultBufferMin) : null
+  };
+}
+function pushScheduleNotification(actor, { recipient_user_ids = [], recipient_roles = ['ADMIN', 'BCBA'], type = 'SCHEDULE_UPDATE', message = '', appointment_id = null, series_id = '', client_id = null }) {
+  const cfg = getScheduleConfig();
+  const notif = {
+    id: `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    ts: new Date().toISOString(),
+    actor_name: (actor && actor.name) || 'Scheduler',
+    actor_role: (actor && actor.role) || 'ADMIN',
+    recipient_user_ids: [...new Set((recipient_user_ids || []).map(Number).filter(Boolean))],
+    recipient_roles: Array.isArray(recipient_roles) ? recipient_roles : ['ADMIN', 'BCBA'],
+    type,
+    message,
+    appointment_id: appointment_id ? Number(appointment_id) : null,
+    series_id: series_id || '',
+    client_id: client_id ? Number(client_id) : null,
+    read_by: actor && actor.id ? [Number(actor.id)] : []
+  };
+  cfg.notifications = [notif, ...(cfg.notifications || [])].slice(0, 80);
+  saveScheduleConfig(cfg);
+  return notif;
+}
+function computeClientAuthSummary(clientId) {
+  const auths = all('SELECT * FROM authorizations WHERE client_id=?', Number(clientId));
+  const totalAuthorized = auths.reduce((s, a) => s + (Number(a.authorized) || 0), 0);
+  const totalUsed = auths.reduce((s, a) => s + (Number(a.used) || 0), 0);
+  const remainingUnits = Math.max(0, totalAuthorized - totalUsed);
+  return {
+    hasConfirmedAuth: auths.length > 0 && totalAuthorized > 0,
+    totalAuthorizedUnits: totalAuthorized,
+    totalUsedUnits: totalUsed,
+    remainingUnits,
+    authorizations: auths
+  };
+}
+function evaluateAppointmentSafeguards(candidate, existingAppts, schedCfg, authState, excludeIdsSet = new Set()) {
+  const dateStr = String(candidate.date || String(candidate.start || '').slice(0, 10)).slice(0, 10);
+  const startTime = String(candidate.start_time || String(candidate.start || '').slice(11, 16) || '09:00').slice(0, 5);
+  const endTime = String(candidate.end_time || String(candidate.end || '').slice(11, 16) || '12:00').slice(0, 5);
+  const startMin = parseTimeToMin(startTime);
+  const endMin = parseTimeToMin(endTime);
+  const clientId = Number(candidate.client_id);
+  const userId = Number(candidate.user_id);
+  const setting = String(candidate.setting || 'Clinic');
+  const bufMin = candidate.buffer_min !== undefined && candidate.buffer_min !== null && candidate.buffer_min !== ''
+    ? Math.max(0, Number(candidate.buffer_min) || 0)
+    : Number((schedCfg.defaultBuffers && schedCfg.defaultBuffers[setting]) ?? DEFAULT_SCHEDULE_BUFFERS[setting] ?? 0);
+  const conflicts = [];
+  const warnings = [];
+
+  if (startMin === null || endMin === null || endMin <= startMin) {
+    conflicts.push({ type: 'invalid_time', message: `Invalid session window (${startTime}–${endTime})` });
+    return { ok: false, conflicts, warnings, units: 0, buffer_min: bufMin };
+  }
+  const durationMin = endMin - startMin;
+  const units = G.calcUnits(durationMin);
+
+  // 1. Holidays, clinician leave & client absences
+  (schedCfg.holidays || []).forEach((h) => {
+    if (String(h.date || '').slice(0, 10) !== dateStr) return;
+    if (h.scope === 'agency' || !h.scope) {
+      conflicts.push({ type: 'holiday', message: `Agency closure / holiday: ${h.label || dateStr}` });
+    } else if (h.scope === 'clinician' && Number(h.target_id) === userId) {
+      conflicts.push({ type: 'clinician_leave', message: `Clinician unavailable / leave: ${h.label || dateStr}` });
+    } else if (h.scope === 'client' && Number(h.target_id) === clientId) {
+      conflicts.push({ type: 'client_absence', message: `Client absence / blackout: ${h.label || dateStr}` });
+    }
+  });
+
+  // 2. Clinician working hours & unavailable blocks
+  const avail = getStaffAvailabilityEntry(schedCfg, userId);
+  const dow = String(isoDateWeekday(dateStr));
+  const dayRule = avail.workingHours[dow];
+  if (dayRule && !dayRule.enabled) {
+    conflicts.push({ type: 'outside_working_hours', message: `Clinician is not scheduled to work on this weekday (${dateStr})` });
+  } else if (dayRule) {
+    const whStart = parseTimeToMin(dayRule.start);
+    const whEnd = parseTimeToMin(dayRule.end);
+    if ((whStart !== null && startMin < whStart) || (whEnd !== null && endMin > whEnd)) {
+      conflicts.push({ type: 'outside_working_hours', message: `Outside clinician working hours (${dayRule.start}–${dayRule.end})` });
+    }
+  }
+  (avail.unavailableBlocks || []).forEach((ub) => {
+    if (String(ub.date || '').slice(0, 10) !== dateStr) return;
+    const uStart = parseTimeToMin(ub.start || '00:00');
+    const uEnd = parseTimeToMin(ub.end || '23:59');
+    if (uStart !== null && uEnd !== null && startMin < uEnd && uStart < endMin) {
+      conflicts.push({ type: 'clinician_unavailable', message: `Clinician unavailable (${ub.start}–${ub.end}${ub.reason ? `: ${ub.reason}` : ''})` });
+    }
+  });
+
+  // 3. Clinician overlap + Travel/Transition Buffer & Client overlap
+  (existingAppts || []).forEach((ap) => {
+    if (!ap || excludeIdsSet.has(Number(ap.id))) return;
+    const st = String(ap.status || 'scheduled').toLowerCase();
+    if (st === 'cancelled' || st === 'paused') return;
+    if (String(ap.start || '').slice(0, 10) !== dateStr) return;
+    const apStart = parseTimeToMin(String(ap.start || '').slice(11, 16));
+    const apEnd = parseTimeToMin(String(ap.end || '').slice(11, 16));
+    if (apStart === null || apEnd === null) return;
+    const apBuf = Math.max(0, Number(ap.buffer_min) || Number((schedCfg.defaultBuffers && schedCfg.defaultBuffers[ap.setting]) || 0));
+    const effBuf = Math.max(bufMin, apBuf);
+
+    if (Number(ap.user_id) === userId) {
+      if (startMin < apEnd && apStart < endMin) {
+        conflicts.push({
+          type: 'clinician_conflict',
+          conflict_appt_id: ap.id,
+          message: `Clinician already booked ${String(ap.start).slice(11, 16)}–${String(ap.end).slice(11, 16)}${ap.client ? ` with ${ap.client}` : ''}`
+        });
+      } else if (effBuf > 0 && (startMin - effBuf) < apEnd && (apStart - effBuf) < endMin) {
+        conflicts.push({
+          type: 'travel_buffer_conflict',
+          conflict_appt_id: ap.id,
+          message: `Violates ${effBuf}-min travel/transition buffer around ${String(ap.start).slice(11, 16)}–${String(ap.end).slice(11, 16)}${ap.setting ? ` (${ap.setting})` : ''}`
+        });
+      }
+    }
+    if (Number(ap.client_id) === clientId && startMin < apEnd && apStart < endMin) {
+      conflicts.push({
+        type: 'client_conflict',
+        conflict_appt_id: ap.id,
+        message: `Client already has another session ${String(ap.start).slice(11, 16)}–${String(ap.end).slice(11, 16)}${ap.staff ? ` with ${ap.staff}` : ''}`
+      });
+    }
+  });
+
+  // 4. Authorization units safeguard (never represent unconfirmed future auth as approved)
+  if (authState) {
+    if (!authState.hasConfirmedAuth) {
+      warnings.push({ type: 'unconfirmed_auth', message: 'No confirmed insurance authorization on file — unconfirmed future hours require payer approval.' });
+    } else if ((authState.projectedUsedUnits + units) > authState.totalAuthorizedUnits) {
+      warnings.push({
+        type: 'auth_exceeded',
+        message: `Exceeds confirmed authorization (${authState.projectedUsedUnits + units} / ${authState.totalAuthorizedUnits} approved units)`
+      });
+    }
+  }
+
+  return { ok: conflicts.length === 0, conflicts, warnings, units, buffer_min: bufMin };
+}
+function generateRecurringCandidates(b = {}, schedCfg = null) {
+  const cfg = schedCfg || getScheduleConfig();
+  const startDate = String(b.start_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const endDate = String(b.end_date || isoDateAddDays(startDate, 28)).slice(0, 10);
+  const rawDays = Array.isArray(b.days_of_week) ? b.days_of_week.map(Number).filter((d) => d >= 0 && d <= 6) : [1, 3, 5];
+  const daysSet = new Set(rawDays.length ? rawDays : [1, 3, 5]);
+  const intervalWeeks = Math.max(1, Math.min(4, Number(b.interval_weeks) || 1));
+  const defStart = String(b.start_time || '09:00').slice(0, 5);
+  const defEnd = String(b.end_time || '12:00').slice(0, 5);
+  const dayTimes = (b.day_times && typeof b.day_times === 'object') ? b.day_times : {};
+  const setting = String(b.setting || b.location || 'Clinic');
+  const bufferMin = b.buffer_min !== undefined && b.buffer_min !== null && b.buffer_min !== ''
+    ? Math.max(0, Number(b.buffer_min) || 0)
+    : Number((cfg.defaultBuffers && cfg.defaultBuffers[setting]) ?? DEFAULT_SCHEDULE_BUFFERS[setting] ?? 0);
+
+  const items = [];
+  const startParts = startDate.split('-').map(Number);
+  const endParts = endDate.split('-').map(Number);
+  if (startParts.length !== 3 || endParts.length !== 3) return items;
+  const startUtc = Date.UTC(startParts[0], startParts[1] - 1, startParts[2]);
+  const endUtc = Date.UTC(endParts[0], endParts[1] - 1, endParts[2]);
+  if (Number.isNaN(startUtc) || Number.isNaN(endUtc) || endUtc < startUtc) return items;
+
+  const totalDays = Math.min(370, Math.floor((endUtc - startUtc) / 86400e3));
+  const startWeekIdx = Math.floor(startUtc / (7 * 86400e3));
+  for (let offset = 0; offset <= totalDays && items.length < 260; offset++) {
+    const curDate = isoDateAddDays(startDate, offset);
+    const dow = isoDateWeekday(curDate);
+    if (!daysSet.has(dow)) continue;
+    if (intervalWeeks > 1) {
+      const curUtc = startUtc + offset * 86400e3;
+      const weekDiff = Math.floor(curUtc / (7 * 86400e3)) - startWeekIdx;
+      if (weekDiff % intervalWeeks !== 0) continue;
+    }
+    const override = dayTimes[String(dow)] || dayTimes[dow] || {};
+    const st = String(override.start || override.start_time || defStart).slice(0, 5);
+    const en = String(override.end || override.end_time || defEnd).slice(0, 5);
+    items.push({
+      date: curDate,
+      weekday: dow,
+      start_time: st,
+      end_time: en,
+      start: `${curDate}T${st}`,
+      end: `${curDate}T${en}`,
+      client_id: Number(b.client_id),
+      user_id: Number(b.user_id || b.staff_id),
+      bcba_id: b.bcba_id ? Number(b.bcba_id) : null,
+      setting,
+      buffer_min: bufferMin
+    });
+  }
+  return items;
+}
+function enrichScheduleAppointments(u, rawAppts) {
+  const usersMap = Object.fromEntries(all('SELECT id,name,role FROM users').map((usr) => [Number(usr.id), usr]));
+  return rawAppts.map((x) => {
+    const sess = get('SELECT id,start,end,units,note_status,signed_by,submitted_by FROM sessions WHERE appointment_id=?', x.id) || null;
+    const bcbaUser = x.bcba_id ? usersMap[Number(x.bcba_id)] : null;
+    const st = String(x.status || 'scheduled').toLowerCase();
+    const derivedStatus = st === 'cancelled'
+      ? 'cancelled'
+      : st === 'paused'
+        ? 'paused'
+        : (sess && sess.end ? 'completed' : (sess ? 'active' : 'scheduled'));
+    return {
+      ...x,
+      status: st,
+      derived_status: derivedStatus,
+      bcba_id: x.bcba_id ? Number(x.bcba_id) : null,
+      bcba_name: x.bcba_name || (bcbaUser ? bcbaUser.name : ''),
+      series_id: x.series_id || '',
+      series_meta: parse(x.series_meta_json) || null,
+      buffer_min: Number(x.buffer_min) || 0,
+      notes: x.notes || '',
+      session: sess
+    };
+  });
+}
+
 // schedule
 route('GET', '/api/schedule', (u, b, p, ctx) => {
+  const q = (ctx && ctx.query) || {};
   let a = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id ORDER BY a.start');
   a = a.filter((x) => canSeeClient(u, x.client_id));
-  return a.map((x) => ({ ...x, session: get('SELECT id,end FROM sessions WHERE appointment_id=?', x.id) || null }));
+  if (u.role === 'RBT' && !q.all_staff) {
+    a = a.filter((x) => Number(x.user_id) === Number(u.id));
+  }
+  if (q.user_id) a = a.filter((x) => Number(x.user_id) === Number(q.user_id));
+  if (q.client_id) a = a.filter((x) => Number(x.client_id) === Number(q.client_id));
+  if (q.start) a = a.filter((x) => String(x.start || '').slice(0, 10) >= String(q.start).slice(0, 10));
+  if (q.end) a = a.filter((x) => String(x.start || '').slice(0, 10) <= String(q.end).slice(0, 10));
+  return enrichScheduleAppointments(u, a);
 });
+
+route('GET', '/api/schedule/bundle', (u, b, p, ctx) => {
+  if (u.role === 'PARENT') bad(403, 'Not allowed');
+  const uClinic = getUserClinicId(u);
+  const isSuper = u.role === 'SUPER_ADMIN';
+  const canManageAgency = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role);
+  let appts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id ORDER BY a.start')
+    .filter((x) => canSeeClient(u, x.client_id));
+  if (u.role === 'RBT') {
+    appts = appts.filter((x) => Number(x.user_id) === Number(u.id));
+  }
+  const enriched = enrichScheduleAppointments(u, appts);
+  const staff = all('SELECT id,name,email,role,clinic_id FROM users WHERE role IN (\'RBT\',\'BCBA\',\'ADMIN\',\'OWNER\')')
+    .filter((usr) => isSuper || (Number(usr.clinic_id) || 1) === uClinic)
+    .map(({ id, name, email, role, clinic_id }) => ({ id, name, email, role, clinic_id: Number(clinic_id) || 1 }));
+  const clients = all('SELECT id,name,diagnosis,school,insurance,communication,clinic_id FROM clients')
+    .filter((c) => canSeeClient(u, c.id));
+  const cfg = getScheduleConfig();
+  const staffAvailability = {};
+  staff.forEach((st) => {
+    staffAvailability[String(st.id)] = getStaffAvailabilityEntry(cfg, st.id);
+  });
+  const myNotifications = (cfg.notifications || []).filter((n) => {
+    const readBy = Array.isArray(n.read_by) ? n.read_by.map(Number) : [];
+    const forMe = (n.recipient_user_ids || []).map(Number).includes(Number(u.id)) ||
+      (canManageAgency && (n.recipient_roles || []).includes(u.role));
+    return forMe && !readBy.includes(Number(u.id));
+  }).slice(0, 15);
+  const authSummaryByClient = {};
+  clients.forEach((c) => {
+    authSummaryByClient[String(c.id)] = computeClientAuthSummary(c.id);
+  });
+  return {
+    appointments: enriched,
+    staff,
+    clients,
+    config: {
+      staffAvailability,
+      holidays: cfg.holidays || [],
+      defaultBuffers: cfg.defaultBuffers || DEFAULT_SCHEDULE_BUFFERS
+    },
+    notifications: myNotifications,
+    authSummaryByClient,
+    canManageAgency
+  };
+});
+
+route('GET', '/api/appointments/:id/details', (u, b, p) => {
+  if (u.role === 'PARENT') bad(403, 'Not allowed');
+  const raw = get('SELECT * FROM appointments WHERE id=?', +p.id);
+  if (!raw) bad(404, 'Appointment not found');
+  clientOr403(u, raw.client_id);
+  const client = get('SELECT * FROM clients WHERE id=?', raw.client_id);
+  const assignedStaff = get('SELECT id,name,email,role FROM users WHERE id=?', raw.user_id);
+  const supervisingBcba = raw.bcba_id ? get('SELECT id,name,email,role FROM users WHERE id=?', raw.bcba_id) : null;
+  const enriched = enrichScheduleAppointments(u, [{
+    ...raw,
+    client: (client && client.name) || '',
+    staff: (assignedStaff && assignedStaff.name) || ''
+  }])[0];
+  const activeGoals = all('SELECT id,title,domain,status,target,baseline FROM goals WHERE client_id=? AND status IN (\'active\',\'revised\')', raw.client_id);
+  const approvedPlans = all('SELECT id,behavior,status,approved_by FROM plans WHERE client_id=? AND status=\'approved\'', raw.client_id);
+  const authSummary = computeClientAuthSummary(raw.client_id);
+  let seriesSummary = null;
+  if (raw.series_id) {
+    const seriesRows = all('SELECT id,start,end,status,user_id FROM appointments WHERE series_id=? ORDER BY start', raw.series_id);
+    const activeCount = seriesRows.filter((r) => String(r.status || 'scheduled') !== 'cancelled').length;
+    const pausedCount = seriesRows.filter((r) => String(r.status || 'scheduled') === 'paused').length;
+    seriesSummary = {
+      series_id: raw.series_id,
+      total_occurrences: seriesRows.length,
+      active_occurrences: activeCount,
+      paused_occurrences: pausedCount,
+      first_date: seriesRows[0] ? String(seriesRows[0].start).slice(0, 10) : '',
+      last_date: seriesRows[seriesRows.length - 1] ? String(seriesRows[seriesRows.length - 1].start).slice(0, 10) : '',
+      meta: parse(raw.series_meta_json) || {}
+    };
+  }
+  return {
+    appointment: enriched,
+    client,
+    assignedStaff,
+    supervisingBcba,
+    session: enriched.session,
+    activeGoals,
+    approvedPlans,
+    authSummary,
+    seriesSummary,
+    canManageAgency: ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role)
+  };
+});
+
 route('POST', '/api/appointments', (u, b) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
   const today = new Date().toISOString().slice(0, 10);
@@ -6061,7 +6477,6 @@ route('POST', '/api/appointments', (u, b) => {
 
   let startVal = b.start && String(b.start).includes('T') ? String(b.start).slice(0, 16) : `${rawDate}T${rawStartTime || '09:00'}`;
   let endVal = b.end && String(b.end).includes('T') ? String(b.end).slice(0, 16) : `${rawDate}T${rawEndTime || '12:00'}`;
-  // If the user changed the calendar date in Start Window but End Window still has an older date, sync End Window's date to Start Window's date
   if (endVal.slice(0, 10) !== startVal.slice(0, 10)) {
     endVal = `${startVal.slice(0, 10)}T${endVal.slice(11, 16) || '12:00'}`;
   }
@@ -6087,7 +6502,32 @@ route('POST', '/api/appointments', (u, b) => {
     staff = get('SELECT * FROM users WHERE id=?', u.id) || get('SELECT * FROM users WHERE role=\'RBT\'') || { id: u.id, name: u.name, role: u.role };
   }
   const settingVal = b.setting || b.location || 'Clinic';
-  const r = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting) VALUES(?,?,?,?,?,?)', effClientId, staff.id, startVal, endVal, staff.role, settingVal);
+  const cfg = getScheduleConfig();
+  const bufferMin = b.buffer_min !== undefined && b.buffer_min !== null && b.buffer_min !== ''
+    ? Math.max(0, Number(b.buffer_min) || 0)
+    : Number((cfg.defaultBuffers && cfg.defaultBuffers[settingVal]) ?? DEFAULT_SCHEDULE_BUFFERS[settingVal] ?? 0);
+  const bcbaId = b.bcba_id ? +b.bcba_id : null;
+  const notesVal = String(b.notes || '');
+
+  // Optional strict conflict check (used by the new Google-Calendar booking modal; preserves legacy single-POST behavior when false)
+  let safeguard = null;
+  if (b.strict_conflicts) {
+    const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+    const authSum = computeClientAuthSummary(effClientId);
+    safeguard = evaluateAppointmentSafeguards(
+      { client_id: effClientId, user_id: staff.id, date: startVal.slice(0, 10), start_time: startVal.slice(11, 16), end_time: endVal.slice(11, 16), setting: settingVal, buffer_min: bufferMin },
+      existingAppts,
+      cfg,
+      { ...authSum, projectedUsedUnits: authSum.totalUsedUnits }
+    );
+    if (!safeguard.ok && !b.force_book) {
+      bad(409, `Scheduling conflict: ${safeguard.conflicts.map((c) => c.message).join('; ')}`);
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const r = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    effClientId, staff.id, startVal, endVal, staff.role, settingVal, bcbaId, 'scheduled', b.series_id || '', '{}', bufferMin, notesVal, u.name, nowIso, u.name, nowIso);
   const apptId = Number(r.lastInsertRowid);
   if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', effClientId, staff.id)) {
     run('INSERT INTO assignments VALUES(?,?)', effClientId, staff.id);
@@ -6096,10 +6536,20 @@ route('POST', '/api/appointments', (u, b) => {
     run('INSERT INTO assignments VALUES(?,?)', effClientId, u.id);
   }
 
+  logAudit(u, { client_id: effClientId, entity_type: 'appointment', entity_id: apptId, action: 'CREATE_APPOINTMENT', details: `Scheduled ${(clientRow && clientRow.name) || 'Client'} with ${staff.name} on ${startVal}–${endVal.slice(11, 16)} (${settingVal})` });
+  if (Number(staff.id) !== Number(u.id)) {
+    pushScheduleNotification(u, {
+      recipient_user_ids: [staff.id, bcbaId].filter(Boolean),
+      type: 'APPOINTMENT_CREATED',
+      message: `New appointment: ${(clientRow && clientRow.name) || 'Client'} on ${startVal.slice(0, 10)} (${startVal.slice(11, 16)}–${endVal.slice(11, 16)}, ${settingVal})`,
+      appointment_id: apptId,
+      client_id: effClientId
+    });
+  }
+
   let startedSessionId = null;
   let startedSessionView = null;
   if (b.start_now) {
-    const nowIso = new Date().toISOString();
     const sr = run('INSERT INTO sessions(appointment_id,client_id,user_id,start) VALUES(?,?,?,?)', apptId, effClientId, u.id, nowIso);
     startedSessionId = Number(sr.lastInsertRowid);
     const origStart = { event_type: 'SESSION_START', label: 'Session Started', start_ts: nowIso, observed_at: nowIso, recorded_at: nowIso };
@@ -6114,33 +6564,503 @@ route('POST', '/api/appointments', (u, b) => {
     client: (clientRow && clientRow.name) || b.client_name || '',
     user_id: staff.id,
     staff: staff.name,
+    bcba_id: bcbaId,
     role: staff.role,
     start: startVal,
     end: endVal,
     setting: settingVal,
+    buffer_min: bufferMin,
+    status: 'scheduled',
+    warnings: safeguard ? safeguard.warnings : [],
     session_id: startedSessionId,
     session_view: startedSessionView
   };
 });
+
+route('POST', '/api/schedule/recurring/preview', (u, b) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const clientId = +(b.client_id || 0);
+  const userId = +(b.user_id || b.staff_id || 0);
+  if (!clientId || !userId) bad(400, 'Client and assigned clinician are required');
+  clientOr403(u, clientId);
+  const cfg = getScheduleConfig();
+  const candidates = generateRecurringCandidates({ ...b, client_id: clientId, user_id: userId }, cfg);
+  const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+  const authBase = computeClientAuthSummary(clientId);
+  let cumulativeUnits = authBase.totalUsedUnits;
+  const occurrences = candidates.map((cand) => {
+    const res = evaluateAppointmentSafeguards(
+      cand,
+      existingAppts,
+      cfg,
+      { ...authBase, projectedUsedUnits: cumulativeUnits }
+    );
+    if (res.ok) cumulativeUnits += res.units;
+    return {
+      ...cand,
+      ok: res.ok,
+      units: res.units,
+      conflicts: res.conflicts,
+      warnings: res.warnings
+    };
+  });
+  const cleanCount = occurrences.filter((o) => o.ok).length;
+  const conflictCount = occurrences.length - cleanCount;
+  const warningCount = occurrences.filter((o) => o.warnings.length > 0).length;
+  const totalProjectedUnits = occurrences.filter((o) => o.ok).reduce((s, o) => s + o.units, 0);
+  return {
+    totalOccurrences: occurrences.length,
+    cleanCount,
+    conflictCount,
+    warningCount,
+    totalProjectedUnits,
+    authSummary: {
+      ...authBase,
+      projectedTotalAfterSeries: authBase.totalUsedUnits + totalProjectedUnits,
+      exceedsApproved: authBase.hasConfirmedAuth && (authBase.totalUsedUnits + totalProjectedUnits > authBase.totalAuthorizedUnits)
+    },
+    occurrences
+  };
+});
+
+route('POST', '/api/schedule/recurring', (u, b) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const clientId = +(b.client_id || 0);
+  const userId = +(b.user_id || b.staff_id || 0);
+  if (!clientId || !userId) bad(400, 'Client and assigned clinician are required');
+  clientOr403(u, clientId);
+  const clientRow = get('SELECT * FROM clients WHERE id=?', clientId);
+  const staff = get('SELECT * FROM users WHERE id=?', userId);
+  if (!clientRow || !staff) bad(404, 'Client or clinician not found');
+
+  const cfg = getScheduleConfig();
+  const candidates = generateRecurringCandidates({ ...b, client_id: clientId, user_id: userId }, cfg);
+  if (!candidates.length) bad(400, 'No appointment dates matched the selected days and date range');
+
+  const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+  const authBase = computeClientAuthSummary(clientId);
+  const skipConflicts = b.skip_conflicts !== false;
+  const seriesId = b.series_id || `ser_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const bcbaId = b.bcba_id ? +b.bcba_id : null;
+  const notesVal = String(b.notes || '');
+  const nowIso = new Date().toISOString();
+  const seriesMeta = {
+    days_of_week: Array.isArray(b.days_of_week) ? b.days_of_week.map(Number) : [1, 3, 5],
+    start_time: String(b.start_time || '09:00').slice(0, 5),
+    end_time: String(b.end_time || '12:00').slice(0, 5),
+    day_times: (b.day_times && typeof b.day_times === 'object') ? b.day_times : {},
+    start_date: String(b.start_date || candidates[0].date).slice(0, 10),
+    end_date: String(b.end_date || candidates[candidates.length - 1].date).slice(0, 10),
+    interval_weeks: Math.max(1, Math.min(4, Number(b.interval_weeks) || 1)),
+    setting: String(b.setting || b.location || 'Clinic'),
+    buffer_min: Number(candidates[0].buffer_min) || 0,
+    bcba_id: bcbaId
+  };
+
+  let cumulativeUnits = authBase.totalUsedUnits;
+  const created = [];
+  const skipped = [];
+  const authWarnings = [];
+
+  candidates.forEach((cand) => {
+    const res = evaluateAppointmentSafeguards(cand, existingAppts, cfg, { ...authBase, projectedUsedUnits: cumulativeUnits });
+    if (!res.ok && skipConflicts && !b.force_book_conflicts) {
+      skipped.push({ date: cand.date, start: cand.start, end: cand.end, conflicts: res.conflicts });
+      return;
+    }
+    if (!res.ok && !skipConflicts && !b.force_book_conflicts) {
+      bad(409, `Recurring conflict on ${cand.date}: ${res.conflicts.map((c) => c.message).join('; ')}`);
+    }
+    if (res.warnings.length) authWarnings.push({ date: cand.date, warnings: res.warnings });
+    cumulativeUnits += res.units;
+    const ins = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      clientId, staff.id, cand.start, cand.end, staff.role, cand.setting, bcbaId, 'scheduled', seriesId, JSON.stringify(seriesMeta), cand.buffer_min, notesVal, u.name, nowIso, u.name, nowIso);
+    const newId = Number(ins.lastInsertRowid);
+    const rowObj = { id: newId, client_id: clientId, user_id: staff.id, start: cand.start, end: cand.end, role: staff.role, setting: cand.setting, bcba_id: bcbaId, status: 'scheduled', series_id: seriesId, buffer_min: cand.buffer_min, client: clientRow.name, staff: staff.name };
+    created.push(rowObj);
+    existingAppts.push(rowObj);
+  });
+
+  if (!created.length) {
+    bad(409, `All ${skipped.length} occurrences had scheduling conflicts. Review conflicts or choose another clinician/window.`);
+  }
+  if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', clientId, staff.id)) {
+    run('INSERT INTO assignments VALUES(?,?)', clientId, staff.id);
+  }
+  logAudit(u, { client_id: clientId, entity_type: 'appointment_series', entity_id: created[0].id, action: 'CREATE_RECURRING_SERIES', details: `Published recurring series ${seriesId} for ${clientRow.name} with ${staff.name}: ${created.length} appointments booked (${skipped.length} conflicts skipped), ${seriesMeta.start_date} to ${seriesMeta.end_date}` });
+  pushScheduleNotification(u, {
+    recipient_user_ids: [staff.id, bcbaId].filter(Boolean),
+    type: 'RECURRING_SERIES_CREATED',
+    message: `Recurring schedule added: ${clientRow.name} (${created.length} sessions, ${seriesMeta.start_date} → ${seriesMeta.end_date}, ${seriesMeta.setting})`,
+    appointment_id: created[0].id,
+    series_id: seriesId,
+    client_id: clientId
+  });
+
+  return {
+    ok: true,
+    series_id: seriesId,
+    created_count: created.length,
+    skipped_count: skipped.length,
+    created,
+    skipped,
+    auth_warnings_count: authWarnings.length,
+    series_meta: seriesMeta
+  };
+});
+
 route('PUT', '/api/appointments/:id', (u, b, p) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
   const ex = get('SELECT * FROM appointments WHERE id=?', +p.id);
   if (!ex) bad(404, 'Appointment not found');
+  clientOr403(u, ex.client_id);
+
+  const scope = String(b.scope || 'single').toLowerCase(); // 'single' | 'following' | 'all'
+  let targets = [ex];
+  if (ex.series_id && scope === 'following') {
+    targets = all('SELECT * FROM appointments WHERE series_id=? ORDER BY start', ex.series_id)
+      .filter((row) => String(row.start || '') >= String(ex.start || ''));
+  } else if (ex.series_id && scope === 'all') {
+    targets = all('SELECT * FROM appointments WHERE series_id=? ORDER BY start', ex.series_id);
+  }
+
   const newUserId = b.user_id ? +b.user_id : ex.user_id;
   const staff = get('SELECT * FROM users WHERE id=?', newUserId) || { id: ex.user_id, role: ex.role, name: '' };
-  const startVal = b.start || ex.start;
-  const endVal = b.end || ex.end;
-  const settingVal = b.setting || ex.setting;
-  run('UPDATE appointments SET user_id=?, start=?, end=?, role=?, setting=? WHERE id=?', staff.id, startVal, endVal, staff.role, settingVal, +p.id);
+  const newBcbaId = b.bcba_id !== undefined ? (b.bcba_id ? +b.bcba_id : null) : (ex.bcba_id || null);
+  const newSetting = b.setting || ex.setting;
+  const newStatus = b.status ? String(b.status).toLowerCase() : (ex.status || 'scheduled');
+  const newBuffer = b.buffer_min !== undefined && b.buffer_min !== '' ? Math.max(0, Number(b.buffer_min) || 0) : (Number(ex.buffer_min) || 0);
+  const newNotes = b.notes !== undefined ? String(b.notes) : (ex.notes || '');
+  const reqStartTime = b.start_time ? String(b.start_time).slice(0, 5) : (b.start && String(b.start).includes('T') ? String(b.start).slice(11, 16) : null);
+  const reqEndTime = b.end_time ? String(b.end_time).slice(0, 5) : (b.end && String(b.end).includes('T') ? String(b.end).slice(11, 16) : null);
+  const reqSingleDate = (scope === 'single' && (b.date || (b.start && String(b.start).slice(0, 10))))
+    ? String(b.date || String(b.start).slice(0, 10)).slice(0, 10)
+    : null;
+
+  const nowIso = new Date().toISOString();
+  const cfg = getScheduleConfig();
+  const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+  const excludeSet = new Set(targets.map((t) => Number(t.id)));
+  const conflictsFound = [];
+
+  if (b.strict_conflicts && newStatus === 'scheduled') {
+    targets.forEach((t) => {
+      const d = (scope === 'single' && reqSingleDate) ? reqSingleDate : String(t.start || '').slice(0, 10);
+      const stT = reqStartTime || String(t.start || '').slice(11, 16) || '09:00';
+      const enT = reqEndTime || String(t.end || '').slice(11, 16) || '12:00';
+      const check = evaluateAppointmentSafeguards(
+        { client_id: t.client_id, user_id: staff.id, date: d, start_time: stT, end_time: enT, setting: newSetting, buffer_min: newBuffer },
+        existingAppts,
+        cfg,
+        null,
+        excludeSet
+      );
+      if (!check.ok) conflictsFound.push({ id: t.id, date: d, conflicts: check.conflicts });
+    });
+    if (conflictsFound.length && !b.force_book) {
+      bad(409, `Update conflict on ${conflictsFound[0].date}: ${conflictsFound[0].conflicts.map((c) => c.message).join('; ')}`);
+    }
+  }
+
+  let updatedCount = 0;
+  let primaryStart = ex.start;
+  let primaryEnd = ex.end;
+  targets.forEach((t) => {
+    const tDate = (scope === 'single' && reqSingleDate) ? reqSingleDate : String(t.start || '').slice(0, 10);
+    const stTime = reqStartTime || String(t.start || '').slice(11, 16) || '09:00';
+    const enTime = reqEndTime || String(t.end || '').slice(11, 16) || '12:00';
+    const startVal = (scope === 'single' && b.start && !b.start_time && !b.date) ? b.start : `${tDate}T${stTime}`;
+    const endVal = (scope === 'single' && b.end && !b.end_time && !b.date) ? b.end : `${tDate}T${enTime}`;
+    run('UPDATE appointments SET user_id=?, bcba_id=?, start=?, end=?, role=?, setting=?, status=?, buffer_min=?, notes=?, updated_by=?, updated_at=? WHERE id=?',
+      staff.id, newBcbaId, startVal, endVal, staff.role, newSetting, newStatus, newBuffer, newNotes, u.name, nowIso, t.id);
+    if (Number(t.id) === Number(ex.id)) {
+      primaryStart = startVal;
+      primaryEnd = endVal;
+    }
+    updatedCount++;
+  });
+
   if (staff.role === 'RBT' && !get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', ex.client_id, staff.id)) {
     run('INSERT INTO assignments VALUES(?,?)', ex.client_id, staff.id);
   }
-  return { id: +p.id, user_id: staff.id, staff: staff.name, role: staff.role, start: startVal, end: endVal, setting: settingVal };
+  const clientRow = get('SELECT name FROM clients WHERE id=?', ex.client_id);
+  logAudit(u, { client_id: ex.client_id, entity_type: 'appointment', entity_id: ex.id, action: 'UPDATE_APPOINTMENT', details: `Updated ${updatedCount} appointment(s) (scope=${scope}, status=${newStatus}, staff=${staff.name}, setting=${newSetting})` });
+  pushScheduleNotification(u, {
+    recipient_user_ids: [ex.user_id, staff.id, newBcbaId].filter(Boolean),
+    type: newStatus === 'cancelled' ? 'APPOINTMENT_CANCELLED' : (newStatus === 'paused' ? 'SERIES_PAUSED' : 'APPOINTMENT_UPDATED'),
+    message: `Schedule updated (${scope}): ${(clientRow && clientRow.name) || 'Client'} — ${updatedCount} occurrence${updatedCount === 1 ? '' : 's'} (${newStatus}, ${staff.name})`,
+    appointment_id: ex.id,
+    series_id: ex.series_id || '',
+    client_id: ex.client_id
+  });
+
+  return {
+    id: +p.id,
+    scope,
+    updated_count: updatedCount,
+    user_id: staff.id,
+    staff: staff.name,
+    bcba_id: newBcbaId,
+    role: staff.role,
+    start: primaryStart,
+    end: primaryEnd,
+    setting: newSetting,
+    status: newStatus,
+    buffer_min: newBuffer
+  };
 });
-route('DELETE', '/api/appointments/:id', (u, b, p) => {
+
+route('POST', '/api/appointments/:id/extend', (u, b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const ex = get('SELECT * FROM appointments WHERE id=?', +p.id);
+  if (!ex) bad(404, 'Appointment not found');
+  clientOr403(u, ex.client_id);
+  const seriesId = ex.series_id || `ser_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const seriesRows = ex.series_id ? all('SELECT * FROM appointments WHERE series_id=? ORDER BY start', ex.series_id) : [ex];
+  const lastRow = seriesRows[seriesRows.length - 1] || ex;
+  const lastDate = String(lastRow.start || '').slice(0, 10);
+  const meta = parse(ex.series_meta_json) || {};
+  const extendMonths = Math.max(1, Math.min(12, Number(b.extend_months) || 1));
+  const newStartDate = isoDateAddDays(lastDate, 1);
+  const newEndDate = b.new_end_date ? String(b.new_end_date).slice(0, 10) : isoDateAddDays(lastDate, extendMonths * 30);
+  const daysOfWeek = Array.isArray(meta.days_of_week) && meta.days_of_week.length ? meta.days_of_week : [isoDateWeekday(lastDate)];
+  const cfg = getScheduleConfig();
+  const candidates = generateRecurringCandidates({
+    client_id: ex.client_id,
+    user_id: lastRow.user_id,
+    bcba_id: lastRow.bcba_id,
+    days_of_week: daysOfWeek,
+    start_time: String(lastRow.start || '').slice(11, 16) || meta.start_time || '09:00',
+    end_time: String(lastRow.end || '').slice(11, 16) || meta.end_time || '12:00',
+    day_times: meta.day_times || {},
+    start_date: newStartDate,
+    end_date: newEndDate,
+    interval_weeks: meta.interval_weeks || 1,
+    setting: lastRow.setting || meta.setting || 'Clinic',
+    buffer_min: lastRow.buffer_min
+  }, cfg);
+  const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+  const nowIso = new Date().toISOString();
+  const updatedMeta = { ...meta, days_of_week: daysOfWeek, end_date: newEndDate };
+  if (!ex.series_id) {
+    run('UPDATE appointments SET series_id=?, series_meta_json=? WHERE id=?', seriesId, JSON.stringify(updatedMeta), ex.id);
+  }
+  const created = [];
+  const skipped = [];
+  candidates.forEach((cand) => {
+    const res = evaluateAppointmentSafeguards(cand, existingAppts, cfg, null);
+    if (!res.ok) {
+      skipped.push({ date: cand.date, conflicts: res.conflicts });
+      return;
+    }
+    const ins = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ex.client_id, lastRow.user_id, cand.start, cand.end, lastRow.role, cand.setting, lastRow.bcba_id || null, 'scheduled', seriesId, JSON.stringify(updatedMeta), cand.buffer_min, lastRow.notes || '', u.name, nowIso, u.name, nowIso);
+    const obj = { id: Number(ins.lastInsertRowid), client_id: ex.client_id, user_id: lastRow.user_id, start: cand.start, end: cand.end, setting: cand.setting, status: 'scheduled', series_id: seriesId };
+    created.push(obj);
+    existingAppts.push(obj);
+  });
+  logAudit(u, { client_id: ex.client_id, entity_type: 'appointment_series', entity_id: ex.id, action: 'EXTEND_RECURRING_SERIES', details: `Extended series ${seriesId} through ${newEndDate}: +${created.length} appointments (${skipped.length} conflicts skipped)` });
+  pushScheduleNotification(u, {
+    recipient_user_ids: [lastRow.user_id, lastRow.bcba_id].filter(Boolean),
+    type: 'SERIES_EXTENDED',
+    message: `Recurring schedule extended through ${newEndDate} (+${created.length} sessions added)`,
+    appointment_id: ex.id,
+    series_id: seriesId,
+    client_id: ex.client_id
+  });
+  return { ok: true, series_id: seriesId, extended_through: newEndDate, created_count: created.length, skipped_count: skipped.length, created, skipped };
+});
+
+route('DELETE', '/api/appointments/:id', (u, b, p, ctx) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
-  run('DELETE FROM appointments WHERE id=?', +p.id);
-  return { deleted: true };
+  const ex = get('SELECT * FROM appointments WHERE id=?', +p.id);
+  if (!ex) return { deleted: true, deleted_count: 0 };
+  clientOr403(u, ex.client_id);
+  const scope = String((ctx && ctx.query && ctx.query.scope) || (b && b.scope) || 'single').toLowerCase();
+  let targets = [ex];
+  if (ex.series_id && scope === 'following') {
+    targets = all('SELECT * FROM appointments WHERE series_id=? ORDER BY start', ex.series_id)
+      .filter((row) => String(row.start || '') >= String(ex.start || ''));
+  } else if (ex.series_id && scope === 'all') {
+    targets = all('SELECT * FROM appointments WHERE series_id=? ORDER BY start', ex.series_id);
+  }
+  targets.forEach((t) => run('DELETE FROM appointments WHERE id=?', t.id));
+  logAudit(u, { client_id: ex.client_id, entity_type: 'appointment', entity_id: ex.id, action: 'DELETE_APPOINTMENT', details: `Deleted ${targets.length} appointment(s) (scope=${scope})` });
+  pushScheduleNotification(u, {
+    recipient_user_ids: [ex.user_id, ex.bcba_id].filter(Boolean),
+    type: 'APPOINTMENT_CANCELLED',
+    message: `Removed ${targets.length} scheduled appointment${targets.length === 1 ? '' : 's'} (${scope})`,
+    appointment_id: ex.id,
+    series_id: ex.series_id || '',
+    client_id: ex.client_id
+  });
+  return { deleted: true, scope, deleted_count: targets.length };
+});
+
+route('POST', '/api/schedule/find-availability', (u, b) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const uClinic = getUserClinicId(u);
+  const isSuper = u.role === 'SUPER_ADMIN';
+  const clientId = +(b.client_id || 1);
+  const daysOfWeek = Array.isArray(b.days_of_week) && b.days_of_week.length ? b.days_of_week.map(Number) : [1, 3, 5];
+  const winStartMin = parseTimeToMin(b.window_start || '08:00') ?? 480;
+  const winEndMin = parseTimeToMin(b.window_end || '17:00') ?? 1020;
+  const durationMin = Math.max(30, Math.min(480, Number(b.duration_min) || 120));
+  const startDate = String(b.start_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const endDate = String(b.end_date || isoDateAddDays(startDate, 28)).slice(0, 10);
+  const setting = String(b.setting || 'Clinic');
+  const roleFilter = String(b.role_filter || 'RBT');
+  const cfg = getScheduleConfig();
+  const bufferMin = b.buffer_min !== undefined && b.buffer_min !== ''
+    ? Math.max(0, Number(b.buffer_min) || 0)
+    : Number((cfg.defaultBuffers && cfg.defaultBuffers[setting]) ?? DEFAULT_SCHEDULE_BUFFERS[setting] ?? 0);
+
+  const staffList = all('SELECT id,name,role,clinic_id FROM users WHERE role IN (\'RBT\',\'BCBA\')')
+    .filter((usr) => (isSuper || (Number(usr.clinic_id) || 1) === uClinic) && (roleFilter === 'ALL' || usr.role === roleFilter));
+  const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+
+  const sampleDates = generateRecurringCandidates({
+    client_id: clientId,
+    user_id: staffList[0] ? staffList[0].id : 1,
+    days_of_week: daysOfWeek,
+    start_time: minToHhmm(winStartMin),
+    end_time: minToHhmm(Math.min(winEndMin, winStartMin + durationMin)),
+    start_date: startDate,
+    end_date: endDate,
+    setting,
+    buffer_min: bufferMin
+  }, cfg).map((c) => c.date);
+
+  const matches = [];
+  staffList.forEach((st) => {
+    let bestForStaff = [];
+    for (let slotStart = winStartMin; slotStart + durationMin <= winEndMin; slotStart += 60) {
+      const slotEnd = slotStart + durationMin;
+      const stStr = minToHhmm(slotStart);
+      const enStr = minToHhmm(slotEnd);
+      let openDates = 0;
+      const conflictDates = [];
+      sampleDates.forEach((d) => {
+        const res = evaluateAppointmentSafeguards(
+          { client_id: clientId, user_id: st.id, date: d, start_time: stStr, end_time: enStr, setting, buffer_min: bufferMin },
+          existingAppts,
+          cfg,
+          null
+        );
+        if (res.ok) openDates++;
+        else conflictDates.push({ date: d, reason: res.conflicts[0] ? res.conflicts[0].message : 'Conflict' });
+      });
+      const totalDates = Math.max(1, sampleDates.length);
+      const matchPct = Math.round((openDates / totalDates) * 100);
+      if (openDates > 0) {
+        bestForStaff.push({
+          user_id: st.id,
+          staff_name: st.name,
+          role: st.role,
+          start_time: stStr,
+          end_time: enStr,
+          open_dates: openDates,
+          total_dates: sampleDates.length,
+          match_pct: matchPct,
+          conflict_count: conflictDates.length,
+          sample_conflicts: conflictDates.slice(0, 3),
+          setting,
+          buffer_min: bufferMin
+        });
+      }
+    }
+    bestForStaff.sort((a, z) => (z.match_pct - a.match_pct) || a.start_time.localeCompare(z.start_time));
+    matches.push(...bestForStaff.slice(0, 4));
+  });
+
+  matches.sort((a, z) => (z.match_pct - a.match_pct) || (z.open_dates - a.open_dates) || a.start_time.localeCompare(z.start_time));
+  return {
+    total_dates_checked: sampleDates.length,
+    days_of_week: daysOfWeek,
+    duration_min: durationMin,
+    setting,
+    buffer_min: bufferMin,
+    matches: matches.slice(0, 20)
+  };
+});
+
+route('PUT', '/api/schedule/availability', (u, b) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const userId = +(b.user_id || 0);
+  if (!userId) bad(400, 'user_id is required');
+  const cfg = getScheduleConfig();
+  const current = getStaffAvailabilityEntry(cfg, userId);
+  if (b.workingHours && typeof b.workingHours === 'object') {
+    for (let d = 0; d <= 6; d++) {
+      const inc = b.workingHours[String(d)] || b.workingHours[d];
+      if (inc) {
+        current.workingHours[String(d)] = {
+          enabled: inc.enabled !== false,
+          start: String(inc.start || current.workingHours[String(d)].start).slice(0, 5),
+          end: String(inc.end || current.workingHours[String(d)].end).slice(0, 5)
+        };
+      }
+    }
+  }
+  if (b.add_unavailable && b.add_unavailable.date) {
+    current.unavailableBlocks.push({
+      id: `unav_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      date: String(b.add_unavailable.date).slice(0, 10),
+      start: String(b.add_unavailable.start || '08:00').slice(0, 5),
+      end: String(b.add_unavailable.end || '18:00').slice(0, 5),
+      reason: String(b.add_unavailable.reason || 'Unavailable / PTO')
+    });
+  }
+  if (b.remove_unavailable_id) {
+    current.unavailableBlocks = current.unavailableBlocks.filter((x) => x.id !== b.remove_unavailable_id);
+  }
+  if (b.defaultBuffers && typeof b.defaultBuffers === 'object') {
+    cfg.defaultBuffers = { ...cfg.defaultBuffers, ...b.defaultBuffers };
+  }
+  cfg.staffAvailability[String(userId)] = current;
+  saveScheduleConfig(cfg);
+  logAudit(u, { entity_type: 'staff_availability', entity_id: userId, action: 'UPDATE_AVAILABILITY', details: `Updated availability & working hours for staff #${userId}` });
+  return { ok: true, availability: current, defaultBuffers: cfg.defaultBuffers };
+});
+
+route('POST', '/api/schedule/holidays', (u, b) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const dateStr = String(b.date || '').slice(0, 10);
+  if (!dateStr) bad(400, 'Date is required');
+  const cfg = getScheduleConfig();
+  const entry = {
+    id: `hol_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    date: dateStr,
+    label: String(b.label || 'Agency Holiday / Blackout').trim(),
+    scope: ['agency', 'clinician', 'client'].includes(b.scope) ? b.scope : 'agency',
+    target_id: b.target_id ? +b.target_id : null,
+    notes: String(b.notes || '')
+  };
+  cfg.holidays = [...(cfg.holidays || []), entry].sort((a, z) => String(a.date).localeCompare(String(z.date)));
+  saveScheduleConfig(cfg);
+  logAudit(u, { entity_type: 'schedule_holiday', action: 'ADD_HOLIDAY', details: `Added ${entry.scope} blackout on ${entry.date}: ${entry.label}` });
+  return { ok: true, holiday: entry, holidays: cfg.holidays };
+});
+
+route('DELETE', '/api/schedule/holidays/:id', (u, b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cfg = getScheduleConfig();
+  cfg.holidays = (cfg.holidays || []).filter((h) => String(h.id) !== String(p.id));
+  saveScheduleConfig(cfg);
+  return { ok: true, holidays: cfg.holidays };
+});
+
+route('POST', '/api/schedule/notifications/read', (u, b) => {
+  const cfg = getScheduleConfig();
+  const targetId = b && b.id ? String(b.id) : null;
+  (cfg.notifications || []).forEach((n) => {
+    if (!targetId || String(n.id) === targetId) {
+      if (!Array.isArray(n.read_by)) n.read_by = [];
+      if (!n.read_by.includes(Number(u.id))) n.read_by.push(Number(u.id));
+    }
+  });
+  saveScheduleConfig(cfg);
+  return { ok: true };
 });
 route('GET', '/api/staff', (u) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');

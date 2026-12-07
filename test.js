@@ -1808,6 +1808,168 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      !latestStyleCssText.includes('overflow-wrap: anywhere;'),
      'Phone + Web Responsive Architecture: Un-ended sessions excluded from Missing Session Notes, all tables auto-stack cleanly on phones with data-labels and zero vertical letter-smashing');
 
+  // 10. Google-Calendar-Style Recurring Scheduling, Conflict Safeguards, Availability & Agency Calendar
+  const bundleBcba = await b('GET', '/api/schedule/bundle');
+  const bundleRbt = await r('GET', '/api/schedule/bundle');
+  const rbtStaffObj = (bundleBcba.j.staff || []).find((s) => s.role === 'RBT');
+  const bcbaStaffObj = (bundleBcba.j.staff || []).find((s) => s.role === 'BCBA');
+  const rbtUid = rbtStaffObj ? rbtStaffObj.id : 2;
+  const bcbaUid = bcbaStaffObj ? bcbaStaffObj.id : 1;
+  ok(bundleBcba.s === 200 && bundleBcba.j.canManageAgency === true &&
+     bundleRbt.s === 200 && bundleRbt.j.canManageAgency === false &&
+     Array.isArray(bundleBcba.j.appointments) &&
+     bundleBcba.j.config && bundleBcba.j.config.staffAvailability &&
+     (bundleRbt.j.appointments || []).every((ap) => Number(ap.user_id) === Number(rbtUid)),
+     'Recurring Calendar Bundle & RBAC: Admin/BCBA receives agency bundle; RBT sees strictly own assigned appointments');
+
+  // Configure agency holiday, clinician unavailable/PTO block, and pre-existing conflicts
+  const holRes = await b('POST', '/api/schedule/holidays', {
+    date: '2027-02-03',
+    label: 'Clinic In-Service Training Day',
+    scope: 'agency'
+  });
+  const unavRes = await b('PUT', '/api/schedule/availability', {
+    user_id: rbtUid,
+    add_unavailable: { date: '2027-02-05', start: '09:00', end: '12:00', reason: 'Staff PTO' }
+  });
+  // Clinician conflict on 2027-02-01 (same RBT booked 09:00-12:00 with another client or same client)
+  await b('POST', '/api/appointments', {
+    client_id: 2, user_id: rbtUid, date: '2027-02-01', start_time: '09:00', end_time: '12:00', setting: 'Clinic'
+  });
+  // Client conflict on 2027-02-08 (client 1 booked with BCBA at 09:00-12:00)
+  await b('POST', '/api/appointments', {
+    client_id: 1, user_id: bcbaUid, date: '2027-02-08', start_time: '09:00', end_time: '12:00', setting: 'Clinic'
+  });
+  // Travel buffer violation on 2027-02-10 (RBT booked 12:05-14:00, violating 15-min travel buffer for Home 09:00-12:00)
+  await b('POST', '/api/appointments', {
+    client_id: 2, user_id: rbtUid, date: '2027-02-10', start_time: '12:05', end_time: '14:00', setting: 'Home', buffer_min: 15
+  });
+  // Strict single booking conflict rejection (HTTP 409)
+  const strictConflictRes = await b('POST', '/api/appointments', {
+    client_id: 1, user_id: rbtUid, date: '2027-02-01', start_time: '10:00', end_time: '11:00', setting: 'Clinic', strict_conflicts: true
+  });
+  ok(holRes.s === 200 && unavRes.s === 200 && strictConflictRes.s === 409,
+     'Scheduling Safeguards: Agency holidays, clinician PTO blocks, and strict 409 conflict checks enforced');
+
+  // Preview Mon/Wed/Fri Home series from 2027-02-01 to 2027-02-19 (9 candidate dates: 5 conflicts, 4 clean)
+  const prevRes = await b('POST', '/api/schedule/recurring/preview', {
+    client_id: 1,
+    user_id: rbtUid,
+    bcba_id: bcbaUid,
+    days_of_week: [1, 3, 5],
+    start_time: '09:00',
+    end_time: '12:00',
+    start_date: '2027-02-01',
+    end_date: '2027-02-19',
+    setting: 'Home',
+    buffer_min: 15
+  });
+  const prevOccs = (prevRes.j && prevRes.j.occurrences) || [];
+  const hasConflictType = (dateStr, type) => {
+    const o = prevOccs.find((x) => x.date === dateStr);
+    return Boolean(o && !o.ok && (o.conflicts || []).some((c) => c.type === type));
+  };
+  ok(prevRes.s === 200 &&
+     prevRes.j.totalOccurrences === 9 &&
+     prevRes.j.cleanCount === 4 &&
+     prevRes.j.conflictCount === 5 &&
+     hasConflictType('2027-02-01', 'clinician_conflict') &&
+     hasConflictType('2027-02-03', 'holiday') &&
+     hasConflictType('2027-02-05', 'clinician_unavailable') &&
+     hasConflictType('2027-02-08', 'client_conflict') &&
+     hasConflictType('2027-02-10', 'travel_buffer_conflict') &&
+     prevRes.j.authSummary && typeof prevRes.j.authSummary.projectedTotalAfterSeries === 'number',
+     'Recurring Preview Intelligence: Accurately flags clinician conflict, agency holiday, PTO block, cross-clinician client conflict, travel buffer violation, and authorization projection');
+
+  // Confirm & Publish recurring series (skips 5 conflicts cleanly, creates 4 appointments + sends RBT notification)
+  const pubRes = await b('POST', '/api/schedule/recurring', {
+    client_id: 1,
+    user_id: rbtUid,
+    bcba_id: bcbaUid,
+    days_of_week: [1, 3, 5],
+    start_time: '09:00',
+    end_time: '12:00',
+    start_date: '2027-02-01',
+    end_date: '2027-02-19',
+    setting: 'Home',
+    buffer_min: 15,
+    skip_conflicts: true
+  });
+  const rbtBundleNotif = await r('GET', '/api/schedule/bundle');
+  const markReadRes = await r('POST', '/api/schedule/notifications/read', {});
+  const rbtBundleAfterRead = await r('GET', '/api/schedule/bundle');
+  ok(pubRes.s === 200 &&
+     pubRes.j.created_count === 4 &&
+     pubRes.j.skipped_count === 5 &&
+     Boolean(pubRes.j.series_id) &&
+     (rbtBundleNotif.j.notifications || []).some((n) => n.series_id === pubRes.j.series_id) &&
+     markReadRes.s === 200 &&
+     (rbtBundleAfterRead.j.notifications || []).length === 0,
+     'Recurring Series Publish & Notifications: Publishes 4 clean sessions, skips 5 exceptions, notifies RBT, and supports read dismissal');
+
+  // Clickable Appointment Details modal payload (Client profile, goals, BIP, auth, series summary)
+  const firstSeriesApptId = pubRes.j.created[0].id;
+  const secondSeriesApptId = pubRes.j.created[1].id;
+  const thirdSeriesApptId = pubRes.j.created[2].id;
+  const detRes = await r('GET', `/api/appointments/${firstSeriesApptId}/details`);
+  ok(detRes.s === 200 &&
+     detRes.j.client && detRes.j.client.id === 1 &&
+     detRes.j.seriesSummary && detRes.j.seriesSummary.total_occurrences === 4 &&
+     Array.isArray(detRes.j.activeGoals) &&
+     Array.isArray(detRes.j.approvedPlans) &&
+     detRes.j.authSummary,
+     'Appointment Detail Workflow: Clicking an appointment loads client profile vitals, active goals, approved BIPs, auth summary, and series metadata');
+
+  // Scoped series edits: single -> following (pause) -> all (resume) -> extend (+1M) -> scoped delete (following)
+  const editSingle = await b('PUT', `/api/appointments/${firstSeriesApptId}`, {
+    scope: 'single', start_time: '10:00', end_time: '12:00', strict_conflicts: true
+  });
+  const pauseFollowing = await b('PUT', `/api/appointments/${secondSeriesApptId}`, {
+    scope: 'following', status: 'paused'
+  });
+  const detAfterPause = await b('GET', `/api/appointments/${secondSeriesApptId}/details`);
+  const resumeAll = await b('PUT', `/api/appointments/${firstSeriesApptId}`, {
+    scope: 'all', status: 'scheduled'
+  });
+  const extendRes = await b('POST', `/api/appointments/${firstSeriesApptId}/extend`, { extend_months: 1 });
+  const delFollowing = await b('DELETE', `/api/appointments/${thirdSeriesApptId}?scope=following`);
+  const detAfterDel = await b('GET', `/api/appointments/${firstSeriesApptId}/details`);
+  ok(editSingle.s === 200 && editSingle.j.updated_count === 1 && editSingle.j.start.endsWith('T10:00') &&
+     pauseFollowing.s === 200 && pauseFollowing.j.updated_count === 3 &&
+     detAfterPause.j.seriesSummary.paused_occurrences === 3 &&
+     resumeAll.s === 200 && resumeAll.j.updated_count === 4 &&
+     extendRes.s === 200 && extendRes.j.created_count >= 10 &&
+     delFollowing.s === 200 && delFollowing.j.deleted_count >= 12 &&
+     detAfterDel.j.seriesSummary.total_occurrences === 2,
+     'Recurring Series Lifecycle Scopes: Single edit, following pause, entire-series resume, +1 month extension, and scoped deletion verified');
+
+  // Find Availability Intelligence + Frontend Google-Calendar UI contract check
+  const findAvailRes = await b('POST', '/api/schedule/find-availability', {
+    client_id: 1,
+    days_of_week: [2, 4],
+    window_start: '08:00',
+    window_end: '17:00',
+    duration_min: 120,
+    start_date: '2027-03-01',
+    end_date: '2027-03-26',
+    setting: 'Clinic',
+    role_filter: 'RBT'
+  });
+  const cleanHolDel = await b('DELETE', `/api/schedule/holidays/${encodeURIComponent(holRes.j.holiday.id)}`);
+  ok(findAvailRes.s === 200 &&
+     Array.isArray(findAvailRes.j.matches) &&
+     findAvailRes.j.matches.length > 0 &&
+     findAvailRes.j.matches[0].match_pct === 100 &&
+     cleanHolDel.s === 200 &&
+     latestAppJsText.includes('openAppointmentDetailModal') &&
+     latestAppJsText.includes('openRecurringScheduleModal') &&
+     latestAppJsText.includes('openFindAvailabilityModal') &&
+     latestAppJsText.includes('openScheduleAvailabilityModal') &&
+     latestStyleCssText.includes('.cal-day-layout') &&
+     latestStyleCssText.includes('.cal-mobile-daystrip') &&
+     latestStyleCssText.includes('.cal-event-block'),
+     'Find Availability & Google-Calendar UI Spec: Open-slot finder ranks 100% open RBT windows and frontend delivers Day/Week/Month/Agency web + phone calendar views');
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

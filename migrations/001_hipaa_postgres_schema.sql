@@ -133,12 +133,30 @@ CREATE TABLE IF NOT EXISTS appointments (
   id BIGSERIAL PRIMARY KEY,
   client_id BIGINT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bcba_id BIGINT,
   start TEXT,
   "end" TEXT,
   role TEXT,
-  setting TEXT
+  setting TEXT,
+  status TEXT DEFAULT 'scheduled',
+  series_id TEXT DEFAULT '',
+  series_meta_json TEXT DEFAULT '{}',
+  buffer_min INTEGER DEFAULT 0,
+  notes TEXT DEFAULT '',
+  created_by TEXT DEFAULT '',
+  created_at TEXT DEFAULT '',
+  updated_by TEXT DEFAULT '',
+  updated_at TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_appointments_client ON appointments(client_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_series ON appointments(series_id);
+
+CREATE TABLE IF NOT EXISTS meta (
+  id BIGSERIAL PRIMARY KEY,
+  key TEXT UNIQUE NOT NULL,
+  value_json TEXT DEFAULT '{}',
+  updated_at TEXT DEFAULT ''
+);
 
 CREATE TABLE IF NOT EXISTS sessions (
   id BIGSERIAL PRIMARY KEY,

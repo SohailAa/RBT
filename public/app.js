@@ -1649,7 +1649,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261202_2';
+const EBA_CLIENT_BUILD = '20261206_1';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3649,7 +3649,8 @@ async function clientView(id) {
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-          <button class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal(${c.id}, '${esc(c.name)}')">📅 Schedule RBT</button>
+          <button class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.openRecurringScheduleModal(${c.id}, '${esc(c.name)}')">🔁 Recurring Schedule</button>
+          <button class="sec" style="padding:7px 12px;font-size:0.8rem;border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openScheduleRbtModal(${c.id}, '${esc(c.name)}')">📅 + Single Session</button>
         ` : ''}
         ${!P ? `
           <button class="ok" style="padding:7px 12px;font-size:0.8rem;background:#0f766e" onclick="act.setTab('assessments')">🧠 Smart Goal & Measurement AI</button>
@@ -4865,60 +4866,315 @@ function storyCard(s, B) {
 }
 
 let scheduleStaffFilter = 'ALL';
+let scheduleClientFilter = 'ALL';
 let scheduleSelectedDate = '';
 let scheduleSelectedStartTime = '09:00';
 let scheduleSelectedEndTime = '12:00';
+let scheduleViewMode = ''; // 'day' | 'week' | 'month' | 'agency'
+let scheduleShowCancelled = false;
+let scheduleShowQuickForm = false;
+let lastScheduleBundle = null;
+
+const CAL_START_HOUR = 7;  // 07:00 AM
+const CAL_END_HOUR = 19;   // 07:00 PM
+const CAL_HOUR_PX = 58;
+const CAL_DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CAL_DOW_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function calTodayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function calAddDays(isoDate, delta) {
+  const p = String(isoDate || calTodayIso()).slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(p[0], p[1] - 1, p[2] + Number(delta || 0)));
+  return dt.toISOString().slice(0, 10);
+}
+function calWeekday(isoDate) {
+  const p = String(isoDate || calTodayIso()).slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+}
+function calStartOfWeek(isoDate) {
+  const dow = calWeekday(isoDate);
+  // Start week on Monday (or Sunday if dow===0 -> -6)
+  const diff = dow === 0 ? -6 : (1 - dow);
+  return calAddDays(isoDate, diff);
+}
+function calParseMin(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || '').trim());
+  if (!m) return 540;
+  return (Number(m[1]) * 60) + Number(m[2]);
+}
+function calFmt12(hhmm) {
+  const total = calParseMin(hhmm);
+  const h24 = Math.floor(total / 60);
+  const m = total % 60;
+  const ap = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return m === 0 ? `${h12} ${ap}` : `${h12}:${String(m).padStart(2, '0')} ${ap}`;
+}
+function calFmtShortTime(hhmm) {
+  const total = calParseMin(hhmm);
+  const h24 = Math.floor(total / 60);
+  const m = total % 60;
+  const ap = h24 >= 12 ? 'p' : 'a';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return m === 0 ? `${h12}${ap}` : `${h12}:${String(m).padStart(2, '0')}${ap}`;
+}
+function calStatusBadge(st) {
+  if (st === 'active') return '<span class="tag" style="background:#dcfce7;color:#065f46;border-color:#34d399">● Live</span>';
+  if (st === 'completed') return '<span class="tag approved">✓ Completed</span>';
+  if (st === 'paused') return '<span class="tag" style="background:#fef3c7;color:#92400e;border-color:#fcd34d">⏸ Paused</span>';
+  if (st === 'cancelled') return '<span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">✕ Cancelled</span>';
+  return '<span class="tag" style="background:#e6faf7;color:#0f766e;border-color:#5eead4">Scheduled</span>';
+}
+function calLayoutOverlaps(events) {
+  const sorted = [...events].sort((a, b) => {
+    const sA = calParseMin(String(a.start || '').slice(11, 16));
+    const sB = calParseMin(String(b.start || '').slice(11, 16));
+    return sA - sB || (Number(a.id) - Number(b.id));
+  });
+  const laid = [];
+  const active = [];
+  sorted.forEach((ev) => {
+    const sMin = calParseMin(String(ev.start || '').slice(11, 16));
+    const eMin = Math.max(sMin + 30, calParseMin(String(ev.end || '').slice(11, 16)));
+    for (let i = active.length - 1; i >= 0; i--) {
+      if (active[i].eMin <= sMin) active.splice(i, 1);
+    }
+    const usedCols = new Set(active.map((x) => x.col));
+    let col = 0;
+    while (usedCols.has(col)) col++;
+    const item = { ev, sMin, eMin, col, maxCols: 1 };
+    active.push(item);
+    laid.push(item);
+  });
+  laid.forEach((item) => {
+    const overlapping = laid.filter((other) => other.sMin < item.eMin && item.sMin < other.eMin);
+    const maxC = Math.max(...overlapping.map((x) => x.col)) + 1;
+    overlapping.forEach((x) => { x.maxCols = Math.max(x.maxCols, maxC); });
+  });
+  return laid;
+}
+
+function calGetHolidaysFor(holidays, dateStr, staffId = null) {
+  return (holidays || []).filter((h) => {
+    if (String(h.date || '').slice(0, 10) !== dateStr) return false;
+    if (!h.scope || h.scope === 'agency') return true;
+    if (h.scope === 'clinician' && staffId && Number(h.target_id) === Number(staffId)) return true;
+    if (h.scope === 'client' && scheduleClientFilter !== 'ALL' && Number(h.target_id) === Number(scheduleClientFilter)) return true;
+    return false;
+  });
+}
+
+function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true }) {
+  const dow = String(calWeekday(dateStr));
+  const wh = staffAvail && staffAvail.workingHours ? staffAvail.workingHours[dow] : null;
+  const whStartMin = wh && wh.enabled ? calParseMin(wh.start) : null;
+  const whEndMin = wh && wh.enabled ? calParseMin(wh.end) : null;
+  const dayHolidays = calGetHolidaysFor(holidays, dateStr, slotStaffId);
+  const isHoliday = dayHolidays.length > 0;
+  const unavailBlocks = ((staffAvail && staffAvail.unavailableBlocks) || []).filter((ub) => String(ub.date || '').slice(0, 10) === dateStr);
+
+  const slotsHtml = [];
+  for (let hr = CAL_START_HOUR; hr < CAL_END_HOUR; hr++) {
+    const slotMin = hr * 60;
+    const isOff = wh ? (!wh.enabled || (whStartMin !== null && slotMin < whStartMin) || (whEndMin !== null && slotMin >= whEndMin)) : false;
+    const startStr = `${String(hr).padStart(2, '0')}:00`;
+    const endStr = `${String(Math.min(20, hr + 2)).padStart(2, '0')}:00`;
+    const clickAttr = canBook
+      ? `onclick="act.openSlotQuickBook('${dateStr}','${startStr}','${endStr}',${slotStaffId ? Number(slotStaffId) : 'null'})"`
+      : '';
+    slotsHtml.push(`<div class="cal-hour-slot ${isOff ? 'is-offhours' : ''} ${isHoliday ? 'is-holiday' : ''}" ${clickAttr} title="${canBook ? `Click to schedule ${calFmt12(startStr)} on ${dateStr}` : ''}"></div>`);
+  }
+
+  const unavailHtml = unavailBlocks.map((ub) => {
+    const sMin = Math.max(CAL_START_HOUR * 60, calParseMin(ub.start || '08:00'));
+    const eMin = Math.min(CAL_END_HOUR * 60, calParseMin(ub.end || '18:00'));
+    if (eMin <= sMin) return '';
+    const topPx = ((sMin - CAL_START_HOUR * 60) / 60) * CAL_HOUR_PX;
+    const htPx = Math.max(24, ((eMin - sMin) / 60) * CAL_HOUR_PX);
+    return `<div class="cal-unavail-block" style="top:${topPx}px;height:${htPx}px">🚫 ${esc(ub.reason || 'Unavailable')} (${esc(ub.start)}–${esc(ub.end)})</div>`;
+  }).join('');
+
+  let nowLineHtml = '';
+  if (isToday) {
+    const now = new Date();
+    const curMin = now.getHours() * 60 + now.getMinutes();
+    if (curMin >= CAL_START_HOUR * 60 && curMin <= CAL_END_HOUR * 60) {
+      const topPx = ((curMin - CAL_START_HOUR * 60) / 60) * CAL_HOUR_PX;
+      nowLineHtml = `<div class="cal-now-line" style="top:${topPx}px"></div>`;
+    }
+  }
+
+  const laid = calLayoutOverlaps(events);
+  const eventsHtml = laid.map(({ ev, sMin, eMin, col, maxCols }) => {
+    const clampedStart = Math.max(CAL_START_HOUR * 60, sMin);
+    const clampedEnd = Math.min(CAL_END_HOUR * 60, Math.max(clampedStart + 30, eMin));
+    const topPx = ((clampedStart - CAL_START_HOUR * 60) / 60) * CAL_HOUR_PX + 2;
+    const htPx = Math.max(36, ((clampedEnd - clampedStart) / 60) * CAL_HOUR_PX - 4);
+    const widthPct = 100 / maxCols;
+    const leftPct = col * widthPct;
+    const stClass = `st-${ev.derived_status || ev.status || 'scheduled'}`;
+    const sTxt = calFmtShortTime(String(ev.start || '').slice(11, 16));
+    const eTxt = calFmtShortTime(String(ev.end || '').slice(11, 16));
+    const recurBadge = ev.series_id ? '<span title="Recurring Series">🔁</span>' : '';
+    const bufBadge = Number(ev.buffer_min) > 0 ? `<span style="opacity:0.8">+${Number(ev.buffer_min)}m</span>` : '';
+    const liveDot = ev.derived_status === 'active' ? '<span style="color:#059669;font-weight:900">● LIVE</span>' : '';
+    return `
+      <div class="cal-event-block ${stClass}"
+           style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 3px);width:calc(${widthPct}% - 6px)"
+           onclick="event.stopPropagation();act.openAppointmentDetailModal(${ev.id})"
+           title="${esc(ev.client)} (${sTxt}–${eTxt}) · ${esc(ev.staff)} · ${esc(ev.setting)} — Click for client profile & session details">
+        <div class="cal-ev-time">
+          <span>${sTxt}–${eTxt}</span>
+          <span>${liveDot}${recurBadge}${bufBadge}</span>
+        </div>
+        <div class="cal-ev-client">${esc(ev.client)}</div>
+        ${htPx >= 52 ? `<div class="cal-ev-sub">${showStaffName ? `${esc(ev.staff)} · ` : ''}${esc(ev.setting)}</div>` : ''}
+      </div>`;
+  }).join('');
+
+  return `<div class="cal-day-col">${slotsHtml.join('')}${unavailHtml}${nowLineHtml}${eventsHtml}</div>`;
+}
+
+function calRenderAgendaCard(x) {
+  const st = x.derived_status || x.status || 'scheduled';
+  const sTime = calFmt12(String(x.start || '').slice(11, 16) || '09:00');
+  const eTime = calFmt12(String(x.end || '').slice(11, 16) || '12:00');
+  const isCancelled = st === 'cancelled';
+  const isPaused = st === 'paused';
+  return `
+    <div class="cal-agenda-card st-${st}" onclick="act.openAppointmentDetailModal(${x.id})">
+      <div class="flex-between" style="gap:8px;align-items:flex-start">
+        <div style="min-width:0">
+          <div style="font-family:var(--font-mono);font-size:0.78rem;font-weight:700;color:var(--primary-dark)">
+            ${sTime} – ${eTime}
+            ${x.series_id ? ' <span title="Part of a recurring schedule">🔁 Recurring</span>' : ''}
+            ${Number(x.buffer_min) > 0 ? ` <span style="color:var(--slate-500);font-weight:600">· +${Number(x.buffer_min)}m buffer</span>` : ''}
+          </div>
+          <div style="font-weight:800;font-size:0.98rem;color:var(--slate-900);margin-top:2px">
+            ${esc(x.client)}
+          </div>
+          <div style="font-size:0.8rem;color:var(--slate-600);margin-top:2px">
+            <b>${esc(x.staff)}</b> (${esc(x.role)}) · ${esc(x.setting)}
+            ${x.bcba_name ? ` · Sup: ${esc(x.bcba_name)}` : ''}
+          </div>
+        </div>
+        <div style="flex-shrink:0">${calStatusBadge(st)}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px" onclick="event.stopPropagation()">
+        ${!isCancelled && !isPaused ? `
+          <button class="ok" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.start(${x.id}, ${x.client_id}, '${esc(x.client)}', '${esc(x.setting)}', '${esc(x.start)}', '${esc(x.end)}', ${x.user_id})">
+            ${x.session ? (x.session.end ? '📝 Session Note' : '⚡ Resume Session') : '▶ Start Session'}
+          </button>
+        ` : ''}
+        <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.openAppointmentDetailModal(${x.id})">📋 Details & Edit</button>
+        <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="go('client', ${x.client_id})">👧 Profile →</button>
+      </div>
+    </div>`;
+}
 
 async function scheduleView() {
-  const a = await api('GET', '/api/schedule');
-  const canSchedule = ['BCBA', 'RBT', 'OWNER', 'ADMIN'].includes(me.role);
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const tmrwDt = new Date();
-  tmrwDt.setDate(tmrwDt.getDate() + 1);
-  const tomorrowIso = tmrwDt.toISOString().slice(0, 10);
+  const bundle = await api('GET', '/api/schedule/bundle');
+  lastScheduleBundle = bundle;
+  const allAppts = bundle.appointments || [];
+  const staff = bundle.staff || [];
+  const clients = bundle.clients || [];
+  const cfg = bundle.config || { staffAvailability: {}, holidays: [], defaultBuffers: {} };
+  const notifications = bundle.notifications || [];
+  const canManage = Boolean(bundle.canManageAgency);
+  const canBook = ['BCBA', 'RBT', 'OWNER', 'ADMIN'].includes(me.role);
+  const todayIso = calTodayIso();
+
   if (!scheduleSelectedDate) scheduleSelectedDate = todayIso;
-  let form = '';
-  let st = [];
-  if (canSchedule) {
-    const [cs, staffList] = await Promise.all([api('GET', '/api/clients'), api('GET', '/api/staff')]);
-    st = staffList || [];
-    const rbts = st.filter((s) => s.role === 'RBT');
-    const bcbas = st.filter((s) => s.role !== 'RBT');
-    const defaultStaffId = me.role === 'RBT'
-      ? me.id
-      : (rbts.length ? rbts[0].id : (st[0] ? st[0].id : me.id));
-    form = `
-    <div class="card" style="background:var(--slate-50);border:1.5px solid var(--slate-300);border-top:4px solid var(--primary)">
-      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+  if (!scheduleViewMode) scheduleViewMode = me.role === 'RBT' ? 'day' : 'week';
+  if (!canManage && scheduleViewMode === 'agency') scheduleViewMode = 'day';
+
+  const focusDate = scheduleSelectedDate;
+  const focusDateObj = new Date(focusDate + 'T12:00:00');
+  const filteredAppts = allAppts.filter((x) => {
+    const st = x.derived_status || x.status || 'scheduled';
+    if (!scheduleShowCancelled && st === 'cancelled') return false;
+    if (scheduleClientFilter !== 'ALL' && String(x.client_id) !== String(scheduleClientFilter)) return false;
+    if (canManage) {
+      if (scheduleStaffFilter === 'RBT_ONLY' && x.role !== 'RBT') return false;
+      if (scheduleStaffFilter === 'BCBA_ONLY' && x.role !== 'BCBA') return false;
+      if (!['ALL', 'RBT_ONLY', 'BCBA_ONLY'].includes(scheduleStaffFilter) && String(x.user_id) !== String(scheduleStaffFilter)) return false;
+    }
+    return true;
+  });
+
+  // Period header title
+  let periodTitle = '';
+  if (scheduleViewMode === 'day' || scheduleViewMode === 'agency') {
+    periodTitle = focusDateObj.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  } else if (scheduleViewMode === 'week') {
+    const wkStart = calStartOfWeek(focusDate);
+    const wkEnd = calAddDays(wkStart, 6);
+    const sObj = new Date(wkStart + 'T12:00:00');
+    const eObj = new Date(wkEnd + 'T12:00:00');
+    periodTitle = `${sObj.toLocaleDateString([], { month: 'short', day: 'numeric' })} – ${eObj.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  } else {
+    periodTitle = focusDateObj.toLocaleDateString([], { month: 'long', year: 'numeric' });
+  }
+
+  // Time gutter labels (shared across time-grid views)
+  const gutterHtml = [];
+  for (let hr = CAL_START_HOUR; hr < CAL_END_HOUR; hr++) {
+    gutterHtml.push(`<div class="cal-time-label">${calFmt12(`${String(hr).padStart(2, '0')}:00`)}</div>`);
+  }
+  const timeGutter = `<div class="cal-time-gutter">${gutterHtml.join('')}</div>`;
+
+  // Schedule-change notification bar
+  const notifBarHtml = notifications.length ? `
+    <div class="cal-notif-bar">
+      <div class="flex-between" style="gap:8px">
+        <strong style="font-size:0.86rem;color:#0f3d47">🔔 Schedule Updates (${notifications.length} unread)</strong>
+        <button type="button" class="sec" style="padding:4px 10px;font-size:0.74rem;min-height:30px" onclick="act.markScheduleNotificationsRead()">✓ Mark All Read</button>
+      </div>
+      ${notifications.slice(0, 3).map((n) => `
+        <div class="cal-notif-item">
+          <div>
+            <b>${esc(n.actor_name || 'Scheduler')}:</b> ${esc(n.message)}
+            <span style="font-size:0.72rem;color:var(--slate-500);margin-left:6px">${new Date(n.ts).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            ${n.appointment_id ? `<button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.openAppointmentDetailModal(${n.appointment_id})">View</button>` : ''}
+            <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.markScheduleNotificationsRead('${esc(n.id)}')">Dismiss</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>` : '';
+
+  // Optional collapsible Quick Single-Session Drawer (keeps legacy IDs #ac, #as, #adate, #astart_time, #aend_time, #aset)
+  const rbts = staff.filter((s) => s.role === 'RBT');
+  const bcbas = staff.filter((s) => s.role !== 'RBT');
+  const defaultStaffId = me.role === 'RBT' ? me.id : (rbts[0] ? rbts[0].id : (staff[0] ? staff[0].id : me.id));
+  const quickDrawerHtml = (canBook && scheduleShowQuickForm) ? `
+    <div class="card" style="background:var(--slate-50);border:1.5px solid var(--primary);margin-bottom:0">
+      <div class="flex-between" style="margin-bottom:10px">
         <div>
-          <h3 style="margin:0 0 2px">📅 Schedule RBT or Clinical Session on Calendar</h3>
-          <p style="margin:0;font-size:0.83rem;color:var(--slate-600)">Pick a calendar date & shift window below to schedule a session or immediately launch the live Session Cockpit.</p>
+          <h3 style="margin:0">📅 Quick Single Session</h3>
+          <p style="margin:2px 0 0;font-size:0.8rem;color:var(--slate-600)">Need a repeating schedule for weeks or months ahead? Use <b>🔁 Recurring Schedule</b> above.</p>
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-          <span style="font-size:0.75rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Date:</span>
-          <button type="button" class="sec" style="padding:5px 9px;font-size:0.75rem" onclick="act.setScheduleDate('${todayIso}')">📅 Today</button>
-          <button type="button" class="sec" style="padding:5px 9px;font-size:0.75rem" onclick="act.setScheduleDate('${tomorrowIso}')">🗓️ Tomorrow</button>
-          <span style="font-size:0.75rem;font-weight:700;color:var(--slate-500);text-transform:uppercase;margin-left:4px">Shift:</span>
-          <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setApptWindow('09:00','12:00')">☀️ Morning (9:00–12:00)</button>
-          <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setApptWindow('12:30','15:30')">🌤️ Midday (12:30–3:30)</button>
-          <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setApptWindow('15:30','17:30')">🌇 Afternoon (3:30–5:30)</button>
-        </div>
+        <button type="button" class="sec" style="padding:5px 10px" onclick="scheduleShowQuickForm=false;render()">✕ Hide</button>
       </div>
       <div class="row">
         <div>
           <label>Client</label>
-          <select id="ac">${cs.map((c) => `<option value="${c.id}" data-client-name="${esc(c.name)}">${esc(c.name)}</option>`).join('')}</select>
+          <select id="ac">${clients.map((c) => `<option value="${c.id}" data-client-name="${esc(c.name)}" ${String(scheduleClientFilter) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
         </div>
         <div>
           <label>Assign RBT / Clinician</label>
           <select id="as">
-            ${rbts.length ? `<optgroup label="RBTs — Direct Therapy (CPT 97153)">${rbts.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(defaultStaffId) ? 'selected' : ''}>👨‍⚕️ ${esc(s.name)} (RBT)</option>`).join('')}</optgroup>` : ''}
-            ${bcbas.length ? `<optgroup label="BCBAs & Supervisors (CPT 97155)">${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(defaultStaffId) ? 'selected' : ''}>👩‍⚕️ ${esc(s.name)} (${esc(s.role)})</option>`).join('')}</optgroup>` : ''}
+            ${rbts.length ? `<optgroup label="RBTs — Direct Therapy (97153)">${rbts.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(defaultStaffId) ? 'selected' : ''}>${esc(s.name)} (RBT)</option>`).join('')}</optgroup>` : ''}
+            ${bcbas.length ? `<optgroup label="BCBAs & Supervisors (97155)">${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(defaultStaffId) ? 'selected' : ''}>${esc(s.name)} (${esc(s.role)})</option>`).join('')}</optgroup>` : ''}
           </select>
         </div>
         <div>
           <label>Calendar Date</label>
-          <input id="adate" type="date" value="${esc(scheduleSelectedDate)}" onchange="act.syncScheduleDateInputs()">
+          <input id="adate" type="date" value="${esc(focusDate)}" onchange="act.syncScheduleDateInputs()">
         </div>
         <div>
           <label>Start Time</label>
@@ -4931,105 +5187,373 @@ async function scheduleView() {
         <div>
           <label>Treatment Setting</label>
           <select id="aset">
-            <option value="Clinic">Clinic</option>
-            <option value="Home">Home</option>
-            <option value="School">School</option>
+            <option value="Clinic">Clinic (0m buffer)</option>
+            <option value="Home">Home (15m buffer)</option>
+            <option value="School">School (15m buffer)</option>
+            <option value="Telehealth">Telehealth (0m buffer)</option>
+            <option value="Community">Community (15m buffer)</option>
           </select>
         </div>
       </div>
-      <input type="hidden" id="astart" value="${esc(scheduleSelectedDate)}T${esc(scheduleSelectedStartTime)}">
-      <input type="hidden" id="aend" value="${esc(scheduleSelectedDate)}T${esc(scheduleSelectedEndTime)}">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:8px">
-        <span style="font-size:0.8rem;color:var(--slate-500)">✓ Select any calendar date above — click <b>"+ Schedule RBT Session"</b> to add to calendar, or <b>"⚡ Schedule & Start Now"</b> to begin data collection immediately.</span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.addAppt(false)">+ Schedule RBT Session</button>
-          <button type="button" class="ok" onclick="act.addAppt(true)">⚡ Schedule & Start Live Session Now</button>
-        </div>
+      <input type="hidden" id="astart" value="${esc(focusDate)}T${esc(scheduleSelectedStartTime)}">
+      <input type="hidden" id="aend" value="${esc(focusDate)}T${esc(scheduleSelectedEndTime)}">
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.addAppt(false)">+ Schedule Session</button>
+        <button type="button" class="ok" onclick="act.addAppt(true)">⚡ Schedule & Start Live Session Now</button>
       </div>
-    </div>`;
+    </div>` : '';
+
+  // ==================== VIEW BODY BUILDER ====================
+  let calendarBodyHtml = '';
+
+  // 1. DAY VIEW
+  if (scheduleViewMode === 'day') {
+    const dayAppts = filteredAppts
+      .filter((x) => String(x.start || '').slice(0, 10) === focusDate)
+      .sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+    const focusStaffId = me.role === 'RBT'
+      ? me.id
+      : (!['ALL', 'RBT_ONLY', 'BCBA_ONLY'].includes(scheduleStaffFilter) ? Number(scheduleStaffFilter) : null);
+    const staffAvail = focusStaffId ? cfg.staffAvailability[String(focusStaffId)] : null;
+    const dayHolidays = calGetHolidaysFor(cfg.holidays, focusDate, focusStaffId);
+    const totalBookedMin = dayAppts.filter((x) => !['cancelled', 'paused'].includes(x.derived_status)).reduce((sum, x) => {
+      return sum + Math.max(0, calParseMin(String(x.end || '').slice(11, 16)) - calParseMin(String(x.start || '').slice(11, 16)));
+    }, 0);
+    const bookedHrs = (totalBookedMin / 60).toFixed(1);
+
+    calendarBodyHtml = `
+      <div class="cal-day-layout">
+        <div class="cal-grid-card">
+          ${dayHolidays.length ? `<div class="cal-holiday-strip">📅 ${dayHolidays.map((h) => esc(h.label)).join(' · ')}</div>` : ''}
+          <div class="cal-grid-header" style="grid-template-columns:64px minmax(0,1fr)">
+            <div class="cal-grid-gutter-hd">Time</div>
+            <div class="cal-col-hd ${focusDate === todayIso ? 'is-today' : ''}">
+              <div class="cal-col-dow">${CAL_DOW_FULL[calWeekday(focusDate)]}</div>
+              <div class="cal-col-date-num">${Number(focusDate.slice(8, 10))}</div>
+              <div class="cal-col-meta">${dayAppts.length} session${dayAppts.length === 1 ? '' : 's'} · ${bookedHrs}h booked · Tap any open slot to schedule</div>
+            </div>
+          </div>
+          <div class="cal-grid-body" style="grid-template-columns:64px minmax(0,1fr)">
+            ${timeGutter}
+            ${calRenderTimeColumn({
+              dateStr: focusDate,
+              events: dayAppts,
+              staffAvail,
+              holidays: cfg.holidays,
+              slotStaffId: focusStaffId || (me.role === 'RBT' ? me.id : null),
+              canBook,
+              isToday: focusDate === todayIso,
+              showStaffName: me.role !== 'RBT'
+            })}
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="flex-between" style="margin-bottom:10px">
+            <div>
+              <h3 style="margin:0">📋 Daily Agenda</h3>
+              <div style="font-size:0.78rem;color:var(--slate-500)">${focusDateObj.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${dayAppts.length} appointment${dayAppts.length === 1 ? '' : 's'}</div>
+            </div>
+            ${canBook ? `<button type="button" class="ok" style="padding:6px 10px;font-size:0.76rem;min-height:34px" onclick="act.openSlotQuickBook('${focusDate}','09:00','12:00',${focusStaffId || 'null'})">+ Book</button>` : ''}
+          </div>
+          ${dayHolidays.length ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:8px 10px;border-radius:8px;font-size:0.8rem;font-weight:700;margin-bottom:10px">⚠️ ${dayHolidays.map((h) => esc(h.label)).join(' · ')}</div>` : ''}
+          ${dayAppts.length
+            ? dayAppts.map((x) => calRenderAgendaCard(x)).join('')
+            : `<div style="text-align:center;padding:24px 12px;color:var(--slate-500);font-size:0.88rem">
+                <div style="font-size:1.8rem;margin-bottom:6px">🗓️</div>
+                <b>Open Day — No appointments booked</b>
+                <p style="margin:4px 0 12px;font-size:0.8rem">Click any open hour on the calendar grid or schedule a single or recurring series.</p>
+                ${canManage ? `<button type="button" class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.openRecurringScheduleModal()">🔁 Build Recurring Schedule</button>` : ''}
+              </div>`}
+        </div>
+      </div>`;
   }
 
-  const filteredAppts = a.filter((x) => {
-    if (scheduleStaffFilter === 'ALL') return true;
-    if (scheduleStaffFilter === 'RBT_ONLY') return x.role === 'RBT';
-    if (scheduleStaffFilter === 'BCBA_ONLY') return x.role === 'BCBA';
-    return String(x.user_id) === String(scheduleStaffFilter);
-  });
+  // 2. WEEK VIEW
+  else if (scheduleViewMode === 'week') {
+    const wkStart = calStartOfWeek(focusDate);
+    const weekDates = Array.from({ length: 7 }, (_, i) => calAddDays(wkStart, i));
+    const focusStaffId = me.role === 'RBT'
+      ? me.id
+      : (!['ALL', 'RBT_ONLY', 'BCBA_ONLY'].includes(scheduleStaffFilter) ? Number(scheduleStaffFilter) : null);
+    const staffAvail = focusStaffId ? cfg.staffAvailability[String(focusStaffId)] : null;
+    const selectedDayAppts = filteredAppts
+      .filter((x) => String(x.start || '').slice(0, 10) === focusDate)
+      .sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
 
-  const days = {};
-  filteredAppts.forEach((x) => {
-    const dayKey = String(x.start || todayIso).slice(0, 10);
-    (days[dayKey] ||= []).push(x);
-  });
-  const sortedDayEntries = Object.entries(days).sort(([d1], [d2]) => d1.localeCompare(d2));
-  
-  return `
-  <div class="page-header">
-    <div>
-      <h1>Clinical Appointments & RBT Schedule</h1>
-      <p class="page-sub">Assign RBTs to client sessions above, or click "👤 Client Profile Snapshot" on any appointment to review the client's profile before starting a session.</p>
-    </div>
-    ${canSchedule ? `
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <select style="margin:0;width:230px;background:#fff" onchange="scheduleStaffFilter=this.value;render()">
-          <option value="ALL" ${scheduleStaffFilter === 'ALL' ? 'selected' : ''}>👥 All Clinicians (${a.length} sessions)</option>
-          <option value="RBT_ONLY" ${scheduleStaffFilter === 'RBT_ONLY' ? 'selected' : ''}>👨‍⚕️ All RBTs Only</option>
-          <option value="BCBA_ONLY" ${scheduleStaffFilter === 'BCBA_ONLY' ? 'selected' : ''}>👩‍⚕️ All BCBAs Only</option>
-          ${st.map((s) => `<option value="${s.id}" ${String(scheduleStaffFilter) === String(s.id) ? 'selected' : ''}>Filter: ${esc(s.name)} (${s.role})</option>`).join('')}
-        </select>
+    calendarBodyHtml = `
+      <!-- Desktop / Tablet 7-Day Google-Calendar Time Grid -->
+      <div class="cal-grid-card cal-desktop-only">
+        <div class="cal-grid-scroll">
+          <div style="min-width:820px">
+            <div class="cal-grid-header" style="grid-template-columns:60px repeat(7, minmax(0,1fr))">
+              <div class="cal-grid-gutter-hd">Time</div>
+              ${weekDates.map((d) => {
+                const cnt = filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === d).length;
+                const hols = calGetHolidaysFor(cfg.holidays, d, focusStaffId);
+                return `
+                  <div class="cal-col-hd ${d === todayIso ? 'is-today' : ''}" style="cursor:pointer" onclick="act.setCalDate('${d}','day')" title="Open full Day view for ${d}">
+                    <div class="cal-col-dow">${CAL_DOW_SHORT[calWeekday(d)]}</div>
+                    <div class="cal-col-date-num">${Number(d.slice(8, 10))}</div>
+                    <div class="cal-col-meta">${cnt} appt${cnt === 1 ? '' : 's'}</div>
+                    ${hols.length ? `<div style="font-size:0.66rem;color:#b91c1c;font-weight:700;margin-top:2px">⚠️ ${esc(hols[0].label.slice(0, 18))}</div>` : ''}
+                  </div>`;
+              }).join('')}
+            </div>
+            <div class="cal-grid-body" style="grid-template-columns:60px repeat(7, minmax(0,1fr))">
+              ${timeGutter}
+              ${weekDates.map((d) => calRenderTimeColumn({
+                dateStr: d,
+                events: filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === d),
+                staffAvail,
+                holidays: cfg.holidays,
+                slotStaffId: focusStaffId,
+                canBook,
+                isToday: d === todayIso,
+                showStaffName: me.role !== 'RBT'
+              })).join('')}
+            </div>
+          </div>
+        </div>
       </div>
-    ` : ''}
-  </div>
-  ${form}
-  ${sortedDayEntries.map(([d, xs]) => `
-    <div class="card">
-      <h3>📅 ${new Date(d + 'T00:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Client</th>
-            <th>Assigned RBT / Therapist</th>
-            <th>Modality & Setting</th>
-            <th style="text-align:right">Client Profile & Session Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${xs.map((x) => `
-            <tr>
-              <td><span style="font-family:'JetBrains Mono',monospace;font-weight:600">${String(x.start || '').slice(11, 16) || '09:00'} – ${String(x.end || '').slice(11, 16) || '12:00'}</span></td>
-              <td>
-                <a href="javascript:void(0)" onclick="act.openClientSnapshotModal(${x.client_id}, ${x.id})" style="font-weight:700;color:var(--slate-900);text-decoration:underline;text-decoration-color:var(--primary-border)">
-                  ${esc(x.client)}
-                </a>
-              </td>
-              <td>
-                <b>${esc(x.staff)}</b>
-                ${canSchedule && st.length ? `
-                  <select style="margin:0 0 0 6px;padding:3px 6px;font-size:0.75rem;width:auto;display:inline-block" title="Reassign RBT / Clinician" onchange="act.reassignAppt(${x.id}, this.value)">
-                    ${st.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(x.user_id) ? 'selected' : ''}>${esc(s.name)} (${s.role})</option>`).join('')}
-                  </select>
-                ` : ''}
-              </td>
-              <td><span class="badge p">${esc(x.role)}</span> ${esc(x.setting)}</td>
-              <td style="text-align:right;white-space:nowrap">
-                ${x.session && x.session.end ? '<span class="tag approved" style="margin-right:6px">Completed</span>' : ''}
-                <button class="ok" style="padding:6px 12px;font-size:0.78rem;margin-right:6px" onclick="act.start(${x.id}, ${x.client_id}, '${esc(x.client)}', '${esc(x.setting)}', '${esc(x.start)}', '${esc(x.end)}', ${x.user_id})">
-                  ${x.session ? (x.session.end ? 'Session Note' : 'Resume Session ⚡') : '▶ Start Session'}
-                </button>
-                <button class="sec" style="padding:6px 10px;font-size:0.78rem;margin-right:6px" onclick="act.openClientSnapshotModal(${x.client_id}, ${x.id})">
-                  👤 Snapshot
-                </button>
-                <button class="sec" style="padding:6px 10px;font-size:0.78rem" onclick="go('client', ${x.client_id})">
-                  Open Profile →
-                </button>
-              </td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+
+      <!-- Mobile Phone 7-Day Selector + Daily Agenda -->
+      <div class="cal-mobile-only">
+        <div class="cal-mobile-daystrip">
+          ${weekDates.map((d) => {
+            const cnt = filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === d).length;
+            return `
+              <button type="button" class="cal-mobile-daybtn ${d === focusDate ? 'active' : ''}" onclick="act.setCalDate('${d}')">
+                <span>${CAL_DOW_SHORT[calWeekday(d)]}</span>
+                <strong style="font-size:0.95rem">${Number(d.slice(8, 10))}</strong>
+                <span class="cnt-dot">${cnt}</span>
+              </button>`;
+          }).join('')}
+        </div>
+        <div class="card" style="margin-top:10px;margin-bottom:0">
+          <div class="flex-between" style="margin-bottom:10px">
+            <strong>${focusDateObj.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</strong>
+            ${canBook ? `<button type="button" class="ok" style="padding:5px 10px;font-size:0.78rem;min-height:34px" onclick="act.openSlotQuickBook('${focusDate}','09:00','12:00',${focusStaffId || 'null'})">+ Book</button>` : ''}
+          </div>
+          ${selectedDayAppts.length
+            ? selectedDayAppts.map((x) => calRenderAgendaCard(x)).join('')
+            : '<div style="padding:18px 8px;text-align:center;color:var(--slate-500);font-size:0.86rem">Open day — tap <b>+ Book</b> or switch to Recurring Schedule.</div>'}
+        </div>
+      </div>`;
+  }
+
+  // 3. MONTH VIEW
+  else if (scheduleViewMode === 'month') {
+    const [yr, mo] = focusDate.split('-').map(Number);
+    const firstOfMonth = `${yr}-${String(mo).padStart(2, '0')}-01`;
+    const gridStart = calStartOfWeek(firstOfMonth);
+    const monthCells = Array.from({ length: 42 }, (_, i) => calAddDays(gridStart, i));
+    const selectedDayAppts = filteredAppts
+      .filter((x) => String(x.start || '').slice(0, 10) === focusDate)
+      .sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+
+    calendarBodyHtml = `
+      <div class="cal-grid-card">
+        <div class="cal-month-grid">
+          ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<div class="cal-month-dow">${d}</div>`).join('')}
+          ${monthCells.map((d) => {
+            const inMonth = Number(d.slice(5, 7)) === mo;
+            const dayEvents = filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === d);
+            const hols = calGetHolidaysFor(cfg.holidays, d, null);
+            return `
+              <div class="cal-month-cell ${!inMonth ? 'is-outside' : ''} ${d === todayIso ? 'is-today' : ''} ${d === focusDate ? 'is-selected' : ''}"
+                   onclick="act.setCalDate('${d}')">
+                <div class="cal-month-cell-top">
+                  <span class="cal-month-daynum">${Number(d.slice(8, 10))}</span>
+                  ${canBook ? `<button type="button" class="sec" style="padding:1px 6px;font-size:0.7rem;min-height:22px;line-height:1" title="Schedule on ${d}" onclick="event.stopPropagation();act.openSlotQuickBook('${d}','09:00','12:00',null)">+</button>` : ''}
+                </div>
+                ${hols.length ? `<div style="font-size:0.67rem;font-weight:700;color:#b91c1c;background:#fef2f2;padding:2px 4px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">⚠️ ${esc(hols[0].label)}</div>` : ''}
+                ${dayEvents.slice(0, 3).map((ev) => `
+                  <div class="cal-month-chip st-${ev.derived_status || ev.status || 'scheduled'}"
+                       onclick="event.stopPropagation();act.openAppointmentDetailModal(${ev.id})"
+                       title="${esc(ev.client)} · ${calFmtShortTime(String(ev.start).slice(11, 16))} · ${esc(ev.staff)}">
+                    ${ev.series_id ? '🔁 ' : ''}${calFmtShortTime(String(ev.start).slice(11, 16))} ${esc(ev.client)}
+                  </div>
+                `).join('')}
+                ${dayEvents.length > 3 ? `<div style="font-size:0.7rem;font-weight:700;color:var(--primary);padding-left:4px">+${dayEvents.length - 3} more</div>` : ''}
+                <div class="cal-month-dots">
+                  ${dayEvents.slice(0, 5).map(() => '<span class="cal-month-dot"></span>').join('')}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Selected Day Drilldown Below Month Grid (great for both mobile and desktop quick review) -->
+      <div class="card" style="margin-bottom:0">
+        <div class="flex-between" style="margin-bottom:10px">
+          <div>
+            <h3 style="margin:0">📅 ${focusDateObj.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</h3>
+            <div style="font-size:0.8rem;color:var(--slate-500)">${selectedDayAppts.length} scheduled appointment${selectedDayAppts.length === 1 ? '' : 's'} on selected date</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem;min-height:34px" onclick="act.setCalDate('${focusDate}','day')">Open Hourly Day View →</button>
+            ${canBook ? `<button type="button" class="ok" style="padding:6px 10px;font-size:0.78rem;min-height:34px" onclick="act.openSlotQuickBook('${focusDate}','09:00','12:00',null)">+ Book on Date</button>` : ''}
+          </div>
+        </div>
+        ${selectedDayAppts.length
+          ? selectedDayAppts.map((x) => calRenderAgendaCard(x)).join('')
+          : '<div style="padding:14px 8px;color:var(--slate-500);font-size:0.86rem">No appointments on this date. Click <b>+ Book on Date</b> or <b>🔁 Recurring Schedule</b> to plan ahead.</div>'}
+      </div>`;
+  }
+
+  // 4. AGENCY / STAFF COMPARISON VIEW (Admin / BCBA / Owner)
+  else if (scheduleViewMode === 'agency' && canManage) {
+    const visibleStaff = staff.filter((s) => {
+      if (scheduleStaffFilter === 'RBT_ONLY') return s.role === 'RBT';
+      if (scheduleStaffFilter === 'BCBA_ONLY') return s.role === 'BCBA';
+      if (!['ALL', 'RBT_ONLY', 'BCBA_ONLY'].includes(scheduleStaffFilter)) return String(s.id) === String(scheduleStaffFilter);
+      return ['RBT', 'BCBA'].includes(s.role);
+    });
+    const agencyCols = visibleStaff.length ? visibleStaff : staff;
+    const minWidthPx = Math.max(700, 64 + agencyCols.length * 185);
+    const dow = String(calWeekday(focusDate));
+
+    calendarBodyHtml = `
+      <!-- Desktop / Tablet Side-by-Side Multi-Clinician Grid -->
+      <div class="cal-grid-card cal-desktop-only">
+        <div class="cal-grid-scroll">
+          <div style="min-width:${minWidthPx}px">
+            <div class="cal-grid-header" style="grid-template-columns:64px repeat(${agencyCols.length}, minmax(170px,1fr))">
+              <div class="cal-grid-gutter-hd">Time</div>
+              ${agencyCols.map((st) => {
+                const stAppts = filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === focusDate && Number(x.user_id) === Number(st.id));
+                const bookedMin = stAppts.filter((x) => !['cancelled', 'paused'].includes(x.derived_status))
+                  .reduce((s, x) => s + Math.max(0, calParseMin(String(x.end || '').slice(11, 16)) - calParseMin(String(x.start || '').slice(11, 16))), 0);
+                const av = cfg.staffAvailability[String(st.id)];
+                const wh = av && av.workingHours ? av.workingHours[dow] : null;
+                const whLabel = wh && wh.enabled ? `${calFmtShortTime(wh.start)}–${calFmtShortTime(wh.end)}` : 'Off today';
+                return `
+                  <div class="cal-col-hd">
+                    <div style="font-weight:800;font-size:0.86rem;color:var(--slate-900);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st.name)}</div>
+                    <div style="margin-top:2px"><span class="badge p" style="font-size:0.66rem;padding:2px 6px">${esc(st.role)}</span> <span style="font-size:0.72rem;color:var(--slate-600)">${(bookedMin / 60).toFixed(1)}h</span></div>
+                    <div class="cal-col-meta">Hours: ${whLabel}</div>
+                  </div>`;
+              }).join('')}
+            </div>
+            <div class="cal-grid-body" style="grid-template-columns:64px repeat(${agencyCols.length}, minmax(170px,1fr))">
+              ${timeGutter}
+              ${agencyCols.map((st) => calRenderTimeColumn({
+                dateStr: focusDate,
+                events: filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === focusDate && Number(x.user_id) === Number(st.id)),
+                staffAvail: cfg.staffAvailability[String(st.id)],
+                holidays: cfg.holidays,
+                slotStaffId: st.id,
+                canBook: true,
+                isToday: focusDate === todayIso,
+                showStaffName: false
+              })).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Phone Stacked Clinician Cards -->
+      <div class="cal-mobile-only">
+        ${agencyCols.map((st) => {
+          const stAppts = filteredAppts
+            .filter((x) => String(x.start || '').slice(0, 10) === focusDate && Number(x.user_id) === Number(st.id))
+            .sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+          const av = cfg.staffAvailability[String(st.id)];
+          const wh = av && av.workingHours ? av.workingHours[dow] : null;
+          return `
+            <div class="card">
+              <div class="flex-between" style="margin-bottom:8px">
+                <div>
+                  <strong>${esc(st.name)}</strong> <span class="badge p">${esc(st.role)}</span>
+                  <div style="font-size:0.76rem;color:var(--slate-500)">Working Hours: ${wh && wh.enabled ? `${calFmt12(wh.start)} – ${calFmt12(wh.end)}` : 'Not scheduled today'}</div>
+                </div>
+                <button type="button" class="ok" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.openSlotQuickBook('${focusDate}','09:00','12:00',${st.id})">+ Book</button>
+              </div>
+              ${stAppts.length
+                ? stAppts.map((x) => calRenderAgendaCard(x)).join('')
+                : '<div style="font-size:0.82rem;color:var(--slate-500);padding:8px 4px">✓ Completely open during working hours</div>'}
+            </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  const activeSeriesCount = new Set(allAppts.filter((x) => x.series_id && x.derived_status !== 'cancelled').map((x) => x.series_id)).size;
+
+  return `
+  <div class="cal-shell">
+    <div class="page-header" style="margin-bottom:0">
+      <div>
+        <h1>${me.role === 'RBT' ? 'My Daily & Clinical Calendar' : 'Agency Scheduling & Recurring Calendar'}</h1>
+        <p class="page-sub">${me.role === 'RBT'
+          ? 'View your assigned appointments by Day, Week, or Month. Click any session to open client vitals, goals, or start live data collection.'
+          : `Single source of truth across all clinicians & clients (${allAppts.length} appointments · ${activeSeriesCount} active recurring series). Click any open time slot to book, or click any appointment for client profile & series controls.`}</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${canManage ? `
+          <button type="button" class="ok" onclick="act.openRecurringScheduleModal()">🔁 + Recurring Schedule</button>
+          <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openFindAvailabilityModal()">🔍 Find Availability</button>
+          <button type="button" class="sec" onclick="act.openScheduleAvailabilityModal()">🕒 Hours & Holidays</button>
+        ` : ''}
+        ${canBook ? `
+          <button type="button" class="sec" onclick="scheduleShowQuickForm=!scheduleShowQuickForm;render()">${scheduleShowQuickForm ? '✕ Close Quick Form' : '+ Single Session'}</button>
+        ` : ''}
+      </div>
     </div>
-  `).join('') || '<div class="card">No appointments scheduled for this filter.</div>'}`;
+
+    ${notifBarHtml}
+
+    <div class="cal-toolbar">
+      <div class="cal-toolbar-row">
+        <div class="cal-view-pills ${!canManage ? 'rbt-pills' : ''}">
+          <button type="button" class="cal-view-pill ${scheduleViewMode === 'day' ? 'active' : ''}" onclick="act.setCalView('day')">Day</button>
+          <button type="button" class="cal-view-pill ${scheduleViewMode === 'week' ? 'active' : ''}" onclick="act.setCalView('week')">Week</button>
+          <button type="button" class="cal-view-pill ${scheduleViewMode === 'month' ? 'active' : ''}" onclick="act.setCalView('month')">Month</button>
+          ${canManage ? `<button type="button" class="cal-view-pill ${scheduleViewMode === 'agency' ? 'active' : ''}" onclick="act.setCalView('agency')">👥 Agency</button>` : ''}
+        </div>
+
+        <div class="cal-nav-group">
+          <button type="button" class="sec" style="padding:6px 11px;min-height:34px" onclick="act.shiftCalPeriod(-1)" title="Previous">‹</button>
+          <button type="button" class="sec" style="padding:6px 12px;min-height:34px;font-weight:700" onclick="act.setCalDate('${todayIso}')">Today</button>
+          <button type="button" class="sec" style="padding:6px 11px;min-height:34px" onclick="act.shiftCalPeriod(1)" title="Next">›</button>
+          <span class="cal-period-title">${esc(periodTitle)}</span>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="date" value="${esc(focusDate)}" style="margin:0;width:auto;min-height:34px;padding:5px 8px" onchange="act.setCalDate(this.value)" title="Jump to any date">
+          ${canManage ? `
+            <select style="margin:0;width:auto;min-width:170px;min-height:34px;padding:5px 8px;background:#fff" onchange="scheduleStaffFilter=this.value;render()">
+              <option value="ALL" ${scheduleStaffFilter === 'ALL' ? 'selected' : ''}>👥 All Clinicians</option>
+              <option value="RBT_ONLY" ${scheduleStaffFilter === 'RBT_ONLY' ? 'selected' : ''}>👨‍⚕️ RBTs Only</option>
+              <option value="BCBA_ONLY" ${scheduleStaffFilter === 'BCBA_ONLY' ? 'selected' : ''}>👩‍⚕️ BCBAs Only</option>
+              ${staff.map((s) => `<option value="${s.id}" ${String(scheduleStaffFilter) === String(s.id) ? 'selected' : ''}>${esc(s.name)} (${s.role})</option>`).join('')}
+            </select>
+          ` : ''}
+          <select style="margin:0;width:auto;min-width:150px;min-height:34px;padding:5px 8px;background:#fff" onchange="scheduleClientFilter=this.value;render()">
+            <option value="ALL" ${scheduleClientFilter === 'ALL' ? 'selected' : ''}>👧 All Clients</option>
+            ${clients.map((c) => `<option value="${c.id}" ${String(scheduleClientFilter) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+          </select>
+          <label style="display:inline-flex;align-items:center;gap:5px;margin:0;font-size:0.78rem;color:var(--slate-600);cursor:pointer;white-space:nowrap">
+            <input type="checkbox" style="width:auto;margin:0" ${scheduleShowCancelled ? 'checked' : ''} onchange="scheduleShowCancelled=this.checked;render()"> Show Cancelled
+          </label>
+        </div>
+      </div>
+
+      <div class="cal-legend-row">
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#0f766e"></span>Scheduled</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Live Session</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#334155"></span>Completed</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#d97706"></span>Paused / Unavailable</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#ffffff;border:1px solid #cbd5e1"></span>Open Working Hours</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#e2e8f0"></span>Off Hours</span>
+        <span class="cal-legend-item">🔁 Recurring Series</span>
+      </div>
+    </div>
+
+    ${quickDrawerHtml}
+
+    ${calendarBodyHtml}
+  </div>`;
 }
 
 let timer = null;
@@ -11026,70 +11550,690 @@ function renderModal() {
     </div>`;
   }
   if (activeModal.type === 'schedule_rbt') {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = calTodayIso();
+    const defaultDate = activeModal.date || scheduleSelectedDate || todayIso;
+    const defaultStartTime = activeModal.startTime || '09:00';
+    const defaultEndTime = activeModal.endTime || '12:00';
     const staffList = activeModal.staffList || [];
     const clientList = activeModal.clientList || [];
     const rbts = staffList.filter((s) => s.role === 'RBT');
     const bcbas = staffList.filter((s) => s.role === 'BCBA');
-    const defaultRbtId = rbts.length ? rbts[0].id : (staffList[0] ? staffList[0].id : 4);
+    const defaultRbtId = activeModal.staffId
+      ? Number(activeModal.staffId)
+      : (me && me.role === 'RBT' ? me.id : (rbts.length ? rbts[0].id : (staffList[0] ? staffList[0].id : 4)));
     const matchedClient = activeModal.clientId
       ? clientList.find((c) => Number(c.id) === Number(activeModal.clientId))
       : (activeModal.clientName ? clientList.find((c) => (c.name || '').toLowerCase() === String(activeModal.clientName).toLowerCase()) : clientList[0]);
     const selectedClientId = matchedClient ? matchedClient.id : (activeModal.clientId || (clientList[0] && clientList[0].id) || 1);
+    const canManage = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role);
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
-      <div class="modal-card" style="max-width:600px;width:95%">
+      <div class="modal-card" style="max-width:620px;width:95%">
         <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:14px">
           <div>
-            <span class="badge p">Assign & Schedule RBT Appointment</span>
-            <h3 style="margin:4px 0 0">📅 Schedule RBT Session${activeModal.clientName ? ` for ${esc(activeModal.clientName)}` : ''}</h3>
+            <span class="badge p">Single Appointment · Conflict-Checked</span>
+            <h3 style="margin:4px 0 0">📅 Schedule Session${activeModal.clientName ? ` for ${esc(activeModal.clientName)}` : ''}</h3>
           </div>
-          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+          <div style="display:flex;gap:6px;align-items:center">
+            ${canManage ? `<button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem;border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openRecurringScheduleModal(${selectedClientId}, '${esc(activeModal.clientName || '')}', { user_id: ${defaultRbtId}, start_date: '${esc(defaultDate)}', start_time: '${esc(defaultStartTime)}', end_time: '${esc(defaultEndTime)}' })">🔁 Make Recurring →</button>` : ''}
+            <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+          </div>
         </div>
 
         <div style="background:var(--slate-50);padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200);margin-bottom:14px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
             <span style="font-size:0.78rem;font-weight:700;color:var(--slate-600)">1-Click Shift Window Presets:</span>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setModalApptWindow('${todayIso}T09:00','${todayIso}T12:00')">☀️ 9:00 AM–12:00 PM</button>
-              <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setModalApptWindow('${todayIso}T12:30','${todayIso}T15:30')">🌤️ 12:30 PM–3:30 PM</button>
-              <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setModalApptWindow('${todayIso}T15:30','${todayIso}T17:30')">🌇 3:30 PM–5:30 PM</button>
+              <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setModalApptWindow('${defaultDate}T09:00','${defaultDate}T12:00')">☀️ 9:00–12:00</button>
+              <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setModalApptWindow('${defaultDate}T12:30','${defaultDate}T15:30')">🌤️ 12:30–3:30</button>
+              <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.setModalApptWindow('${defaultDate}T15:30','${defaultDate}T17:30')">🌇 3:30–5:30</button>
             </div>
           </div>
         </div>
 
-        <label>Select Client</label>
-        <select id="m_sched_client">
-          ${clientList.map((c) => `<option value="${c.id}" ${Number(c.id) === Number(selectedClientId) ? 'selected' : ''}>👧 ${esc(c.name)} (${esc(c.diagnosis || 'ABA Therapy')})</option>`).join('')}
-        </select>
-
-        <label>Select RBT / Clinician</label>
-        <select id="m_sched_rbt">
-          ${rbts.length ? `<optgroup label="RBTs — Direct Therapy (CPT 97153)">${rbts.map((s) => `<option value="${s.id}" ${s.id === defaultRbtId ? 'selected' : ''}>👨‍⚕️ ${esc(s.name)} (RBT)</option>`).join('')}</optgroup>` : ''}
-          ${bcbas.length ? `<optgroup label="BCBAs — Supervision & Direction (CPT 97155)">${bcbas.map((s) => `<option value="${s.id}">👩‍⚕️ ${esc(s.name)} (BCBA)</option>`).join('')}</optgroup>` : ''}
-        </select>
+        <div class="row">
+          <div>
+            <label>Select Client</label>
+            <select id="m_sched_client">
+              ${clientList.map((c) => `<option value="${c.id}" ${Number(c.id) === Number(selectedClientId) ? 'selected' : ''}>👧 ${esc(c.name)} (${esc(c.diagnosis || 'ABA Therapy')})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Assign RBT / Clinician</label>
+            <select id="m_sched_rbt">
+              ${rbts.length ? `<optgroup label="RBTs — Direct Therapy (CPT 97153)">${rbts.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(defaultRbtId) ? 'selected' : ''}>👨‍⚕️ ${esc(s.name)} (RBT)</option>`).join('')}</optgroup>` : ''}
+              ${bcbas.length ? `<optgroup label="BCBAs — Supervision & Direction (CPT 97155)">${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(defaultRbtId) ? 'selected' : ''}>👩‍⚕️ ${esc(s.name)} (BCBA)</option>`).join('')}</optgroup>` : ''}
+            </select>
+          </div>
+        </div>
 
         <div class="row">
           <div>
             <label>Start Date & Time</label>
-            <input id="m_sched_start" type="datetime-local" value="${todayIso}T09:00">
+            <input id="m_sched_start" type="datetime-local" value="${esc(defaultDate)}T${esc(defaultStartTime)}">
           </div>
           <div>
             <label>End Date & Time</label>
-            <input id="m_sched_end" type="datetime-local" value="${todayIso}T12:00">
+            <input id="m_sched_end" type="datetime-local" value="${esc(defaultDate)}T${esc(defaultEndTime)}">
           </div>
         </div>
 
-        <label>Treatment Setting</label>
-        <select id="m_sched_setting">
-          <option value="Clinic">Clinic</option>
-          <option value="Home">Home</option>
-          <option value="School">School</option>
-        </select>
+        <div class="row">
+          <div>
+            <label>Treatment Setting</label>
+            <select id="m_sched_setting" onchange="const bEl=document.getElementById('m_sched_buffer');if(bEl)bEl.value=['Home','School','Community'].includes(this.value)?15:0;">
+              <option value="Clinic">Clinic (0 min buffer)</option>
+              <option value="Home">Home (15 min travel buffer)</option>
+              <option value="School">School (15 min travel buffer)</option>
+              <option value="Telehealth">Telehealth (0 min buffer)</option>
+              <option value="Community">Community (15 min travel buffer)</option>
+            </select>
+          </div>
+          <div>
+            <label>Travel / Transition Buffer (min)</label>
+            <input id="m_sched_buffer" type="number" min="0" max="90" step="5" value="0">
+          </div>
+          <div>
+            <label>Supervising BCBA (Optional)</label>
+            <select id="m_sched_bcba">
+              <option value="">— None —</option>
+              ${bcbas.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
 
-        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--slate-200)">
+        <label>Session Notes / Scheduling Instructions (Optional)</label>
+        <input id="m_sched_notes" type="text" placeholder="e.g., Bring visual schedule binder, parent check-in at end">
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--slate-200)">
           <button class="sec" onclick="act.closeModal()">Cancel</button>
-          <button class="ok" onclick="act.submitScheduleRbtModal(${selectedClientId})">✓ Assign & Schedule RBT Session</button>
+          <button class="ok" onclick="act.submitScheduleRbtModal(${selectedClientId})">✓ Save Appointment</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'appt_detail') {
+    const d = activeModal.detail || {};
+    const ap = d.appointment || {};
+    const c = d.client || {};
+    const sess = d.session || null;
+    const goals = d.activeGoals || [];
+    const plans = d.approvedPlans || [];
+    const auth = d.authSummary || {};
+    const series = d.seriesSummary || null;
+    const staffList = activeModal.staffList || [];
+    const rbts = staffList.filter((s) => s.role === 'RBT');
+    const bcbas = staffList.filter((s) => s.role === 'BCBA');
+    const canManage = Boolean(d.canManageAgency);
+    const st = ap.derived_status || ap.status || 'scheduled';
+    const apDate = String(ap.start || '').slice(0, 10);
+    const apStartTime = String(ap.start || '').slice(11, 16) || '09:00';
+    const apEndTime = String(ap.end || '').slice(11, 16) || '12:00';
+    const durMin = Math.max(0, calParseMin(apEndTime) - calParseMin(apStartTime));
+    const estUnits = Math.floor((durMin + 7) / 15);
+    const editScope = activeModal.editScope || 'single';
+
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:740px;width:96%">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:14px;gap:10px">
+          <div style="min-width:0">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
+              ${calStatusBadge(st)}
+              ${series ? `<span class="badge p">🔁 Recurring Series · ${series.active_occurrences}/${series.total_occurrences} active (${esc(series.first_date)} → ${esc(series.last_date)})</span>` : '<span class="badge">Single Appointment</span>'}
+            </div>
+            <h2 style="margin:2px 0 0;font-size:1.35rem">${esc(c.name || ap.client || 'Client')}</h2>
+            <div style="font-size:0.84rem;color:var(--slate-600);margin-top:2px">
+              📅 ${apDate ? new Date(apDate + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }) : ''} ·
+              <b>${calFmt12(apStartTime)} – ${calFmt12(apEndTime)}</b> (${(durMin / 60).toFixed(1)} hrs · ~${estUnits} units)
+            </div>
+          </div>
+          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <!-- Primary Clinical Workflow Bar -->
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;padding:12px;background:linear-gradient(135deg,#f0fdfa,#ecfeff);border:1.5px solid #5eead4;border-radius:12px">
+          ${st !== 'cancelled' && st !== 'paused' ? `
+            <button type="button" class="ok" style="font-weight:700" onclick="activeModal=null;act.start(${ap.id}, ${ap.client_id}, '${esc(c.name || ap.client)}', '${esc(ap.setting)}', '${esc(ap.start)}', '${esc(ap.end)}', ${ap.user_id})">
+              ${sess ? (sess.end ? '📝 Open Completed Session & SOAP Note' : '⚡ Resume Live Session Cockpit') : '▶ Start Live Session Now'}
+            </button>
+          ` : ''}
+          <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="activeModal=null;go('client', ${ap.client_id})">
+            👧 Open Full Client Profile →
+          </button>
+          ${sess ? `<span class="badge" style="align-self:center">Session #${sess.id} · Note: <b>${esc(sess.note_status || 'none')}</b></span>` : ''}
+        </div>
+
+        <!-- Clinical & Appointment Snapshot Grid -->
+        <div class="row" style="margin-bottom:12px">
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px">
+            <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Appointment Details</div>
+            <div style="font-size:0.84rem;line-height:1.6">
+              <div><b>Assigned Clinician:</b> ${esc((d.assignedStaff && d.assignedStaff.name) || ap.staff || 'Unassigned')} (${esc(ap.role || 'RBT')})</div>
+              <div><b>Supervising BCBA:</b> ${esc((d.supervisingBcba && d.supervisingBcba.name) || 'Not assigned')}</div>
+              <div><b>Location / Setting:</b> ${esc(ap.setting || 'Clinic')} ${Number(ap.buffer_min) > 0 ? `<span class="badge">+${Number(ap.buffer_min)}m travel buffer</span>` : ''}</div>
+              ${ap.notes ? `<div><b>Notes:</b> ${esc(ap.notes)}</div>` : ''}
+              <div style="font-size:0.74rem;color:var(--slate-500);margin-top:4px">Audit: ${ap.created_by ? `Created by ${esc(ap.created_by)}` : 'System'}${ap.updated_by ? ` · Updated by ${esc(ap.updated_by)}` : ''}</div>
+            </div>
+          </div>
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px">
+            <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Clinical Readiness & Auth</div>
+            <div style="font-size:0.84rem;line-height:1.55">
+              <div><b>Communication:</b> ${esc(c.communication || 'Verbal')}</div>
+              <div><b>Reinforcers:</b> ${esc(c.reinforcers || 'See profile')}</div>
+              <div><b>Active Goals:</b> ${goals.length} ${goals.length ? `<span style="color:var(--slate-600)">(${goals.slice(0, 2).map((g) => esc(g.title)).join(', ')}${goals.length > 2 ? '…' : ''})</span>` : ''}</div>
+              <div><b>Approved BIPs:</b> ${plans.length} ${plans.length ? `<span style="color:var(--slate-600)">(${plans.map((p) => esc(p.behavior)).join(', ')})</span>` : ''}</div>
+              <div style="margin-top:4px">
+                ${auth.hasConfirmedAuth
+                  ? `<span class="tag ${auth.remainingUnits < estUnits ? 'draft' : 'approved'}">Auth: ${auth.remainingUnits} / ${auth.totalAuthorizedUnits} units left</span>`
+                  : `<span class="tag draft">⚠️ No confirmed payer authorization on file</span>`}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        ${canManage ? `
+        <div style="border-top:1.5px solid var(--slate-200);padding-top:12px;margin-top:8px">
+          <h4 style="margin:0 0 8px">✏️ Modify, Reassign, Pause or Extend Schedule</h4>
+          ${series ? `
+            <div class="cal-scope-box">
+              <div style="font-size:0.76rem;font-weight:800;text-transform:uppercase;color:#0f766e">Recurring Edit Scope — Apply changes to:</div>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="single" ${editScope === 'single' ? 'checked' : ''} onchange="activeModal.editScope='single';render()"> This appointment only (${esc(apDate)})</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="following" ${editScope === 'following' ? 'checked' : ''} onchange="activeModal.editScope='following';render()"> This and following appointments (${esc(apDate)} → ${esc(series.last_date)})</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="all" ${editScope === 'all' ? 'checked' : ''} onchange="activeModal.editScope='all';render()"> Entire recurring series (${series.total_occurrences} occurrences)</label>
+            </div>
+          ` : ''}
+
+          <div class="row">
+            ${editScope === 'single' ? `
+              <div>
+                <label>Date</label>
+                <input id="m_det_date" type="date" value="${esc(apDate)}">
+              </div>
+            ` : ''}
+            <div>
+              <label>Start Time</label>
+              <input id="m_det_start" type="time" value="${esc(apStartTime)}">
+            </div>
+            <div>
+              <label>End Time</label>
+              <input id="m_det_end" type="time" value="${esc(apEndTime)}">
+            </div>
+            <div>
+              <label>Status</label>
+              <select id="m_det_status">
+                <option value="scheduled" ${ap.status === 'scheduled' || !ap.status ? 'selected' : ''}>Scheduled (Active)</option>
+                <option value="paused" ${ap.status === 'paused' ? 'selected' : ''}>Paused (Hold Series)</option>
+                <option value="cancelled" ${ap.status === 'cancelled' ? 'selected' : ''}>Cancelled</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row">
+            <div>
+              <label>Assigned RBT / Clinician</label>
+              <select id="m_det_staff">
+                ${rbts.length ? `<optgroup label="RBTs">${rbts.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(ap.user_id) ? 'selected' : ''}>${esc(s.name)} (RBT)</option>`).join('')}</optgroup>` : ''}
+                ${bcbas.length ? `<optgroup label="BCBAs & Supervisors">${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(ap.user_id) ? 'selected' : ''}>${esc(s.name)} (${esc(s.role)})</option>`).join('')}</optgroup>` : ''}
+              </select>
+            </div>
+            <div>
+              <label>Supervising BCBA</label>
+              <select id="m_det_bcba">
+                <option value="">— None —</option>
+                ${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(ap.bcba_id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label>Setting</label>
+              <select id="m_det_setting">
+                ${['Clinic', 'Home', 'School', 'Telehealth', 'Community'].map((loc) => `<option value="${loc}" ${ap.setting === loc ? 'selected' : ''}>${loc}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label>Buffer (min)</label>
+              <input id="m_det_buffer" type="number" min="0" max="90" step="5" value="${Number(ap.buffer_min) || 0}">
+            </div>
+          </div>
+
+          <label>Notes</label>
+          <input id="m_det_notes" type="text" value="${esc(ap.notes || '')}" placeholder="Scheduling or session prep note">
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="bad" style="padding:7px 11px;font-size:0.78rem" onclick="act.deleteAppointmentScoped(${ap.id})">🗑️ Delete (${editScope})</button>
+              <button type="button" class="sec" style="padding:7px 11px;font-size:0.78rem" onclick="act.extendAppointmentSeries(${ap.id}, 1)">+1 Mo Extend</button>
+              <button type="button" class="sec" style="padding:7px 11px;font-size:0.78rem" onclick="act.extendAppointmentSeries(${ap.id}, 3)">+3 Mo Extend</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="sec" onclick="act.closeModal()">Close</button>
+              <button type="button" class="ok" onclick="act.saveAppointmentDetail(${ap.id})">💾 Save Changes</button>
+            </div>
+          </div>
+        </div>` : `
+        <div style="display:flex;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Close</button>
+        </div>`}
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'recurring_schedule') {
+    const dr = activeModal.draft || {};
+    const staffList = activeModal.staffList || [];
+    const clientList = activeModal.clientList || [];
+    const rbts = staffList.filter((s) => s.role === 'RBT');
+    const bcbas = staffList.filter((s) => s.role === 'BCBA');
+    const selectedDays = Array.isArray(dr.days_of_week) ? dr.days_of_week.map(Number) : [1, 3, 5];
+    const prev = activeModal.preview || null;
+    const dayTimes = dr.day_times || {};
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:780px;width:96%">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:14px">
+          <div>
+            <span class="badge p">Client-Based Recurring Schedule Builder</span>
+            <h3 style="margin:4px 0 0">🔁 Build Recurring Therapy Series (Weeks or Months Ahead)</h3>
+          </div>
+          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Client</label>
+            <select id="m_rec_client" onchange="act.syncRecurringDraft()">
+              ${clientList.map((c) => `<option value="${c.id}" ${Number(c.id) === Number(dr.client_id) ? 'selected' : ''}>👧 ${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Assigned Clinician (RBT / BCBA)</label>
+            <select id="m_rec_staff" onchange="act.syncRecurringDraft()">
+              ${rbts.length ? `<optgroup label="RBTs — Direct Therapy (97153)">${rbts.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(dr.user_id) ? 'selected' : ''}>👨‍⚕️ ${esc(s.name)} (RBT)</option>`).join('')}</optgroup>` : ''}
+              ${bcbas.length ? `<optgroup label="BCBAs — Supervision (97155)">${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(dr.user_id) ? 'selected' : ''}>👩‍⚕️ ${esc(s.name)} (BCBA)</option>`).join('')}</optgroup>` : ''}
+            </select>
+          </div>
+          <div>
+            <label>Supervising BCBA (Optional)</label>
+            <select id="m_rec_bcba" onchange="act.syncRecurringDraft()">
+              <option value="">— Optional —</option>
+              ${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(dr.bcba_id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div style="margin-top:6px">
+          <div class="flex-between" style="gap:8px;flex-wrap:wrap">
+            <label style="margin:0">Days of Week</label>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.setRecurringDays([1,3,5])">Mon/Wed/Fri</button>
+              <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.setRecurringDays([2,4])">Tue/Thu</button>
+              <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.setRecurringDays([1,2,3,4,5])">Mon–Fri</button>
+            </div>
+          </div>
+          <div class="cal-dow-picker">
+            ${[1, 2, 3, 4, 5, 6, 0].map((dow) => {
+              const on = selectedDays.includes(dow);
+              return `<button type="button" class="cal-dow-btn ${on ? 'checked' : ''}" onclick="act.toggleRecurringDay(${dow})">${on ? '✓ ' : ''}${CAL_DOW_SHORT[dow]}</button>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Default Start Time</label>
+            <input id="m_rec_start_time" type="time" value="${esc(dr.start_time || '09:00')}" onchange="act.syncRecurringDraft()">
+          </div>
+          <div>
+            <label>Default End Time</label>
+            <input id="m_rec_end_time" type="time" value="${esc(dr.end_time || '12:00')}" onchange="act.syncRecurringDraft()">
+          </div>
+          <div>
+            <label>Repeat Frequency</label>
+            <select id="m_rec_interval" onchange="act.syncRecurringDraft()">
+              <option value="1" ${Number(dr.interval_weeks || 1) === 1 ? 'selected' : ''}>Every Week</option>
+              <option value="2" ${Number(dr.interval_weeks) === 2 ? 'selected' : ''}>Every 2 Weeks (Bi-Weekly)</option>
+            </select>
+          </div>
+        </div>
+
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--primary-dark);cursor:pointer;margin:4px 0 8px">
+          <input type="checkbox" style="width:auto;margin:0" ${dr.use_per_day_times ? 'checked' : ''} onchange="act.syncRecurringDraft();activeModal.draft.use_per_day_times=this.checked;activeModal.preview=null;render()">
+          Customize different start/end times per weekday (e.g., Mon/Wed afternoon, Tue/Thu morning)
+        </label>
+
+        ${dr.use_per_day_times && selectedDays.length ? `
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px;margin-bottom:10px">
+            ${selectedDays.map((dow) => {
+              const ov = dayTimes[String(dow)] || {};
+              return `
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                  <strong style="width:46px;font-size:0.82rem">${CAL_DOW_SHORT[dow]}</strong>
+                  <input id="m_rec_dt_s_${dow}" type="time" style="width:auto;margin:0" value="${esc(ov.start || dr.start_time || '09:00')}" onchange="act.syncRecurringDraft()">
+                  <span>to</span>
+                  <input id="m_rec_dt_e_${dow}" type="time" style="width:auto;margin:0" value="${esc(ov.end || dr.end_time || '12:00')}" onchange="act.syncRecurringDraft()">
+                </div>`;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        <div class="row">
+          <div>
+            <label>Effective Start Date</label>
+            <input id="m_rec_start_date" type="date" value="${esc(dr.start_date || calTodayIso())}" onchange="act.syncRecurringDraft()">
+          </div>
+          <div>
+            <div class="flex-between" style="gap:4px">
+              <label style="margin:0">End Date</label>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="sec" style="padding:2px 6px;font-size:0.7rem;min-height:22px" onclick="act.setRecurringHorizon(1)">+1M</button>
+                <button type="button" class="sec" style="padding:2px 6px;font-size:0.7rem;min-height:22px" onclick="act.setRecurringHorizon(3)">+3M</button>
+                <button type="button" class="sec" style="padding:2px 6px;font-size:0.7rem;min-height:22px" onclick="act.setRecurringHorizon(6)">+6M</button>
+              </div>
+            </div>
+            <input id="m_rec_end_date" type="date" value="${esc(dr.end_date || calAddDays(calTodayIso(), 90))}" onchange="act.syncRecurringDraft()">
+          </div>
+          <div>
+            <label>Location / Setting</label>
+            <select id="m_rec_setting" onchange="const b=document.getElementById('m_rec_buffer');if(b)b.value=['Home','School','Community'].includes(this.value)?15:0;act.syncRecurringDraft();">
+              ${['Clinic', 'Home', 'School', 'Telehealth', 'Community'].map((loc) => `<option value="${loc}" ${(dr.setting || 'Clinic') === loc ? 'selected' : ''}>${loc}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Travel Buffer (min)</label>
+            <input id="m_rec_buffer" type="number" min="0" max="90" step="5" value="${Number(dr.buffer_min) || 0}" onchange="act.syncRecurringDraft()">
+          </div>
+        </div>
+
+        <label>Recurring Series Notes (Optional)</label>
+        <input id="m_rec_notes" type="text" value="${esc(dr.notes || '')}" placeholder="e.g., After-school home therapy block — confirm caregiver signature" onchange="act.syncRecurringDraft()">
+
+        ${prev ? `
+          <div style="margin-top:12px;padding:12px;border-radius:12px;background:#f8fafc;border:1.5px solid var(--primary)">
+            <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+              <strong style="font-size:0.94rem;color:var(--slate-900)">📋 Conflict, Holiday & Authorization Preview</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <span class="tag approved">✓ ${prev.cleanCount} Open Dates</span>
+                ${prev.conflictCount > 0 ? `<span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">⚠️ ${prev.conflictCount} Conflicts / Holidays</span>` : ''}
+                <span class="badge p">~${prev.totalProjectedUnits} units total</span>
+              </div>
+            </div>
+
+            ${prev.authSummary && !prev.authSummary.hasConfirmedAuth ? `
+              <div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;padding:8px 10px;border-radius:8px;font-size:0.8rem;margin-bottom:8px">
+                ⚠️ <b>Unconfirmed Authorization Notice:</b> This client does not currently have confirmed payer authorization units on file. Future scheduled sessions are NOT represented as payer-approved until authorization is entered.
+              </div>
+            ` : (prev.authSummary && prev.authSummary.exceedsApproved ? `
+              <div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;padding:8px 10px;border-radius:8px;font-size:0.8rem;margin-bottom:8px">
+                ⚠️ <b>Authorization Burn-Down Warning:</b> Booking ${prev.cleanCount} sessions (${prev.totalProjectedUnits} units) brings projected usage to <b>${prev.authSummary.projectedTotalAfterSeries} / ${prev.authSummary.totalAuthorizedUnits}</b> confirmed units. Future dates beyond approved units require re-authorization.
+              </div>
+            ` : (prev.authSummary ? `
+              <div style="background:#f0fdf4;border:1px solid #86efac;color:#166534;padding:7px 10px;border-radius:8px;font-size:0.8rem;margin-bottom:8px">
+                ✓ <b>Authorization Covered:</b> Projected total (${prev.authSummary.projectedTotalAfterSeries} / ${prev.authSummary.totalAuthorizedUnits} approved units) stays within confirmed authorization.
+              </div>
+            ` : ''))}
+
+            <div class="cal-preview-list">
+              ${(prev.occurrences || []).map((occ) => `
+                <div class="cal-preview-row ${occ.ok ? '' : 'is-conflict'}">
+                  <div>
+                    <b>${esc(occ.date)}</b> (${CAL_DOW_SHORT[occ.weekday]}) · <span style="font-family:var(--font-mono)">${calFmt12(occ.start_time)} – ${calFmt12(occ.end_time)}</span>
+                    ${!occ.ok ? `<div style="color:#b91c1c;font-size:0.78rem;margin-top:2px">⚠️ ${(occ.conflicts || []).map((c) => esc(c.message)).join(' · ')}</div>` : ''}
+                  </div>
+                  <div style="flex-shrink:0">
+                    ${occ.ok
+                      ? `<span class="tag approved">✓ Open (${occ.units}u)</span>`
+                      : `<span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">Skipped</span>`}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Cancel</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.previewRecurringSchedule()">🔍 ${prev ? 'Re-Check Availability' : 'Preview & Check Availability →'}</button>
+            ${prev && prev.cleanCount > 0 ? `
+              <button type="button" class="ok" style="font-weight:700" onclick="act.publishRecurringSchedule()">
+                ✓ Confirm & Publish ${prev.cleanCount} Session${prev.cleanCount === 1 ? '' : 's'}${prev.conflictCount ? ` (Skip ${prev.conflictCount} Conflicts)` : ''}
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'find_availability') {
+    const f = activeModal.form || {};
+    const clientList = activeModal.clientList || [];
+    const selectedDays = Array.isArray(f.days_of_week) ? f.days_of_week.map(Number) : [1, 3, 5];
+    const results = activeModal.results || null;
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:740px;width:96%">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:14px">
+          <div>
+            <span class="badge p">Scheduling Intelligence · Instant Open-Slot Finder</span>
+            <h3 style="margin:4px 0 0">🔍 Find Available Clinicians & Open Recurring Slots</h3>
+          </div>
+          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Client</label>
+            <select id="m_fa_client">
+              ${clientList.map((c) => `<option value="${c.id}" ${Number(c.id) === Number(f.client_id) ? 'selected' : ''}>👧 ${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Clinician Role</label>
+            <select id="m_fa_role">
+              <option value="RBT" ${(f.role_filter || 'RBT') === 'RBT' ? 'selected' : ''}>RBTs (Direct Therapy)</option>
+              <option value="BCBA" ${f.role_filter === 'BCBA' ? 'selected' : ''}>BCBAs (Supervision)</option>
+              <option value="ALL" ${f.role_filter === 'ALL' ? 'selected' : ''}>All Clinicians</option>
+            </select>
+          </div>
+          <div>
+            <label>Location / Setting</label>
+            <select id="m_fa_setting">
+              ${['Clinic', 'Home', 'School', 'Telehealth', 'Community'].map((loc) => `<option value="${loc}" ${(f.setting || 'Clinic') === loc ? 'selected' : ''}>${loc}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <label style="margin-top:4px">Required Days</label>
+        <div class="cal-dow-picker">
+          ${[1, 2, 3, 4, 5, 6, 0].map((dow) => {
+            const on = selectedDays.includes(dow);
+            return `<button type="button" class="cal-dow-btn ${on ? 'checked' : ''}" onclick="act.toggleFindAvailDay(${dow})">${on ? '✓ ' : ''}${CAL_DOW_SHORT[dow]}</button>`;
+          }).join('')}
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Preferred Window Start</label>
+            <input id="m_fa_win_start" type="time" value="${esc(f.window_start || '08:00')}">
+          </div>
+          <div>
+            <label>Preferred Window End</label>
+            <input id="m_fa_win_end" type="time" value="${esc(f.window_end || '17:00')}">
+          </div>
+          <div>
+            <label>Session Length</label>
+            <select id="m_fa_dur">
+              ${[[60, '1 hour'], [90, '1.5 hours'], [120, '2 hours'], [180, '3 hours'], [240, '4 hours']].map(([m, lbl]) => `<option value="${m}" ${Number(f.duration_min || 120) === m ? 'selected' : ''}>${lbl}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Search Start Date</label>
+            <input id="m_fa_start_date" type="date" value="${esc(f.start_date || calTodayIso())}">
+          </div>
+          <div>
+            <label>Search End Date</label>
+            <input id="m_fa_end_date" type="date" value="${esc(f.end_date || calAddDays(calTodayIso(), 28))}">
+          </div>
+          <div style="display:flex;align-items:flex-end">
+            <button type="button" class="ok" style="width:100%" onclick="act.runFindAvailability()">🔍 Search Open Slots</button>
+          </div>
+        </div>
+
+        ${results ? `
+          <div style="margin-top:12px">
+            <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:8px">
+              Checked <b>${results.total_dates_checked}</b> dates (${results.setting}${results.buffer_min ? `, ${results.buffer_min}m buffer` : ''}) — found <b>${(results.matches || []).length}</b> matching open slots:
+            </div>
+            <div class="cal-preview-list" style="max-height:300px">
+              ${(results.matches || []).length ? results.matches.map((m) => `
+                <div class="cal-preview-row">
+                  <div>
+                    <strong>${esc(m.staff_name)}</strong> <span class="badge p">${esc(m.role)}</span>
+                    <div style="font-family:var(--font-mono);font-size:0.82rem;color:var(--primary-dark);margin-top:2px">
+                      ${calFmt12(m.start_time)} – ${calFmt12(m.end_time)} · <b>${m.open_dates}/${m.total_dates} dates open (${m.match_pct}%)</b>
+                    </div>
+                    ${m.sample_conflicts && m.sample_conflicts.length ? `<div style="font-size:0.74rem;color:#92400e;margin-top:2px">Exceptions: ${m.sample_conflicts.map((sc) => `${esc(sc.date)} (${esc(sc.reason)})`).join('; ')}</div>` : ''}
+                  </div>
+                  <button type="button" class="ok" style="padding:6px 10px;font-size:0.76rem;min-height:34px;flex-shrink:0"
+                    onclick="act.bookFromAvailabilityMatch(${m.user_id}, '${esc(m.start_time)}', '${esc(m.end_time)}', '${esc(m.setting)}', ${Number(m.buffer_min) || 0})">
+                    🔁 Book Recurring →
+                  </button>
+                </div>
+              `).join('') : '<div style="padding:18px;text-align:center;color:var(--slate-500)">No clinicians match that exact window. Try widening the preferred time window or changing days.</div>'}
+            </div>
+          </div>
+        ` : ''}
+
+        <div style="display:flex;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Close</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'schedule_availability') {
+    const staffList = activeModal.staffList || [];
+    const clientList = activeModal.clientList || [];
+    const cfg = activeModal.config || { staffAvailability: {}, holidays: [] };
+    const subTab = activeModal.subTab || 'hours';
+    const selStaffId = Number(activeModal.selectedStaffId || (staffList[0] && staffList[0].id) || 1);
+    const av = (cfg.staffAvailability && cfg.staffAvailability[String(selStaffId)]) || { workingHours: {}, unavailableBlocks: [] };
+    const holidays = cfg.holidays || [];
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:740px;width:96%">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
+          <div>
+            <span class="badge p">Agency Calendar Safeguards</span>
+            <h3 style="margin:4px 0 0">🕒 Working Hours, PTO / Unavailable & Holidays</h3>
+          </div>
+          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div class="tabs" style="margin-bottom:12px">
+          <button type="button" class="${subTab === 'hours' ? 'on' : ''}" onclick="activeModal.subTab='hours';render()">👨‍⚕️ Clinician Hours & PTO</button>
+          <button type="button" class="${subTab === 'holidays' ? 'on' : ''}" onclick="activeModal.subTab='holidays';render()">📅 Holidays & Blackouts (${holidays.length})</button>
+        </div>
+
+        ${subTab === 'hours' ? `
+          <label>Select Clinician</label>
+          <select id="m_av_staff" onchange="activeModal.selectedStaffId=Number(this.value);render()">
+            ${staffList.map((s) => `<option value="${s.id}" ${Number(s.id) === selStaffId ? 'selected' : ''}>${esc(s.name)} (${esc(s.role)})</option>`).join('')}
+          </select>
+
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px;margin:8px 0 12px">
+            <strong style="font-size:0.84rem;display:block;margin-bottom:8px">Weekly Working Hours</strong>
+            ${[1, 2, 3, 4, 5, 6, 0].map((dow) => {
+              const row = (av.workingHours && av.workingHours[String(dow)]) || { enabled: dow >= 1 && dow <= 5, start: '08:00', end: '18:00' };
+              return `
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+                  <label style="width:92px;display:inline-flex;align-items:center;gap:6px;margin:0;font-size:0.82rem;font-weight:700">
+                    <input id="m_av_en_${dow}" type="checkbox" style="width:auto;margin:0" ${row.enabled ? 'checked' : ''}> ${CAL_DOW_SHORT[dow]}
+                  </label>
+                  <input id="m_av_st_${dow}" type="time" style="width:auto;margin:0" value="${esc(row.start || '08:00')}">
+                  <span>to</span>
+                  <input id="m_av_en_t_${dow}" type="time" style="width:auto;margin:0" value="${esc(row.end || '18:00')}">
+                </div>`;
+            }).join('')}
+            <div style="display:flex;justify-content:flex-end;margin-top:8px">
+              <button type="button" class="ok" style="padding:7px 14px;font-size:0.82rem" onclick="act.saveStaffWorkingHours(${selStaffId})">💾 Save Working Hours</button>
+            </div>
+          </div>
+
+          <div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:10px 12px">
+            <strong style="font-size:0.84rem;display:block;margin-bottom:6px;color:#92400e">🚫 Add Unavailable / PTO Block</strong>
+            <div class="row">
+              <div><label>Date</label><input id="m_av_unav_date" type="date" value="${calTodayIso()}"></div>
+              <div><label>Start</label><input id="m_av_unav_start" type="time" value="09:00"></div>
+              <div><label>End</label><input id="m_av_unav_end" type="time" value="13:00"></div>
+              <div><label>Reason</label><input id="m_av_unav_reason" type="text" placeholder="PTO / Training / Doctor"></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:6px">
+              <button type="button" class="sec" style="border-color:#d97706;color:#92400e;font-weight:700;padding:6px 12px;font-size:0.8rem" onclick="act.addStaffUnavailableBlock(${selStaffId})">+ Add Unavailable Block</button>
+            </div>
+            ${(av.unavailableBlocks || []).length ? `
+              <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
+                ${av.unavailableBlocks.map((ub) => `
+                  <div class="flex-between" style="background:#fff;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;font-size:0.82rem">
+                    <span><b>${esc(ub.date)}</b> (${esc(ub.start)}–${esc(ub.end)}) · ${esc(ub.reason || 'Unavailable')}</span>
+                    <button type="button" class="bad" style="padding:3px 8px;font-size:0.74rem;min-height:28px" onclick="act.removeStaffUnavailableBlock(${selStaffId}, '${esc(ub.id)}')">✕</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : `
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px;margin-bottom:12px">
+            <strong style="font-size:0.84rem;display:block;margin-bottom:8px">+ Add Agency Holiday, Clinician Leave, or Client Blackout</strong>
+            <div class="row">
+              <div><label>Date</label><input id="m_hol_date" type="date" value="${calTodayIso()}"></div>
+              <div>
+                <label>Scope</label>
+                <select id="m_hol_scope" onchange="activeModal.holScope=this.value;render()">
+                  <option value="agency" ${(activeModal.holScope || 'agency') === 'agency' ? 'selected' : ''}>Agency Holiday (All Staff)</option>
+                  <option value="clinician" ${activeModal.holScope === 'clinician' ? 'selected' : ''}>Clinician Leave / PTO</option>
+                  <option value="client" ${activeModal.holScope === 'client' ? 'selected' : ''}>Client Absence / Vacation</option>
+                </select>
+              </div>
+              ${activeModal.holScope === 'clinician' ? `
+                <div>
+                  <label>Clinician</label>
+                  <select id="m_hol_target">${staffList.map((s) => `<option value="${s.id}">${esc(s.name)} (${esc(s.role)})</option>`).join('')}</select>
+                </div>
+              ` : (activeModal.holScope === 'client' ? `
+                <div>
+                  <label>Client</label>
+                  <select id="m_hol_target">${clientList.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+                </div>
+              ` : '')}
+            </div>
+            <label>Label / Reason</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input id="m_hol_label" type="text" style="flex:1;min-width:180px;margin:0" placeholder="e.g., Clinic Closed — Memorial Day / Family Vacation">
+              <button type="button" class="ok" onclick="act.addScheduleHoliday()">+ Add Blackout</button>
+            </div>
+          </div>
+
+          <div class="cal-preview-list">
+            ${holidays.length ? holidays.map((h) => `
+              <div class="cal-preview-row">
+                <div>
+                  <b>${esc(h.date)}</b> — ${esc(h.label)}
+                  <span class="badge" style="margin-left:6px">${esc(h.scope || 'agency')}</span>
+                </div>
+                <button type="button" class="bad" style="padding:3px 8px;font-size:0.74rem;min-height:28px" onclick="act.deleteScheduleHoliday('${esc(h.id)}')">✕</button>
+              </div>
+            `).join('') : '<div style="padding:16px;text-align:center;color:var(--slate-500)">No holidays or blackout dates configured.</div>'}
+          </div>
+        `}
+
+        <div style="display:flex;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Done</button>
         </div>
       </div>
     </div>`;
@@ -11103,9 +12247,370 @@ const act = {
     mobileNavOpen = !mobileNavOpen;
     render();
   },
+  setCalView: (mode) => {
+    scheduleViewMode = mode;
+    render();
+  },
+  setCalDate: (isoDate, switchMode = null) => {
+    if (isoDate) scheduleSelectedDate = String(isoDate).slice(0, 10);
+    if (switchMode) scheduleViewMode = switchMode;
+    render();
+  },
+  shiftCalPeriod: (dir) => {
+    const cur = scheduleSelectedDate || calTodayIso();
+    if (scheduleViewMode === 'week') {
+      scheduleSelectedDate = calAddDays(cur, dir * 7);
+    } else if (scheduleViewMode === 'month') {
+      const [y, m] = cur.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, (m - 1) + dir, 1));
+      scheduleSelectedDate = dt.toISOString().slice(0, 10);
+    } else {
+      scheduleSelectedDate = calAddDays(cur, dir);
+    }
+    render();
+  },
+  openSlotQuickBook: safe(async (dateStr, startTime = '09:00', endTime = '12:00', staffId = null) => {
+    const [staffList, clientList] = await Promise.all([api('GET', '/api/staff'), api('GET', '/api/clients')]);
+    activeModal = {
+      type: 'schedule_rbt',
+      clientId: scheduleClientFilter !== 'ALL' ? Number(scheduleClientFilter) : null,
+      clientName: '',
+      staffId: staffId || null,
+      date: dateStr,
+      startTime,
+      endTime,
+      staffList,
+      clientList
+    };
+    render();
+  }),
   openScheduleRbtModal: safe(async (clientId = null, clientName = '') => {
     const [staffList, clientList] = await Promise.all([api('GET', '/api/staff'), api('GET', '/api/clients')]);
-    activeModal = { type: 'schedule_rbt', clientId, clientName: clientName || '', staffList, clientList };
+    activeModal = { type: 'schedule_rbt', clientId, clientName: clientName || '', date: scheduleSelectedDate || calTodayIso(), startTime: '09:00', endTime: '12:00', staffList, clientList };
+    render();
+  }),
+  openAppointmentDetailModal: safe(async (apptId) => {
+    const [detail, staffList] = await Promise.all([
+      api('GET', `/api/appointments/${apptId}/details`),
+      (lastScheduleBundle && Array.isArray(lastScheduleBundle.staff) && lastScheduleBundle.staff.length)
+        ? Promise.resolve(lastScheduleBundle.staff)
+        : api('GET', '/api/staff').catch(() => [])
+    ]);
+    activeModal = { type: 'appt_detail', detail, staffList, editScope: 'single' };
+    render();
+  }),
+  saveAppointmentDetail: safe(async (apptId) => {
+    const scope = (activeModal && activeModal.editScope) || 'single';
+    const payload = {
+      scope,
+      user_id: +val('m_det_staff'),
+      bcba_id: val('m_det_bcba') ? +val('m_det_bcba') : null,
+      start_time: val('m_det_start'),
+      end_time: val('m_det_end'),
+      setting: val('m_det_setting'),
+      status: val('m_det_status'),
+      buffer_min: Number(val('m_det_buffer')) || 0,
+      notes: val('m_det_notes'),
+      strict_conflicts: true
+    };
+    if (scope === 'single' && document.getElementById('m_det_date')) {
+      payload.date = val('m_det_date');
+    }
+    try {
+      const res = await api('PUT', `/api/appointments/${apptId}`, payload);
+      activeModal = null;
+      alert(`✓ Updated ${res.updated_count || 1} appointment(s) (scope: ${res.scope || scope}).`);
+      render();
+    } catch (err) {
+      if (String(err.message || '').includes('conflict')) {
+        if (confirm(`${err.message}\n\nClick OK to override conflict and save anyway, or Cancel to pick another time/clinician.`)) {
+          const res = await api('PUT', `/api/appointments/${apptId}`, { ...payload, force_book: true });
+          activeModal = null;
+          alert(`✓ Saved ${res.updated_count || 1} appointment(s) with conflict override.`);
+          render();
+        }
+      } else {
+        throw err;
+      }
+    }
+  }),
+  deleteAppointmentScoped: safe(async (apptId) => {
+    const scope = (activeModal && activeModal.editScope) || 'single';
+    const label = scope === 'all' ? 'the ENTIRE recurring series' : (scope === 'following' ? 'this and ALL following appointments in the series' : 'this appointment');
+    if (!confirm(`Delete ${label}? This removes the appointment(s) from clinician and agency calendars.`)) return;
+    const res = await api('DELETE', `/api/appointments/${apptId}?scope=${encodeURIComponent(scope)}`);
+    activeModal = null;
+    alert(`✓ Removed ${res.deleted_count || 1} appointment(s).`);
+    render();
+  }),
+  extendAppointmentSeries: safe(async (apptId, months = 1) => {
+    const res = await api('POST', `/api/appointments/${apptId}/extend`, { extend_months: months });
+    alert(`✓ Extended series through ${res.extended_through}: added ${res.created_count} new session(s)${res.skipped_count ? ` (${res.skipped_count} conflicts/holidays skipped)` : ''}.`);
+    await act.openAppointmentDetailModal(apptId);
+  }),
+  openRecurringScheduleModal: safe(async (clientId = null, clientName = '', prefill = null) => {
+    const [staffList, clientList] = await Promise.all([api('GET', '/api/staff'), api('GET', '/api/clients')]);
+    const rbts = staffList.filter((s) => s.role === 'RBT');
+    const todayIso = calTodayIso();
+    const effClientId = clientId || (scheduleClientFilter !== 'ALL' ? Number(scheduleClientFilter) : (clientList[0] ? clientList[0].id : 1));
+    const effStaffId = (prefill && prefill.user_id) || (rbts[0] ? rbts[0].id : (staffList[0] ? staffList[0].id : me.id));
+    const startDate = (prefill && prefill.start_date) || scheduleSelectedDate || todayIso;
+    const endDate = (prefill && prefill.end_date) || calAddDays(startDate, 90);
+    const setting = (prefill && prefill.setting) || 'Clinic';
+    const bufferMin = prefill && prefill.buffer_min !== undefined ? Number(prefill.buffer_min) : (['Home', 'School', 'Community'].includes(setting) ? 15 : 0);
+    activeModal = {
+      type: 'recurring_schedule',
+      staffList,
+      clientList,
+      preview: null,
+      draft: {
+        client_id: Number(effClientId),
+        client_name: clientName || '',
+        user_id: Number(effStaffId),
+        bcba_id: '',
+        days_of_week: (prefill && Array.isArray(prefill.days_of_week) && prefill.days_of_week.length) ? prefill.days_of_week : [1, 3, 5],
+        start_time: (prefill && prefill.start_time) || '09:00',
+        end_time: (prefill && prefill.end_time) || '12:00',
+        use_per_day_times: false,
+        day_times: {},
+        interval_weeks: 1,
+        start_date: startDate,
+        end_date: endDate,
+        setting,
+        buffer_min: bufferMin,
+        notes: ''
+      }
+    };
+    render();
+  }),
+  syncRecurringDraft: () => {
+    if (!activeModal || activeModal.type !== 'recurring_schedule') return;
+    const dr = activeModal.draft;
+    if (document.getElementById('m_rec_client')) dr.client_id = +val('m_rec_client');
+    if (document.getElementById('m_rec_staff')) dr.user_id = +val('m_rec_staff');
+    if (document.getElementById('m_rec_bcba')) dr.bcba_id = val('m_rec_bcba') ? +val('m_rec_bcba') : '';
+    if (document.getElementById('m_rec_start_time')) dr.start_time = val('m_rec_start_time');
+    if (document.getElementById('m_rec_end_time')) dr.end_time = val('m_rec_end_time');
+    if (document.getElementById('m_rec_interval')) dr.interval_weeks = +val('m_rec_interval') || 1;
+    if (document.getElementById('m_rec_start_date')) dr.start_date = val('m_rec_start_date');
+    if (document.getElementById('m_rec_end_date')) dr.end_date = val('m_rec_end_date');
+    if (document.getElementById('m_rec_setting')) dr.setting = val('m_rec_setting');
+    if (document.getElementById('m_rec_buffer')) dr.buffer_min = Math.max(0, Number(val('m_rec_buffer')) || 0);
+    if (document.getElementById('m_rec_notes')) dr.notes = val('m_rec_notes');
+    if (dr.use_per_day_times) {
+      const dt = {};
+      (dr.days_of_week || []).forEach((dow) => {
+        const sEl = document.getElementById(`m_rec_dt_s_${dow}`);
+        const eEl = document.getElementById(`m_rec_dt_e_${dow}`);
+        if (sEl && eEl) dt[String(dow)] = { start: sEl.value, end: eEl.value };
+      });
+      dr.day_times = dt;
+    } else {
+      dr.day_times = {};
+    }
+    activeModal.preview = null;
+  },
+  toggleRecurringDay: (dow) => {
+    act.syncRecurringDraft();
+    const cur = new Set((activeModal.draft.days_of_week || []).map(Number));
+    if (cur.has(dow) && cur.size > 1) cur.delete(dow);
+    else cur.add(dow);
+    activeModal.draft.days_of_week = Array.from(cur).sort((a, b) => a - b);
+    activeModal.preview = null;
+    render();
+  },
+  setRecurringDays: (daysArr) => {
+    act.syncRecurringDraft();
+    activeModal.draft.days_of_week = [...daysArr];
+    activeModal.preview = null;
+    render();
+  },
+  setRecurringHorizon: (months) => {
+    act.syncRecurringDraft();
+    const start = activeModal.draft.start_date || calTodayIso();
+    activeModal.draft.end_date = calAddDays(start, months * 30);
+    activeModal.preview = null;
+    render();
+  },
+  previewRecurringSchedule: safe(async () => {
+    act.syncRecurringDraft();
+    const dr = activeModal.draft;
+    const prev = await api('POST', '/api/schedule/recurring/preview', {
+      client_id: dr.client_id,
+      user_id: dr.user_id,
+      bcba_id: dr.bcba_id || null,
+      days_of_week: dr.days_of_week,
+      start_time: dr.start_time,
+      end_time: dr.end_time,
+      day_times: dr.use_per_day_times ? dr.day_times : {},
+      interval_weeks: dr.interval_weeks,
+      start_date: dr.start_date,
+      end_date: dr.end_date,
+      setting: dr.setting,
+      buffer_min: dr.buffer_min
+    });
+    activeModal.preview = prev;
+    render();
+  }),
+  publishRecurringSchedule: safe(async () => {
+    const dr = activeModal.draft;
+    const res = await api('POST', '/api/schedule/recurring', {
+      client_id: dr.client_id,
+      user_id: dr.user_id,
+      bcba_id: dr.bcba_id || null,
+      days_of_week: dr.days_of_week,
+      start_time: dr.start_time,
+      end_time: dr.end_time,
+      day_times: dr.use_per_day_times ? dr.day_times : {},
+      interval_weeks: dr.interval_weeks,
+      start_date: dr.start_date,
+      end_date: dr.end_date,
+      setting: dr.setting,
+      buffer_min: dr.buffer_min,
+      notes: dr.notes,
+      skip_conflicts: true
+    });
+    scheduleSelectedDate = dr.start_date || scheduleSelectedDate;
+    activeModal = null;
+    alert(`✓ Published recurring series! ${res.created_count} appointments added across clinician, client & agency calendars${res.skipped_count ? ` (${res.skipped_count} conflicts/holidays skipped)` : ''}.`);
+    go('schedule');
+  }),
+  openFindAvailabilityModal: safe(async () => {
+    const clientList = await api('GET', '/api/clients');
+    const todayIso = calTodayIso();
+    activeModal = {
+      type: 'find_availability',
+      clientList,
+      results: null,
+      form: {
+        client_id: scheduleClientFilter !== 'ALL' ? Number(scheduleClientFilter) : (clientList[0] ? clientList[0].id : 1),
+        days_of_week: [1, 3, 5],
+        window_start: '08:00',
+        window_end: '17:00',
+        duration_min: 120,
+        start_date: scheduleSelectedDate || todayIso,
+        end_date: calAddDays(scheduleSelectedDate || todayIso, 28),
+        setting: 'Clinic',
+        role_filter: 'RBT'
+      }
+    };
+    render();
+  }),
+  toggleFindAvailDay: (dow) => {
+    if (!activeModal || activeModal.type !== 'find_availability') return;
+    const f = activeModal.form;
+    if (document.getElementById('m_fa_client')) f.client_id = +val('m_fa_client');
+    if (document.getElementById('m_fa_role')) f.role_filter = val('m_fa_role');
+    if (document.getElementById('m_fa_setting')) f.setting = val('m_fa_setting');
+    if (document.getElementById('m_fa_win_start')) f.window_start = val('m_fa_win_start');
+    if (document.getElementById('m_fa_win_end')) f.window_end = val('m_fa_win_end');
+    if (document.getElementById('m_fa_dur')) f.duration_min = +val('m_fa_dur');
+    if (document.getElementById('m_fa_start_date')) f.start_date = val('m_fa_start_date');
+    if (document.getElementById('m_fa_end_date')) f.end_date = val('m_fa_end_date');
+    const set = new Set((f.days_of_week || []).map(Number));
+    if (set.has(dow) && set.size > 1) set.delete(dow);
+    else set.add(dow);
+    f.days_of_week = Array.from(set).sort((a, b) => a - b);
+    render();
+  },
+  runFindAvailability: safe(async () => {
+    const f = activeModal.form;
+    f.client_id = +val('m_fa_client');
+    f.role_filter = val('m_fa_role');
+    f.setting = val('m_fa_setting');
+    f.window_start = val('m_fa_win_start');
+    f.window_end = val('m_fa_win_end');
+    f.duration_min = +val('m_fa_dur') || 120;
+    f.start_date = val('m_fa_start_date');
+    f.end_date = val('m_fa_end_date');
+    const results = await api('POST', '/api/schedule/find-availability', f);
+    activeModal.results = results;
+    render();
+  }),
+  bookFromAvailabilityMatch: safe(async (userId, startTime, endTime, setting, bufferMin) => {
+    const f = (activeModal && activeModal.form) || {};
+    await act.openRecurringScheduleModal(f.client_id, '', {
+      user_id: userId,
+      days_of_week: f.days_of_week || [1, 3, 5],
+      start_time: startTime,
+      end_time: endTime,
+      start_date: f.start_date || calTodayIso(),
+      end_date: f.end_date || calAddDays(calTodayIso(), 90),
+      setting: setting || f.setting || 'Clinic',
+      buffer_min: bufferMin
+    });
+    await act.previewRecurringSchedule();
+  }),
+  openScheduleAvailabilityModal: safe(async (subTab = 'hours') => {
+    const bundle = await api('GET', '/api/schedule/bundle');
+    lastScheduleBundle = bundle;
+    activeModal = {
+      type: 'schedule_availability',
+      subTab,
+      holScope: 'agency',
+      staffList: bundle.staff || [],
+      clientList: bundle.clients || [],
+      config: bundle.config || { staffAvailability: {}, holidays: [] },
+      selectedStaffId: (bundle.staff && bundle.staff[0] && bundle.staff[0].id) || me.id
+    };
+    render();
+  }),
+  saveStaffWorkingHours: safe(async (userId) => {
+    const workingHours = {};
+    for (let dow = 0; dow <= 6; dow++) {
+      const enEl = document.getElementById(`m_av_en_${dow}`);
+      const stEl = document.getElementById(`m_av_st_${dow}`);
+      const endEl = document.getElementById(`m_av_en_t_${dow}`);
+      workingHours[String(dow)] = {
+        enabled: enEl ? enEl.checked : true,
+        start: (stEl && stEl.value) || '08:00',
+        end: (endEl && endEl.value) || '18:00'
+      };
+    }
+    const res = await api('PUT', '/api/schedule/availability', { user_id: userId, workingHours });
+    if (activeModal && activeModal.config) activeModal.config.staffAvailability[String(userId)] = res.availability;
+    alert('✓ Saved clinician working hours! Calendar open-slot shading and conflict checks are updated.');
+    render();
+  }),
+  addStaffUnavailableBlock: safe(async (userId) => {
+    const date = val('m_av_unav_date');
+    const start = val('m_av_unav_start') || '09:00';
+    const end = val('m_av_unav_end') || '13:00';
+    const reason = val('m_av_unav_reason') || 'Unavailable / PTO';
+    if (!date) return alert('Select a date for the unavailable block.');
+    const res = await api('PUT', '/api/schedule/availability', {
+      user_id: userId,
+      add_unavailable: { date, start, end, reason }
+    });
+    if (activeModal && activeModal.config) activeModal.config.staffAvailability[String(userId)] = res.availability;
+    render();
+  }),
+  removeStaffUnavailableBlock: safe(async (userId, blockId) => {
+    const res = await api('PUT', '/api/schedule/availability', {
+      user_id: userId,
+      remove_unavailable_id: blockId
+    });
+    if (activeModal && activeModal.config) activeModal.config.staffAvailability[String(userId)] = res.availability;
+    render();
+  }),
+  addScheduleHoliday: safe(async () => {
+    const date = val('m_hol_date');
+    const scope = val('m_hol_scope') || 'agency';
+    const label = val('m_hol_label') || 'Agency Holiday / Blackout';
+    const targetEl = document.getElementById('m_hol_target');
+    const target_id = targetEl ? +targetEl.value : null;
+    if (!date) return alert('Please select a date.');
+    const res = await api('POST', '/api/schedule/holidays', { date, scope, label, target_id });
+    if (activeModal && activeModal.config) activeModal.config.holidays = res.holidays;
+    render();
+  }),
+  deleteScheduleHoliday: safe(async (holId) => {
+    const res = await api('DELETE', `/api/schedule/holidays/${encodeURIComponent(holId)}`);
+    if (activeModal && activeModal.config) activeModal.config.holidays = res.holidays;
+    render();
+  }),
+  markScheduleNotificationsRead: safe(async (id = null) => {
+    await api('POST', '/api/schedule/notifications/read', id ? { id } : {});
     render();
   }),
   syncScheduleDateInputs: () => {
@@ -11152,10 +12657,28 @@ const act = {
     const start = val('m_sched_start');
     const end = val('m_sched_end');
     const setting = val('m_sched_setting') || 'Clinic';
-    const res = await api('POST', '/api/appointments', { client_id, user_id, start, end, setting });
-    activeModal = null;
-    alert(`✓ Scheduled ${res.staff || 'RBT'} (${res.role || 'RBT'}) for session (${res.start.replace('T', ' ')} – ${res.end.slice(11)} · ${res.setting})!`);
-    render();
+    const buffer_min = document.getElementById('m_sched_buffer') ? Number(val('m_sched_buffer')) || 0 : 0;
+    const bcba_id = document.getElementById('m_sched_bcba') && val('m_sched_bcba') ? +val('m_sched_bcba') : null;
+    const notes = document.getElementById('m_sched_notes') ? val('m_sched_notes') : '';
+    const payload = { client_id, user_id, bcba_id, start, end, setting, buffer_min, notes, strict_conflicts: true };
+    try {
+      const res = await api('POST', '/api/appointments', payload);
+      activeModal = null;
+      const warnTxt = res.warnings && res.warnings.length ? `\nNote: ${res.warnings.map((w) => w.message).join(' ')}` : '';
+      alert(`✓ Scheduled ${res.staff || 'RBT'} (${res.role || 'RBT'}) for session (${res.start.replace('T', ' ')} – ${res.end.slice(11)} · ${res.setting})!${warnTxt}`);
+      render();
+    } catch (err) {
+      if (String(err.message || '').includes('conflict')) {
+        if (confirm(`${err.message}\n\nClick OK to override and book anyway, or Cancel to choose an open slot.`)) {
+          const res = await api('POST', '/api/appointments', { ...payload, force_book: true });
+          activeModal = null;
+          alert(`✓ Scheduled ${res.staff || 'RBT'} with conflict override (${res.start.replace('T', ' ')} – ${res.end.slice(11)}).`);
+          render();
+        }
+      } else {
+        throw err;
+      }
+    }
   }),
   reassignAppt: safe(async (apptId, newUserId) => {
     const res = await api('PUT', `/api/appointments/${apptId}`, { user_id: +newUserId });
