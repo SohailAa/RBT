@@ -1,459 +1,1341 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-type="software">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Effective Behavioral Approach (EBA) — All-in-One Pediatric ABA Operating System</title>
-<meta name="description" content="The complete all-in-one pediatric ABA software that truly covers it all. Compare EBA vs MeasurePM and CentralReach. 1-tap DTT/NET data collection, built-in Kid Mode token boards, 1-click insurance re-authorizations, and role-tailored KPI command decks.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="theme-color" content="#05232c">
+<title>Effective Behavioral Approach — Pediatric ABA Software on One Record</title>
+<meta name="description" content="Pediatric ABA clinical software uniting 1-tap DTT and NET session data, Google-Calendar recurring scheduling, Kid Mode token boards, and 1-click CPT 97151–97156 insurance re-authorizations.">
+<meta property="og:title" content="Effective Behavioral Approach — Pediatric ABA Software on One Record">
+<meta property="og:description" content="1-tap DTT and NET sessions, recurring staff scheduling, Kid Mode token boards, and 1-click insurance re-authorization packets built on one HIPAA-ready record.">
+<meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=Fraunces:ital,opsz,wght@0,9..144,500..800;1,9..144,400..600&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=IBM+Plex+Mono:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500..700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23052e3e'/%3E%3Cstop offset='50%25' stop-color='%230d6e6e'/%3E%3Cstop offset='100%25' stop-color='%23059669'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Crect x='5' y='5' width='54' height='54' rx='10' fill='none' stroke='%2334d399' stroke-width='1.5' stroke-opacity='0.6'/%3E%3Cpath d='M12 35h10l5-15 8 26 5-16 4 5h8' fill='none' stroke='%23ecfeff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='14' r='4.5' fill='%2338bdf8' stroke='%23ecfeff' stroke-width='1.5'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/style.css">
-
 <style>
-/* Modern B2B Marketing Stylesheet */
-.site-wrapper {
-  background: var(--bg-canvas);
-  color: var(--slate-900);
-  min-height: 100vh;
-  overflow-x: hidden;
+:root {
+  --font-display: 'Source Serif 4', Georgia, serif;
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --bg: #f6faf9;
+  --surface: #ffffff;
+  --surface-alt: #eaf3f2;
+  --ink: #062128;
+  --ink-2: #2d4c54;
+  --ink-muted: #4b6a72;
+  --line: #cce0de;
+  --line-strong: #9ac3bf;
+
+  --primary: #0b5d5e;
+  --primary-hover: #084849;
+  --primary-tint: #e2f5f2;
+  --emerald: #047857;
+  --emerald-tint: #d6f5e8;
+  --cerulean: #0369a1;
+  --cerulean-tint: #e0f2fe;
+  --dark-bg: #05222a;
+  --dark-surface: #0b333e;
+  --dark-line: rgba(94, 234, 212, 0.22);
+  --dark-ink: #eefaf8;
+  --dark-muted: #9bd6cf;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.07), 0 14px 30px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.12), 0 22px 44px rgba(0, 0, 0, 0.1);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-.site-nav {
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 84px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+::selection {
+  background: rgba(11, 93, 94, 0.18);
+  color: var(--ink);
+}
+
+input, select, textarea {
+  caret-color: var(--primary);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  top: -80px;
+  left: 16px;
+  z-index: 3000;
+  background: var(--ink);
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 0.88rem;
+  text-decoration: none;
+  transition: transform 160ms var(--ease-out);
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  color: var(--ink);
+  margin: 0;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+}
+
+/* Buttons — Single Cohesive System (Emil press feel + hover gating) */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.btn-secondary {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.btn-ghost-dark {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dark-ink);
+  border-color: rgba(155, 214, 207, 0.34);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--primary-tint);
+    border-color: var(--primary);
+    transform: translateY(-1px);
+  }
+  .btn-ghost-dark:hover:not(:disabled) {
+    background: rgba(94, 234, 212, 0.18);
+    border-color: #5eead4;
+  }
+}
+
+/* Sticky Navigation */
+.site-header {
   position: sticky;
   top: 0;
   z-index: 1000;
-  background: linear-gradient(90deg, rgba(3, 28, 36, 0.96) 0%, rgba(6, 48, 56, 0.96) 50%, rgba(4, 36, 42, 0.96) 100%);
+  background: rgba(5, 34, 42, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1.5px solid rgba(45, 212, 191, 0.35);
-  border-right: none !important;
-  padding: 12px 28px;
-  height: auto !important;
-  min-height: 68px;
-  overflow: visible !important;
-  box-shadow: 0 6px 24px rgba(3, 24, 31, 0.28);
+  border-bottom: 1px solid var(--dark-line);
 }
 
-.site-nav-inner {
-  max-width: 1240px;
-  margin: 0 auto;
-  width: 100%;
+.nav-bar {
   display: flex;
-  flex-direction: row !important;
+  align-items: center;
   justify-content: space-between;
-  align-items: center;
   gap: 20px;
+  min-height: 68px;
 }
 
-.site-nav-links {
-  display: flex;
-  flex-direction: row;
+.brand-link {
+  display: inline-flex;
   align-items: center;
+  gap: 11px;
+  text-decoration: none;
+  color: var(--dark-ink);
+  flex-shrink: 0;
+}
+
+.brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: block;
+}
+
+.brand-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.04rem;
+  line-height: 1.15;
+  color: #f3fcfb;
+}
+
+.brand-sub {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #7ee7cf;
+  letter-spacing: 0.03em;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav-links a {
+  color: #d6f1ee;
+  text-decoration: none;
+  font-size: 0.86rem;
+  font-weight: 500;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.nav-links a:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.nav-toggle {
+  display: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dark-ink);
+  border: 1px solid rgba(155, 214, 207, 0.34);
+  border-radius: var(--radius-sm);
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.mobile-drawer {
+  display: none;
+  background: #041c23;
+  border-top: 1px solid var(--dark-line);
+  padding: 14px 24px 20px;
+}
+
+.mobile-drawer.open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-drawer a {
+  color: var(--dark-ink);
+  text-decoration: none;
+  font-size: 0.96rem;
+  font-weight: 500;
+  padding: 10px 4px;
+  border-bottom: 1px solid rgba(155, 214, 207, 0.12);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* Choreographed One-Shot Hero Entrance (Emil + Choreograph: shrinking non-uniform gaps) */
+@keyframes heroRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-lead {
+  animation: heroRise 480ms var(--ease-out) 0ms both;
+}
+
+.hero-support-1 {
+  animation: heroRise 420ms var(--ease-out) 70ms both;
+}
+
+.hero-support-2 {
+  animation: heroRise 380ms var(--ease-out) 120ms both;
+}
+
+.hero-stage {
+  animation: heroRise 460ms var(--ease-out) 160ms both;
+}
+
+/* Screen 1: Split Hero + Live Interactive App Frame */
+.hero-section {
+  padding: 56px 0 64px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #eff7f6 0%, #f6faf9 100%);
+}
+
+@media (min-width: 1025px) {
+  .hero-section {
+    min-height: calc(100vh - 68px);
+    display: flex;
+    align-items: center;
+    padding: 48px 0 56px;
+  }
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+  gap: 44px;
+  align-items: center;
+}
+
+.hero-title {
+  font-size: clamp(2.35rem, 4.4vw, 3.55rem);
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  margin-bottom: 20px;
+}
+
+.hero-title .accent-word {
+  color: var(--primary);
+}
+
+.hero-sub {
+  font-size: 1.06rem;
+  color: var(--ink-2);
+  max-width: 52ch;
+  line-height: 1.6;
+  margin-bottom: 28px;
+}
+
+.hero-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+.hero-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.hero-fact-val {
+  font-family: var(--font-mono);
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-fact-lbl {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+/* Interactive Product App Frame (Live HTML UI on Screen 1) */
+.app-frame {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.app-frame-bar {
+  background: var(--dark-bg);
+  color: var(--dark-ink);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.site-nav-links a {
-  display: inline-flex !important;
-  align-items: center;
-  color: #daf1ef !important;
-  font-size: 0.84rem;
-  font-weight: 600;
-  text-decoration: none;
-  padding: 7px 13px !important;
-  border-radius: 8px !important;
-  background: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid rgba(94, 234, 212, 0.2) !important;
-  transition: all 0.15s ease;
-}
-
-.site-nav-links a::before {
-  display: none !important;
-}
-
-.site-nav-links a:hover {
-  background: rgba(45, 212, 191, 0.22) !important;
-  border-color: #5eead4 !important;
-  color: #ffffff !important;
-  transform: translateY(-1px) !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
-}
-
-.hero-banner {
-  padding: 80px 24px 60px;
-  text-align: center;
-  max-width: 1160px;
-  margin: 0 auto;
-}
-
-.hero-pill {
+.app-frame-tabs {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(11, 93, 94, 0.25);
-  border: 1.5px solid #2dd4bf;
-  padding: 6px 16px;
-  border-radius: 9999px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: #04242c;
-  margin-bottom: 24px;
-  box-shadow: var(--shadow-sm);
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px;
+  border-radius: 9px;
 }
 
-.hero-title {
-  font-family: var(--font-serif);
-  font-size: clamp(2.4rem, 5vw, 3.8rem);
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
-  color: #031d24;
-  margin: 0 auto 20px;
-  max-width: 980px;
-}
-
-.hero-title span.highlight-emerald {
-  background: linear-gradient(135deg, #0b5d5e 0%, #059669 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.hero-sub {
-  font-size: clamp(1.05rem, 2vw, 1.25rem);
-  color: var(--slate-600);
-  max-width: 820px;
-  margin: 0 auto 36px;
-  line-height: 1.6;
-}
-
-.hero-cta-group {
-  display: flex;
-  justify-content: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-bottom: 40px;
-}
-
-.hero-trust-bar {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
-  font-family: var(--font-mono);
+.app-tab {
+  border: none;
+  background: transparent;
+  color: #b7e2dd;
+  font-family: var(--font-sans);
   font-size: 0.78rem;
-  color: var(--slate-600);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding-top: 18px;
-  border-top: 1px solid rgba(11, 93, 94, 0.18);
+  padding: 6px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  min-height: 32px;
+  transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--ease-out);
 }
 
-.hero-trust-item {
-  display: flex;
+.app-tab:active {
+  transform: scale(0.97);
+}
+
+.app-tab.active {
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.app-frame-status {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #6ee7b7;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.section-container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 70px 24px;
+.app-frame-body {
+  padding: 18px;
+  min-height: 356px;
+  background: #f9fcfc;
 }
 
-.section-kicker {
+.app-pane {
+  display: none;
+}
+
+.app-pane.active {
+  display: block;
+}
+
+.mock-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mock-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mock-kpi {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+
+.mock-kpi-num {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 800;
-  color: var(--primary);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin-bottom: 8px;
-  text-align: center;
-}
-
-.section-heading {
-  font-family: var(--font-serif);
-  font-size: clamp(1.8rem, 3.5vw, 2.6rem);
+  font-size: 1.15rem;
   font-weight: 700;
-  text-align: center;
-  color: var(--slate-900);
-  margin: 0 auto 16px;
-  max-width: 860px;
-  line-height: 1.22;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
-.section-lead {
-  font-size: 1.05rem;
-  color: var(--slate-600);
-  text-align: center;
-  max-width: 740px;
-  margin: 0 auto 48px;
+.mock-kpi-lbl {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.mock-goal-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 13px;
+  margin-bottom: 12px;
+}
+
+.prompt-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.prompt-btn {
+  min-height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 130ms var(--ease-out), background-color 140ms ease, border-color 140ms ease;
+}
+
+.prompt-btn:active {
+  transform: scale(0.96);
+}
+
+.prompt-btn.is-ind {
+  background: var(--emerald-tint);
+  border-color: #34d399;
+  color: #064e3b;
+}
+
+.prompt-btn.is-verb {
+  background: var(--cerulean-tint);
+  border-color: #7dd3fc;
+  color: #0c4a6e;
+}
+
+.prompt-btn.is-gest {
+  background: var(--primary-tint);
+  border-color: var(--line-strong);
+  color: var(--primary);
+}
+
+.token-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--primary-tint);
+  border: 1px solid #99d5cf;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.token-dots {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.token-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  background: #ffffff;
+  color: var(--primary);
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--ease-out);
+}
+
+.token-dot.filled {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #ffffff;
+}
+
+.mock-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mock-cal-col {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.mock-cal-slot {
+  border-radius: 8px;
+  padding: 7px 8px;
+  margin-top: 7px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.mock-cal-booked {
+  background: var(--primary-tint);
+  border: 1px solid #88cdc6;
+  color: var(--ink);
+}
+
+.mock-cal-open {
+  background: #ffffff;
+  border: 1px dashed var(--line-strong);
+  color: var(--ink-muted);
+}
+
+/* Sections & Rhythm */
+.section {
+  padding: 78px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.section-surface {
+  background: var(--surface);
+}
+
+.section-dark {
+  background: var(--dark-bg);
+  color: var(--dark-ink);
+  border-bottom-color: var(--dark-line);
+}
+
+.section-head {
+  max-width: 68ch;
+  margin-bottom: 40px;
+}
+
+.section-head h2 {
+  font-size: clamp(1.75rem, 3.2vw, 2.45rem);
+  font-weight: 600;
+  line-height: 1.15;
+  margin-bottom: 12px;
+}
+
+.section-head p {
+  color: var(--ink-2);
+  font-size: 1rem;
   line-height: 1.6;
 }
 
-/* 6 Unmet Needs Grid */
-.unmet-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: 22px;
+.section-dark .section-head h2 {
+  color: #ffffff;
 }
 
-.unmet-card {
-  background: var(--bg-card);
-  border: 1.5px solid var(--slate-300);
-  border-radius: var(--radius-lg);
-  padding: 26px;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+.section-dark .section-head p {
+  color: var(--dark-muted);
+}
+
+/* Editorial Feature Rows (Replaces Generic 6-Card Emoji Grid) */
+.workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.workflow-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 24px;
   display: flex;
   flex-direction: column;
+  gap: 12px;
+  transition: transform 180ms var(--ease-out), border-color 180ms ease, box-shadow 180ms ease;
 }
 
-.unmet-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--shadow-md);
-  border-color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .workflow-item:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: var(--shadow-sm);
+  }
 }
 
-.unmet-icon {
-  font-size: 2.2rem;
-  margin-bottom: 14px;
-  display: inline-block;
+.workflow-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.unmet-card h3 {
-  font-family: var(--font-serif);
-  font-size: 1.2rem;
-  color: var(--slate-900);
-  margin: 0 0 10px;
+.icon-inline {
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.unmet-card p {
-  font-size: 0.9rem;
-  color: var(--slate-600);
+.workflow-item h3 {
+  font-size: 1.22rem;
+  font-weight: 600;
+  line-height: 1.24;
+}
+
+.workflow-item p {
+  font-size: 0.93rem;
+  color: var(--ink-2);
   line-height: 1.55;
-  margin: 0 0 16px;
-  flex: 1;
 }
 
-.unmet-contrast {
-  background: var(--slate-100);
-  border-left: 3px solid var(--bad);
-  border-radius: 4px;
-  padding: 8px 12px;
-  font-size: 0.8rem;
-  color: var(--slate-700);
-  margin-bottom: 8px;
-}
-
-.unmet-solution {
-  background: var(--ok-light);
-  border-left: 3px solid var(--ok);
-  border-radius: 4px;
-  padding: 8px 12px;
-  font-size: 0.8rem;
-  color: var(--slate-900);
+.workflow-meta {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--surface-alt);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--primary);
   font-weight: 600;
 }
 
+/* Pipeline Diagram Bar */
+.pipeline-strip {
+  margin-top: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 20px 22px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.pipe-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pipe-label {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--emerald);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pipe-title {
+  font-weight: 700;
+  font-size: 0.94rem;
+  color: var(--ink);
+}
+
+.pipe-desc {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
 /* Comparison Matrix */
-.matrix-card {
-  background: var(--bg-card);
-  border: 1.5px solid var(--slate-300);
-  border-radius: var(--radius-lg);
-  padding: 0;
-  box-shadow: var(--shadow-md);
-  overflow: hidden;
+.matrix-wrap {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  box-shadow: var(--shadow-sm);
 }
 
 .matrix-table {
   width: 100%;
   border-collapse: collapse;
+  min-width: 680px;
   text-align: left;
-  margin-top: 0;
-  border: none;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
 }
 
 .matrix-table th,
 .matrix-table td {
-  padding: 16px 20px;
-  border-bottom: 1px solid #9ad3ce;
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--line);
   font-size: 0.9rem;
+  vertical-align: top;
 }
 
 .matrix-table thead th {
-  background: #04242c !important;
-  color: #daf1ef !important;
+  background: var(--dark-bg);
+  color: var(--dark-ink);
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  border-bottom: 2px solid #2dd4bf !important;
 }
 
-.matrix-table thead th.col-highlight {
-  background: #064e3b !important;
-  color: #ecfeff !important;
-  border-left: 2px solid #34d399;
-  border-right: 2px solid #34d399;
+.matrix-table thead th.col-eba {
+  background: var(--primary);
+  color: #ffffff;
 }
 
-.matrix-table tbody tr td.col-highlight {
-  background: rgba(16, 185, 129, 0.18) !important;
+.matrix-table tbody td.col-eba {
+  background: #edf9f6;
+  color: #042f26;
+  font-weight: 600;
+}
+
+.matrix-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cell-sub {
+  display: block;
+  font-size: 0.79rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.status-yes {
+  color: var(--emerald);
   font-weight: 700;
-  color: #022c22 !important;
-  border-left: 2px solid #10b981;
-  border-right: 2px solid #10b981;
 }
 
-.check-yes {
-  color: var(--ok);
-  font-weight: 700;
+.status-no {
+  color: #8b2635;
+  font-weight: 500;
 }
 
-.check-no {
-  color: var(--bad);
-  font-weight: 700;
-}
-
-/* Interactive ROI Calculator Card */
-.roi-card {
-  background: linear-gradient(135deg, #041d24 0%, #06343e 50%, #0b4e4f 100%);
-  color: #fff;
-  border-radius: var(--radius-xl);
-  padding: 42px 36px;
-  box-shadow: var(--shadow-lg);
-  border: 2px solid #2dd4bf;
-}
-
-.roi-card h3 {
-  color: #ecfeff !important;
-  font-family: var(--font-serif);
-  font-size: 1.8rem;
-  margin: 0 0 8px;
-}
-
-.roi-card p {
-  color: #a5f3fc;
-  font-size: 0.95rem;
-  margin: 0 0 28px;
-}
-
-.roi-card input[type="range"] {
-  padding: 0 !important;
-  border: none !important;
-  background: rgba(255, 255, 255, 0.22) !important;
-  height: 8px !important;
-  border-radius: 999px !important;
-  accent-color: #34d399;
-  box-shadow: none !important;
-}
-
-.slider-group {
+/* Interactive ROI Band */
+.roi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 24px;
-  margin-bottom: 32px;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 36px;
+  align-items: center;
 }
 
-.slider-label {
+.roi-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.slider-box {
+  background: var(--dark-surface);
+  border: 1px solid var(--dark-line);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+}
+
+.slider-top {
   display: flex;
   justify-content: space-between;
-  font-size: 0.92rem;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+
+.slider-top label {
   font-weight: 600;
-  margin-bottom: 8px;
-  color: #ecfeff;
+  font-size: 0.94rem;
+  color: #ffffff;
 }
 
-.roi-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
-}
-
-.roi-stat-box {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: var(--radius-md);
-  padding: 20px;
-  text-align: center;
-}
-
-.roi-stat-val {
+.slider-val {
   font-family: var(--font-mono);
-  font-size: 2.2rem;
+  font-size: 1.08rem;
   font-weight: 700;
-  color: #34d399;
-  line-height: 1.1;
-  margin-bottom: 6px;
+  color: #5eead4;
+  font-variant-numeric: tabular-nums;
 }
 
-.roi-stat-sub {
-  font-size: 0.8rem;
-  color: #cffafe;
-  line-height: 1.4;
+.slider-box input[type="range"] {
+  width: 100%;
+  height: 6px;
+  accent-color: #34d399;
+  cursor: pointer;
 }
 
-/* Test Drive Sandbox Grid */
-.sandbox-grid {
+.slider-note {
+  font-size: 0.78rem;
+  color: var(--dark-muted);
+  margin-top: 6px;
+}
+
+.roi-outputs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
-.sandbox-btn {
-  background: #fff;
-  border: 1.5px solid var(--slate-300);
+.roi-tile {
+  background: var(--dark-surface);
+  border: 1px solid var(--dark-line);
   border-radius: var(--radius-md);
-  padding: 16px;
-  text-align: center;
+  padding: 20px;
+}
+
+.roi-num {
+  font-family: var(--font-mono);
+  font-size: 1.95rem;
+  font-weight: 700;
+  color: #5eead4;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.roi-tile.is-dollars .roi-num {
+  color: #6ee7b7;
+}
+
+.roi-lbl {
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: #ffffff;
+  margin-top: 8px;
+}
+
+.roi-sub {
+  font-size: 0.78rem;
+  color: var(--dark-muted);
+  margin-top: 3px;
+}
+
+/* Pricing Tiers (Zero Violet — Pure Ocean/Emerald Palette) */
+.billing-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.cycle-switch {
+  display: inline-flex;
+  background: var(--surface-alt);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.cycle-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 7px;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: all 0.18s ease;
+  min-height: 38px;
+  transition: background-color 150ms ease, color 150ms ease, transform 130ms var(--ease-out);
+}
+
+.cycle-btn:active {
+  transform: scale(0.97);
+}
+
+.cycle-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.pilot-pill {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-tint);
+  border: 1px solid #9ad3cd;
+  padding: 7px 12px;
+  border-radius: 8px;
+}
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.tier-card {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  padding: 28px 24px;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+}
+
+.tier-card.featured {
+  border: 2px solid var(--primary);
+  box-shadow: var(--shadow-md);
+}
+
+.tier-name {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tier-price {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 10px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tier-price span.unit {
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.tier-sub {
+  font-size: 0.82rem;
+  color: var(--emerald);
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.tier-desc {
+  font-size: 0.88rem;
+  color: var(--ink-2);
+  margin-bottom: 18px;
+}
+
+.tier-list {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 0.87rem;
+  color: var(--ink-2);
+}
+
+.tier-list li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.tier-list svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--emerald);
+}
+
+.baa-strip {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* 5-Document Security & Pre-Launch Governance Explorer (From Video 1) */
+.gov-shell {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.gov-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 16px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--line);
+}
+
+.gov-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  min-height: 40px;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 130ms var(--ease-out);
+}
+
+.gov-tab:active {
+  transform: scale(0.97);
+}
+
+.gov-tab.active {
+  background: var(--surface);
+  color: var(--primary);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.gov-body {
+  padding: 26px;
+}
+
+.gov-panel {
+  display: none;
+}
+
+.gov-panel.active {
+  display: block;
+}
+
+.gov-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 16px;
+}
+
+.gov-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 16px 18px;
+}
+
+.gov-box h4 {
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0 0 8px;
+}
+
+.gov-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  margin-top: 12px;
+}
+
+.gov-table th,
+.gov-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.gov-table th {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  background: var(--bg);
+}
+
+.pill-pass {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--emerald-tint);
+  color: #064e3b;
+}
+
+/* Role Sandbox Grid */
+.sandbox-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sandbox-card {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: 20px 16px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease, box-shadow 160ms ease;
+}
+
+.sandbox-card:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sandbox-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: var(--shadow-sm);
+  }
+}
+
+.sandbox-card h3 {
+  font-size: 1.12rem;
+  font-weight: 600;
+}
+
+.sandbox-head {
+  display: flex;
   align-items: center;
   gap: 8px;
-  text-decoration: none;
-  color: var(--slate-900);
 }
 
-.sandbox-btn:hover {
-  border-color: var(--primary);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
-  background: var(--slate-50);
+.sandbox-card p {
+  font-size: 0.84rem;
+  color: var(--ink-2);
+  line-height: 1.45;
+  flex: 1;
 }
 
-.sandbox-icon {
-  font-size: 1.8rem;
-}
-
-.sandbox-title {
-  font-family: var(--font-serif);
+.sandbox-go {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
   font-weight: 700;
-  font-size: 0.95rem;
+  color: var(--primary);
 }
 
-.sandbox-desc {
-  font-size: 0.76rem;
-  color: var(--slate-500);
+/* Footer */
+.site-footer {
+  background: var(--dark-bg);
+  color: var(--dark-muted);
+  padding: 56px 0 32px;
+  font-size: 0.86rem;
 }
 
-/* Modal Form */
+.footer-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1.2fr;
+  gap: 32px;
+}
+
+.footer-col-title {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #ffffff;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 12px;
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.footer-links a {
+  color: var(--dark-muted);
+  text-decoration: none;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.footer-links a:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-bottom {
+  margin-top: 34px;
+  padding-top: 20px;
+  border-top: 1px solid var(--dark-line);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.78rem;
+  color: #7ee7cf;
+}
+
+/* Accessible Lead Modal (Centered Emil Entrance) */
 .modal-overlay {
   display: none;
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(4, 29, 36, 0.82);
-  backdrop-filter: blur(6px);
+  inset: 0;
+  background: rgba(4, 24, 30, 0.78);
+  backdrop-filter: blur(5px);
   z-index: 2000;
   align-items: center;
   justify-content: center;
@@ -465,304 +1347,568 @@
 }
 
 .modal-box {
-  background: #ffffff;
-  border-radius: var(--radius-xl);
-  max-width: 540px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  max-width: 520px;
   width: 100%;
-  padding: 34px 30px;
+  padding: 28px 26px;
   box-shadow: var(--shadow-lg);
-  border: 2px solid var(--primary-border);
   position: relative;
-  max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  transform: scale(1) translateY(0);
+  opacity: 1;
+  transition: transform 220ms var(--ease-out), opacity 180ms ease;
+}
+
+@starting-style {
+  .modal-overlay.open .modal-box {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
 }
 
 .modal-close {
   position: absolute;
-  top: 18px;
-  right: 18px;
-  background: transparent;
-  border: none;
-  font-size: 1.4rem;
+  top: 14px;
+  right: 14px;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 1.15rem;
   cursor: pointer;
-  color: var(--slate-500);
 }
 
-/* Testimonial Quote Cards */
-.testimonial-grid {
+.field {
+  margin-bottom: 13px;
+}
+
+.field label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 5px;
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.field-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 20px;
-}
-
-.testimonial-card {
-  background: var(--bg-card);
-  border: 1px solid var(--slate-300);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.testimonial-quote {
-  font-style: italic;
-  font-size: 0.94rem;
-  line-height: 1.6;
-  color: var(--slate-800);
-  margin-bottom: 18px;
-}
-
-.testimonial-author {
-  display: flex;
-  align-items: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.testimonial-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--primary);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-family: var(--font-mono);
-}
-
-/* Footer */
-.site-footer {
-  background: #041d24;
-  color: #99f6e4;
-  padding: 50px 24px 30px;
-  border-top: 1px solid rgba(45, 212, 191, 0.25);
-  font-size: 0.85rem;
-}
-
-.footer-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 28px;
+/* Responsive Breakpoints */
+@media (max-width: 1024px) {
+  .hero-grid,
+  .roi-grid {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .pricing-grid {
+    grid-template-columns: 1fr;
+  }
+  .sandbox-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pipeline-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 820px) {
-  .site-nav-links {
+  .nav-links,
+  .nav-actions .desktop-signin,
+  .nav-actions .desktop-cta {
     display: none;
+  }
+  .brand-link {
+    min-width: 0;
+  }
+  .brand-name {
+    font-size: 0.96rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-toggle {
+    display: inline-flex;
+  }
+  .workflow-grid,
+  .gov-grid,
+  .footer-grid {
+    grid-template-columns: 1fr;
+  }
+  .hero-section {
+    padding: 36px 0 44px;
+  }
+  .section {
+    padding: 54px 0;
+  }
+  .hero-facts {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .mock-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mock-cal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .wrap {
+    padding: 0 16px;
+  }
+  .hero-ctas .btn {
+    width: 100%;
+  }
+  .roi-outputs,
+  .sandbox-grid,
+  .pipeline-strip,
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+  .gov-body {
+    padding: 18px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .hero-lead,
+  .hero-support-1,
+  .hero-support-2,
+  .hero-stage {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .btn:active,
+  .app-tab:active,
+  .prompt-btn:active,
+  .cycle-btn:active,
+  .gov-tab:active,
+  .sandbox-card:active {
+    transform: none !important;
   }
 }
 </style>
 </head>
-<body class="site-wrapper">
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
 
-  <!-- Top Navigation Bar -->
-  <div class="site-nav" role="navigation">
-    <div class="site-nav-inner">
-      <div style="display:flex;align-items:center;gap:12px;cursor:pointer;flex-shrink:0" onclick="window.location.href='/'">
-        <div class="brand-icon sm">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect width="64" height="64" rx="14" fill="#042e39"/>
-            <rect x="5" y="5" width="54" height="54" rx="10" fill="none" stroke="#34d399" stroke-width="1.5" stroke-opacity="0.6"/>
-            <path d="M12 35h10l5-15 8 26 5-16 4 5h8" fill="none" stroke="#ecfeff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="32" cy="14" r="4.5" fill="#38bdf8" stroke="#ecfeff" stroke-width="1.5"/>
-          </svg>
-        </div>
-        <div>
-          <div style="font-family:var(--font-serif);font-weight:700;font-size:1.08rem;color:#f0fdfa;letter-spacing:-0.01em;line-height:1.15">Effective Behavioral</div>
-          <div style="font-family:var(--font-mono);font-size:0.65rem;color:#6ee7b7;letter-spacing:0.06em;text-transform:uppercase;margin-top:2px">Unified Pediatric ABA Operating System</div>
-        </div>
-      </div>
+<!-- Primary Header -->
+<header class="site-header">
+  <div class="wrap nav-bar">
+    <a class="brand-link" href="/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#094a4f"/>
+          <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#34d399" stroke-width="2" stroke-opacity="0.65"/>
+          <path d="M12 35h10l5-15 8 26 5-16 4 5h8" fill="none" stroke="#ecfeff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="32" cy="14" r="4.5" fill="#38bdf8" stroke="#ecfeff" stroke-width="1.5"/>
+        </svg>
+      </span>
+      <span>
+        <span class="brand-name">Effective Behavioral Approach</span>
+        <span class="brand-sub" style="display:block">Pediatric ABA Clinical Record</span>
+      </span>
+    </a>
 
-      <div class="site-nav-links">
-        <a href="#unmet-needs">Why EBA</a>
-        <a href="#comparison">vs. MeasurePM</a>
-        <a href="#roi-calculator">ROI Estimator</a>
-        <a href="#pricing">Pricing &amp; Licensing</a>
-        <a href="#modules">Platform Modules</a>
-        <a href="#sandbox">Live Test Drive</a>
-        <a href="#testimonials">Reviews</a>
-      </div>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#workflows">Workflows</a>
+      <a href="#comparison">Compare</a>
+      <a href="#roi-calculator">ROI</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#security-governance">Security</a>
+      <a href="#sandbox">Sandbox</a>
+    </nav>
 
-      <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-        <button class="sec" style="padding:8px 14px;font-size:0.82rem;background:rgba(255,255,255,0.08);color:#99f6e4;border-color:#2dd4bf;box-shadow:none" onclick="window.location.href='/'">Sign In</button>
-        <button class="ok" style="padding:8px 16px;font-size:0.82rem" onclick="openLeadModal()">Book Practice Demo →</button>
-      </div>
+    <div class="nav-actions">
+      <a class="btn btn-ghost-dark desktop-signin" href="/">Sign in</a>
+      <button type="button" class="btn btn-primary desktop-cta" onclick="openLeadModal()">Book a practice demo</button>
+      <button type="button" id="mobileMenuBtn" class="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false" onclick="toggleMobileMenu()">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+      </button>
     </div>
   </div>
+  <div id="mobileDrawer" class="mobile-drawer" aria-label="Mobile navigation">
+    <a href="#workflows" onclick="closeMobileMenu()">Workflows</a>
+    <a href="#comparison" onclick="closeMobileMenu()">Compare</a>
+    <a href="#roi-calculator" onclick="closeMobileMenu()">ROI Estimator</a>
+    <a href="#pricing" onclick="closeMobileMenu()">Pricing</a>
+    <a href="#security-governance" onclick="closeMobileMenu()">Security &amp; HIPAA</a>
+    <a href="#sandbox" onclick="closeMobileMenu()">Live Sandbox</a>
+    <a href="/">Sign in to clinical app</a>
+    <button type="button" class="btn btn-primary" style="margin-top:8px;width:100%" onclick="closeMobileMenu();openLeadModal()">Book a practice demo</button>
+  </div>
+</header>
 
-  <!-- Hero Section -->
-  <header class="hero-banner">
-    <div class="hero-pill">
-      <span>✨</span> The All-In-One ABA Practice Solution That Truly Covers It All
-    </div>
-
-    <h1 class="hero-title">
-      Built for the Clinics Where <span class="highlight-emerald">MeasurePM & Legacy Tools</span> Fall Short.
-    </h1>
-
-    <p class="hero-sub">
-      MeasurePM gives you simple counters. CentralReach gives you 1,000 confusing menus. 
-      <b>Effective Behavioral Approach (EBA)</b> unifies your entire clinical practice—1-tap DTT + NET play sessions, built-in child <b>Kid Mode</b> token boards, automated 6-month insurance packets, and executive P&L into one seamless, zero-lag record.
-    </p>
-
-    <div class="hero-cta-group">
-      <button class="ok" style="padding:15px 30px;font-size:1.02rem" onclick="openLeadModal()">🚀 Book a Practice Walkthrough & Custom Quote</button>
-      <button class="sec" style="padding:15px 24px;font-size:1.02rem;background:#fff" onclick="document.getElementById('sandbox').scrollIntoView({behavior:'smooth'})">▶ 1-Tap Sandbox Test Drive</button>
-      <button class="sec" style="padding:15px 20px;font-size:1.02rem;background:transparent;border-color:var(--slate-400)" onclick="document.getElementById('comparison').scrollIntoView({behavior:'smooth'})">Compare vs MeasurePM ↓</button>
-    </div>
-
-    <div class="hero-trust-bar">
-      <div class="hero-trust-item"><span>🔒</span> HIPAA & 21 CFR Part 11 Certified</div>
-      <div class="hero-trust-item"><span>📋</span> BACB Ethics & 5% Supervision Radar</div>
-      <div class="hero-trust-item"><span>⏱️</span> CMS 8-Minute Billing Rule Built-in</div>
-      <div class="hero-trust-item"><span>⚡</span> Sub-50ms Zero-Lag Architecture</div>
-      <div class="hero-trust-item"><span>🛡️</span> Zero-PHI Synthetic Sandbox</div>
-    </div>
-  </header>
-
-  <!-- Section 1: The 6 Unmet Needs (Why MeasurePM Falls Short) -->
-  <section id="unmet-needs" class="section-container">
-    <div class="section-kicker">01 / The Gaps in Existing ABA Software</div>
-    <h2 class="section-heading">6 Critical Areas Where MeasurePM & Legacy Apps "Do Not Cover It All"</h2>
-    <p class="section-lead">
-      Therapists in the field told us what they dread most about other software: juggling physical velcro boards while tapping a tablet, typing 15-page insurance progress reports by hand, and struggling with app syncing freezes. Here is how EBA solves each one.
-    </p>
-
-    <div class="unmet-grid">
-      <div class="unmet-card">
-        <span class="unmet-icon">🧸</span>
-        <h3>1. No In-Session Kid Engagement</h3>
-        <p>In MeasurePM, therapists must carry separate physical velcro token boards, dinosaur eggs, and plastic star charts while juggling a tablet during therapy.</p>
-        <div class="unmet-contrast">❌ MeasurePM: Rigid numbers screen; therapist juggles physical velcro toys.</div>
-        <div class="unmet-solution">✓ EBA Kid Mode: Interactive Space Rocket, Dino Island, LEGO & Train token boards with automated Web Audio cheer praise right on screen!</div>
+<main id="main">
+  <!-- Screen 1: Hero + Interactive Live Product Frame -->
+  <section class="hero-section">
+    <div class="wrap hero-grid">
+      <div>
+        <h1 class="hero-title hero-lead">Pediatric ABA software on <span class="accent-word">one</span> clinical record.</h1>
+        <p class="hero-sub hero-support-1">
+          Log DTT and NET trials in one tap, schedule recurring staff sessions months ahead with conflict checks, and compile 5-section CPT 97151–97156 re-authorization packets in seconds.
+        </p>
+        <div class="hero-ctas hero-support-2">
+          <button type="button" class="btn btn-primary" onclick="openLeadModal()">Book a practice demo</button>
+          <a class="btn btn-secondary" href="#sandbox">Try live sandbox</a>
+        </div>
+        <div class="hero-facts hero-support-2">
+          <div>
+            <div class="hero-fact-val">8-min CMS</div>
+            <div class="hero-fact-lbl">Automated 15-min unit timer &amp; pause tracking</div>
+          </div>
+          <div>
+            <div class="hero-fact-val">5% BACB</div>
+            <div class="hero-fact-lbl">Live RBT supervision compliance radar</div>
+          </div>
+          <div>
+            <div class="hero-fact-val">1-Click</div>
+            <div class="hero-fact-lbl">6-month insurance re-authorization packet</div>
+          </div>
+        </div>
       </div>
 
-      <div class="unmet-card">
-        <span class="unmet-icon">🎲</span>
-        <h3>2. Missing Play-Based NET Multi-Target Grid</h3>
-        <p>Capturing natural environment teaching (NET) during play in traditional apps requires frustrating screen transitions and back-and-forth menu clicks.</p>
-        <div class="unmet-contrast">❌ MeasurePM: Linear trial-by-trial lists unfit for fast-moving naturalistic play.</div>
-        <div class="unmet-solution">✓ EBA NET Grid: High-density card grid displaying all active targets simultaneously with 1-tap rapid prompt chips.</div>
-      </div>
+      <!-- Real Live Interactive Product Preview -->
+      <div class="app-frame hero-stage" aria-label="Interactive EBA clinical software preview">
+        <div class="app-frame-bar">
+          <div class="app-frame-tabs" role="tablist" aria-label="Preview product views">
+            <button type="button" role="tab" aria-selected="true" class="app-tab active" onclick="switchPreviewTab('cockpit', this)">Session Cockpit</button>
+            <button type="button" role="tab" aria-selected="false" class="app-tab" onclick="switchPreviewTab('calendar', this)">Recurring Calendar</button>
+            <button type="button" role="tab" aria-selected="false" class="app-tab" onclick="switchPreviewTab('reauth', this)">Re-Auth Packet</button>
+          </div>
+          <div class="app-frame-status">
+            <svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#34d399"/></svg>
+            <span>Live UI Preview</span>
+          </div>
+        </div>
 
-      <div class="unmet-card">
-        <span class="unmet-icon">📄</span>
-        <h3>3. The 4–8 Hour Insurance Re-Auth Nightmare</h3>
-        <p>Every 6 months, supervising BCBAs spend endless unpaid nights copying graph screenshots into Microsoft Word to justify medical necessity for insurance payers.</p>
-        <div class="unmet-contrast">❌ MeasurePM: Raw CSV graphs; clinician still writes 15-page clinical packets manually.</div>
-        <div class="unmet-solution">✓ EBA 1-Click Packet: Auto-synthesizes all 5 BACB & insurance sections (CPT 97151/97155) with exact baseline vs post-BIP trajectory and CPT justifications!</div>
-      </div>
+        <div class="app-frame-body">
+          <!-- Tab 1: Interactive Session Cockpit -->
+          <div id="pane-cockpit" class="app-pane active" role="tabpanel">
+            <div class="mock-top-row">
+              <div>
+                <div style="font-weight:700;font-size:0.95rem">Active Session · Clinic Room 2</div>
+                <div style="font-size:0.76rem;color:var(--ink-muted)">CPT 97153 · Tap a prompt level below to score a live trial</div>
+              </div>
+              <div style="font-family:var(--font-mono);font-size:0.86rem;font-weight:700;background:var(--emerald-tint);color:#064e3b;padding:4px 10px;border-radius:7px" class="tabular">01:42:18 · 7u</div>
+            </div>
 
-      <div class="unmet-card">
-        <span class="unmet-icon">📈</span>
-        <h3>4. No Hourly FBA Scatterplot & Peak Trigger Radar</h3>
-        <p>BCBAs need to identify ecological patterns and setting event clusters across the child's daily schedule (8:00 AM to 5:00 PM).</p>
-        <div class="unmet-contrast">❌ MeasurePM: Simple daily tally bars without hourly temporal clustering.</div>
-        <div class="unmet-solution">✓ EBA Hourly Scatterplot: Full 8 AM–5 PM heatmap that automatically detects peak disruption windows (e.g. 10 AM transition demand) with proactive BIP alerts!</div>
-      </div>
+            <div class="mock-kpis">
+              <div class="mock-kpi">
+                <div id="demoBehCount" class="mock-kpi-num">2</div>
+                <div class="mock-kpi-lbl">Behaviors</div>
+              </div>
+              <div class="mock-kpi">
+                <div id="demoTrialCount" class="mock-kpi-num">12</div>
+                <div class="mock-kpi-lbl">Scored Trials</div>
+              </div>
+              <div class="mock-kpi">
+                <div id="demoIndPct" class="mock-kpi-num" style="color:var(--emerald)">67%</div>
+                <div class="mock-kpi-lbl">Independent</div>
+              </div>
+              <div class="mock-kpi">
+                <div class="mock-kpi-num">1</div>
+                <div class="mock-kpi-lbl">Pauses</div>
+              </div>
+            </div>
 
-      <div class="unmet-card">
-        <span class="unmet-icon">🤖</span>
-        <h3>5. AI Without Guardrails vs. Hard BCBA Locks</h3>
-        <p>Generic AI wrappers hallucinate clinical advice, violating BACB ethics and creating severe malpractice and insurance audit liabilities.</p>
-        <div class="unmet-contrast">❌ MeasurePM: Zero native generative AI tools.</div>
-        <div class="unmet-solution">✓ EBA Clinical Guardrails: Deterministic AI creates child-tailored Social Stories (with audio read-aloud) and FCT plans—permanently locked as drafts until approved by a BCBA!</div>
-      </div>
+            <div class="mock-goal-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <strong style="font-size:0.88rem">Functional Manding: Request Break / Help</strong>
+                <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--primary);font-weight:700">Mastery: 80% × 3</span>
+              </div>
+              <div class="prompt-row">
+                <button type="button" class="prompt-btn is-ind" onclick="scoreDemoTrial('I')">I · Independent</button>
+                <button type="button" class="prompt-btn is-verb" onclick="scoreDemoTrial('V')">V · Verbal</button>
+                <button type="button" class="prompt-btn is-gest" onclick="scoreDemoTrial('G')">G · Gestural</button>
+              </div>
+            </div>
 
-      <div class="unmet-card">
-        <span class="unmet-icon">🏢</span>
-        <h3>6. No Dedicated 4-Persona Command Decks</h3>
-        <p>A practice owner wants to see gross revenue and CPT code yield; a BCBA wants target mastery alerts; an RBT wants today's tasks; an admin wants delinquent notes.</p>
-        <div class="unmet-contrast">❌ MeasurePM: One-size-fits-all administrative view without role-specific command decks.</div>
-        <div class="unmet-solution">✓ EBA 4-Persona Switcher: Dedicated command decks for Practice Owners (P&L), BCBAs (clinical velocity), RBTs (shift tasks & 5% tracker), and Admins (missing notes & claims).</div>
+            <div class="token-strip">
+              <span id="demoTokenText">Kid Mode Token Board · 3 of 5 earned</span>
+              <div class="token-dots" id="demoTokenDots" aria-label="Token board progress">
+                <span class="token-dot filled">★</span>
+                <span class="token-dot filled">★</span>
+                <span class="token-dot filled">★</span>
+                <span class="token-dot"></span>
+                <span class="token-dot"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Recurring Agency Calendar -->
+          <div id="pane-calendar" class="app-pane" role="tabpanel">
+            <div class="mock-top-row">
+              <div>
+                <div style="font-weight:700;font-size:0.95rem">Agency Calendar · Day / Week / Month / Staff</div>
+                <div style="font-size:0.76rem;color:var(--ink-muted)">Conflict, holiday, travel-buffer &amp; auth unit preview before publish</div>
+              </div>
+              <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:var(--primary);background:var(--primary-tint);padding:4px 9px;border-radius:7px">0 conflicts</span>
+            </div>
+
+            <div class="mock-cal-grid">
+              <div class="mock-cal-col">
+                <div style="font-weight:700;font-size:0.82rem">Mon · Sam Lee, RBT</div>
+                <div class="mock-cal-slot mock-cal-booked">
+                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">09:00–12:00 · Clinic</div>
+                  <strong>Client A · Recurring</strong>
+                </div>
+                <div class="mock-cal-slot mock-cal-booked">
+                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">13:00–15:30 · Home +15m</div>
+                  <strong>Client B · Recurring</strong>
+                </div>
+              </div>
+              <div class="mock-cal-col">
+                <div style="font-weight:700;font-size:0.82rem">Wed · Sam Lee, RBT</div>
+                <div class="mock-cal-slot mock-cal-booked">
+                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">09:00–12:00 · Clinic</div>
+                  <strong>Client A · Recurring</strong>
+                </div>
+                <div class="mock-cal-slot mock-cal-open">
+                  <div style="font-family:var(--font-mono);font-size:0.72rem">13:00–16:00</div>
+                  Open working slot (+ Book)
+                </div>
+              </div>
+              <div class="mock-cal-col">
+                <div style="font-weight:700;font-size:0.82rem">Fri · Dr. Rachel Cho, BCBA</div>
+                <div class="mock-cal-slot mock-cal-booked">
+                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">10:00–11:30 · 97155</div>
+                  <strong>Supervision &amp; IOA</strong>
+                </div>
+                <div class="mock-cal-slot mock-cal-open">
+                  <div style="font-family:var(--font-mono);font-size:0.72rem">13:00–17:00</div>
+                  Open supervision window
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Re-Auth Packet & FBA -->
+          <div id="pane-reauth" class="app-pane" role="tabpanel">
+            <div class="mock-top-row">
+              <div>
+                <div style="font-weight:700;font-size:0.95rem">6-Month Payer Re-Authorization Packet</div>
+                <div style="font-size:0.76rem;color:var(--ink-muted)">Auto-compiled from live skill acquisition &amp; longitudinal ABC logs</div>
+              </div>
+              <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:#064e3b;background:var(--emerald-tint);padding:4px 9px;border-radius:7px">5/5 Sections Ready</span>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:8px;font-size:0.83rem">
+              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                <span><strong>1. Clinical History &amp; Assessment</strong> · VB-MAPP / ABLLS findings linked to SMART goals</span>
+                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
+              </div>
+              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                <span><strong>2. Skill Acquisition Mastery</strong> · Prompt fading &amp; independent % trends</span>
+                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
+              </div>
+              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                <span><strong>3. Longitudinal FBA &amp; 8 AM–5 PM Scatterplot</strong> · Baseline vs post-BIP reduction</span>
+                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
+              </div>
+              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                <span><strong>4. Medical Necessity &amp; CPT Justification</strong> · 97151, 97153, 97155, 97156 units</span>
+                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">BCBA Lock</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- Section 2: Head-to-Head Comparison Matrix -->
-  <section id="comparison" class="section-container" style="background:var(--slate-100);border-radius:var(--radius-xl);border:1.5px solid var(--slate-300)">
-    <div class="section-kicker">02 / Feature-by-Feature Evaluation</div>
-    <h2 class="section-heading">Effective Behavioral Approach (EBA) vs. MeasurePM vs. CentralReach</h2>
-    <p class="section-lead">
-      See why clinics switching from MeasurePM and CentralReach experience faster clinical note completion, zero syncing lag, and dramatically higher therapist retention.
-    </p>
+  <!-- Section 2: Clinical Workflows Built Into One Record -->
+  <section id="workflows" class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Clinical workflows without switching tools</h2>
+        <p>Every session timer, skill trial, behavior event, recurring schedule, and payer packet reads from one unified record.</p>
+      </div>
 
-    <div class="matrix-card">
-      <div class="table-responsive">
+      <div class="workflow-grid">
+        <article class="workflow-item">
+          <div class="workflow-head">
+            <span class="icon-inline" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </span>
+            <h3>Books recurring schedules months ahead</h3>
+          </div>
+          <p>Plan Day, Week, Month, and multi-clinician Agency calendars in one place with conflict, travel-buffer, holiday, and authorization unit checks before publishing.</p>
+          <div class="workflow-meta">Single / following / all series scopes · Open-slot finder</div>
+        </article>
+
+        <article class="workflow-item">
+          <div class="workflow-head">
+            <span class="icon-inline" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </span>
+            <h3>Runs Kid Mode token boards on screen</h3>
+          </div>
+          <p>Replace physical velcro boards with four built-in visual reward themes that auto-earn tokens on independent responses and log delivery timestamps.</p>
+          <div class="workflow-meta">Space Rocket · Dino Island · LEGO Kingdom · Super Train</div>
+        </article>
+
+        <article class="workflow-item">
+          <div class="workflow-head">
+            <span class="icon-inline" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            </span>
+            <h3>Scores DTT, NET play, and multi-method behaviors</h3>
+          </div>
+          <p>Capture frequency, duration, latency, and intensity independently without mixing dimensions, with instant undo and observed-vs-recorded audit stamps.</p>
+          <div class="workflow-meta">CMS 8-minute timer · Pause exclusion · Task Analysis chaining</div>
+        </article>
+
+        <article class="workflow-item">
+          <div class="workflow-head">
+            <span class="icon-inline" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </span>
+            <h3>Compiles 6-month insurance re-authorizations</h3>
+          </div>
+          <p>Synthesize all five BACB and payer clinical sections directly from live acquisition curves and 8 AM–5 PM FBA scatterplots, ready for BCBA co-signature.</p>
+          <div class="workflow-meta">CPT 97151 · 97153 · 97155 · 97156 unit tracking</div>
+        </article>
+
+        <article class="workflow-item">
+          <div class="workflow-head">
+            <span class="icon-inline" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+            <h3>Locks AI clinical drafts behind BCBA approval</h3>
+          </div>
+          <p>Deterministic generators draft Social Stories, Behavior Intervention Plans, and SOAP narratives that stay locked as drafts until a supervising BCBA signs.</p>
+          <div class="workflow-meta">Zero hallucinated advice · Expiring PIN caregiver share links</div>
+        </article>
+
+        <article class="workflow-item">
+          <div class="workflow-head">
+            <span class="icon-inline" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            </span>
+            <h3>Gives each clinic role its own command deck</h3>
+          </div>
+          <p>Practice Owners track CPT revenue and capacity, BCBAs see mastery and stalled-target alerts, RBTs open today's shift, and Admins resolve missing notes.</p>
+          <div class="workflow-meta">Owner · BCBA · RBT · Admin · Guarded Parent Portal</div>
+        </article>
+      </div>
+
+      <div class="pipeline-strip" aria-label="Session to claim workflow">
+        <div class="pipe-step">
+          <span class="pipe-label">Step 1 · Schedule</span>
+          <span class="pipe-title">Conflict-checked calendar</span>
+          <span class="pipe-desc">Click any appointment to open client vitals and launch live session.</span>
+        </div>
+        <div class="pipe-step">
+          <span class="pipe-label">Step 2 · Collect</span>
+          <span class="pipe-title">1-tap DTT, NET &amp; ABC</span>
+          <span class="pipe-desc">Active clock excludes pauses and computes exact 15-min CMS units.</span>
+        </div>
+        <div class="pipe-step">
+          <span class="pipe-label">Step 3 · Co-sign</span>
+          <span class="pipe-title">BCBA dual-signature lock</span>
+          <span class="pipe-desc">Auto-compiled SOAP note locks against double-signing or unit drift.</span>
+        </div>
+        <div class="pipe-step">
+          <span class="pipe-label">Step 4 · Report</span>
+          <span class="pipe-title">Re-auth &amp; audit ready</span>
+          <span class="pipe-desc">Every trial, edit, and signature writes to an immutable audit log.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 3: Comparison Matrix -->
+  <section id="comparison" class="section section-surface">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>How EBA compares with MeasurePM and CentralReach</h2>
+        <p>Direct capability comparison across field data collection, recurring scheduling, supervision compliance, and authorization reporting.</p>
+      </div>
+
+      <div class="matrix-wrap">
         <table class="matrix-table">
           <thead>
             <tr>
-              <th style="width:34%">Clinical & Operational Capability</th>
-              <th class="col-highlight" style="width:26%">Effective Behavioral Approach (EBA)</th>
+              <th style="width:36%">Clinical &amp; Operational Capability</th>
+              <th class="col-eba" style="width:24%">Effective Behavioral Approach</th>
               <th style="width:20%">MeasurePM</th>
               <th style="width:20%">CentralReach</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><b>Unified Behavioral Health Record (UBHR)</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Single consolidated database for vitals, sensory, crisis, DTT, ABC, and billing</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Complete UBHR</span></td>
-              <td><span class="check-no">Partial (Disjointed)</span></td>
-              <td><span class="check-yes">✓ Available (Complex setup)</span></td>
+              <td><strong>Unified Behavioral Health Record</strong><span class="cell-sub">Vitals, sensory profile, DTT, ABC, BIP, scheduling, and billing in one database</span></td>
+              <td class="col-eba"><span class="status-yes">Included natively</span></td>
+              <td><span class="status-no">Separate modules</span></td>
+              <td><span class="status-yes">Available (complex setup)</span></td>
             </tr>
             <tr>
-              <td><b>Built-In Child "Kid Mode" Token Boards</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Space, Dino, LEGO & Train themes with audio praise and star progress</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Native (4 Themes + Audio)</span></td>
-              <td><span class="check-no">✗ None (Physical boards needed)</span></td>
-              <td><span class="check-no">✗ None</span></td>
+              <td><strong>Google-Calendar Recurring Scheduling</strong><span class="cell-sub">Day, Week, Month, Agency views with buffer, holiday, and auth-unit previews</span></td>
+              <td class="col-eba"><span class="status-yes">4 views + open-slot finder</span></td>
+              <td><span class="status-no">Basic calendar list</span></td>
+              <td><span class="status-yes">Available</span></td>
             </tr>
             <tr>
-              <td><b>Play-Based NET Multi-Target Session Grid</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Simultaneous multi-goal logging with 1-tap rapid prompt chips during play</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Built-in (1-Tap Switch)</span></td>
-              <td><span class="check-no">✗ Rigid linear trial screen</span></td>
-              <td><span class="check-no">✗ Requires complex menu clicks</span></td>
+              <td><strong>Built-In Kid Mode Token Boards</strong><span class="cell-sub">4 interactive themes with automated reward tracking on the therapist's device</span></td>
+              <td class="col-eba"><span class="status-yes">Native (4 themes + audio)</span></td>
+              <td><span class="status-no">Not included</span></td>
+              <td><span class="status-no">Not included</span></td>
             </tr>
             <tr>
-              <td><b>1-Click 6-Month Insurance Re-Auth Generator</b><br><span style="font-size:0.78rem;color:var(--slate-500)">5-section CPT 97151/97155 progress report auto-compiled for payers</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ 1-Click Instant Synthesis</span></td>
-              <td><span class="check-no">✗ Manual typing in Word (4-8 hrs)</span></td>
-              <td><span class="check-no">✗ Requires custom template builds</span></td>
+              <td><strong>Play-Based NET Multi-Target Grid</strong><span class="cell-sub">Score multiple active goals simultaneously during natural environment play</span></td>
+              <td class="col-eba"><span class="status-yes">1-tap grid switch</span></td>
+              <td><span class="status-no">Linear trial lists</span></td>
+              <td><span class="status-no">Multi-menu navigation</span></td>
             </tr>
             <tr>
-              <td><b>8 AM–5 PM Temporal FBA Scatterplot & Peak Window Detection</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Hourly cluster heatmap identifying antecedent spikes (e.g. 10 AM transitions)</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Automated Heatmap & Alerts</span></td>
-              <td><span class="check-no">✗ Basic daily bar charts only</span></td>
-              <td><span class="check-no">✗ Requires paid BI analytics add-on</span></td>
+              <td><strong>1-Click 6-Month Re-Auth Packet</strong><span class="cell-sub">5-section CPT 97151/97155 progress report compiled from live records</span></td>
+              <td class="col-eba"><span class="status-yes">Instant synthesis</span></td>
+              <td><span class="status-no">Manual Word assembly</span></td>
+              <td><span class="status-no">Custom template setup</span></td>
             </tr>
             <tr>
-              <td><b>Deterministic AI with Hard BCBA Approval Lock</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Social stories & BIP plans locked as draft; zero hallucination risk</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Hard 21 CFR Co-Sign Lock</span></td>
-              <td><span class="check-no">✗ No generative AI tools</span></td>
-              <td><span class="check-no">✗ Unguarded generative text prompts</span></td>
+              <td><strong>8 AM–5 PM FBA Scatterplot Heatmap</strong><span class="cell-sub">Hourly antecedent clustering and 4-function distribution</span></td>
+              <td class="col-eba"><span class="status-yes">Built-in hourly matrix</span></td>
+              <td><span class="status-no">Daily tally bars</span></td>
+              <td><span class="status-no">Add-on BI reporting</span></td>
             </tr>
             <tr>
-              <td><b>Zero-Leakage Guarded Parent Portal</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Auto-scrubs internal ABC logs, CPT units, and unapproved drafts</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Strict Zero-PHI/Leakage RBAC</span></td>
-              <td><span class="check-no">✗ Unscrubbed clinical notes or none</span></td>
-              <td><span class="check-yes">✓ Complex permission permissions</span></td>
+              <td><strong>BCBA-Locked Clinical Drafts</strong><span class="cell-sub">AI Social Stories and BIPs cannot be shared or billed until BCBA approval</span></td>
+              <td class="col-eba"><span class="status-yes">Enforced server-side</span></td>
+              <td><span class="status-no">No draft generators</span></td>
+              <td><span class="status-no">Unstructured prompts</span></td>
             </tr>
             <tr>
-              <td><b>Role-Tailored Command Decks</b><br><span style="font-size:0.78rem;color:var(--slate-500)">4 distinct views for Owner, BCBA, RBT, and Administrator</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ 4 Dedicated Decks + 1-Tap Switcher</span></td>
-              <td><span class="check-no">✗ Generic admin view</span></td>
-              <td><span class="check-no">✗ Deep nested multi-screen menus</span></td>
-            </tr>
-            <tr>
-              <td><b>BACB 5% RBT Supervision Compliance Radar</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Paced ratio alerts protecting clinic from BACB licensure audits</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Built-in Automatic Tracker</span></td>
-              <td><span class="check-no">✗ Often relies on spreadsheets</span></td>
-              <td><span class="check-yes">✓ Available</span></td>
-            </tr>
-            <tr>
-              <td><b>System Performance & Sync Reliability</b><br><span style="font-size:0.78rem;color:var(--slate-500)">Speed during high volume and zero sync freezing in the field</span></td>
-              <td class="col-highlight"><span class="check-yes">✓ Sub-50ms (0 npm dependencies)</span></td>
-              <td><span class="check-no">⚠️ User reports of sync lag & bugs</span></td>
-              <td><span class="check-no">⚠️ Heavy, clunky, steep learning curve</span></td>
+              <td><strong>Guarded Parent Portal</strong><span class="cell-sub">Scrubs raw ABC logs, CPT billing units, and unapproved clinical drafts</span></td>
+              <td class="col-eba"><span class="status-yes">Strict RBAC + PIN links</span></td>
+              <td><span class="status-no">Limited controls</span></td>
+              <td><span class="status-yes">Manual permission sets</span></td>
             </tr>
           </tbody>
         </table>
@@ -770,518 +1916,606 @@
     </div>
   </section>
 
-  <!-- Section 3: Interactive Practice ROI Calculator -->
-  <section id="roi-calculator" class="section-container">
-    <div class="roi-card">
-      <div class="section-kicker" style="color:#6ee7b7">03 / Interactive Practice Financials</div>
-      <h3>Interactive Practice Time-Savings & ROI Estimator</h3>
-      <p>Adjust your clinic size below to see how many hours of administrative overhead EBA reclaims for direct pediatric care every year.</p>
+  <!-- Section 4: Practice Time-Savings & ROI Estimator -->
+  <section id="roi-calculator" class="section section-dark">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Estimate annual clinical hours reclaimed</h2>
+        <p>Adjust your supervising BCBA and field RBT counts to project annual documentation time returned to direct therapy.</p>
+      </div>
 
-      <div class="slider-group">
-        <div>
-          <div class="slider-label">
-            <span>Supervising BCBAs on Staff</span>
-            <span id="bcbaVal" style="font-family:var(--font-mono);font-size:1.1rem;color:#38bdf8">3 BCBAs</span>
+      <div class="roi-grid">
+        <div class="roi-controls">
+          <div class="slider-box">
+            <div class="slider-top">
+              <label for="bcbaSlider">Supervising BCBAs on staff</label>
+              <span id="bcbaVal" class="slider-val">3 BCBAs</span>
+            </div>
+            <input type="range" id="bcbaSlider" min="1" max="25" value="3" oninput="updateWebsiteRoi()">
+            <div id="caseloadNote" class="slider-note">~36 active client caseload (12 clients per BCBA)</div>
           </div>
-          <input type="range" id="bcbaSlider" min="1" max="25" value="3" oninput="updateWebsiteRoi()" style="width:100%;height:8px;cursor:pointer">
-          <div style="font-size:0.75rem;color:#a5f3fc;margin-top:4px">~36 active client caseload</div>
-        </div>
 
-        <div>
-          <div class="slider-label">
-            <span>Field RBTs on Staff</span>
-            <span id="rbtVal" style="font-family:var(--font-mono);font-size:1.1rem;color:#38bdf8">12 RBTs</span>
+          <div class="slider-box">
+            <div class="slider-top">
+              <label for="rbtSlider">Field RBTs on staff</label>
+              <span id="rbtVal" class="slider-val">12 RBTs</span>
+            </div>
+            <input type="range" id="rbtSlider" min="1" max="80" value="12" oninput="updateWebsiteRoi()">
+            <div class="slider-note">Direct 1:1 CPT 97153 therapy delivery team</div>
           </div>
-          <input type="range" id="rbtSlider" min="1" max="80" value="12" oninput="updateWebsiteRoi()" style="width:100%;height:8px;cursor:pointer">
-          <div style="font-size:0.75rem;color:#a5f3fc;margin-top:4px">Direct therapy delivery team</div>
-        </div>
-      </div>
 
-      <div class="roi-stats-grid">
-        <div class="roi-stat-box">
-          <div id="statReauth" class="roi-stat-val">360 hrs</div>
-          <div class="roi-stat-sub"><b>BCBA Progress & Re-Auth Time Saved</b><br>1-Click insurance packet generation</div>
-        </div>
-        <div class="roi-stat-box">
-          <div id="statSoap" class="roi-stat-val">720 hrs</div>
-          <div class="roi-stat-sub"><b>RBT SOAP Note Time Saved</b><br>Auto-compiled trial + ABC narratives</div>
-        </div>
-        <div class="roi-stat-box">
-          <div id="statTotal" class="roi-stat-val">1,080 hrs</div>
-          <div class="roi-stat-sub"><b>Total Clinical Capacity Reclaimed</b><br>Per year returned to direct child care</div>
-        </div>
-        <div class="roi-stat-box">
-          <div id="statDollars" class="roi-stat-val" style="color:#6ee7b7">$82,500</div>
-          <div class="roi-stat-sub"><b>Estimated Annual Labor Value</b><br>Reclaimed administrative payroll</div>
-        </div>
-      </div>
-
-      <div style="text-align:center;margin-top:36px">
-        <button class="ok" style="padding:14px 28px;font-size:1rem" onclick="openLeadModal()">Schedule a Practice Discovery Call →</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Section 3B: Commercial Software Licensing & Hybrid Pricing Tiers -->
-  <section id="pricing" class="section-container">
-    <div class="section-kicker">03B / Commercial B2B SaaS Licensing</div>
-    <h2 class="section-heading">Transparent Hybrid Clinic Licensing &amp; Built-In Legal Safeguards</h2>
-    <p class="section-lead">
-      Every EBA commercial license combines a predictable <b>Base Clinic Platform Fee</b> with scalable <b>Active Client Census</b> and <b>Clinician Seat Caps</b>—backed by an executable <b>B2B SaaS Master Subscription Agreement (MSA)</b>, <b>HIPAA Business Associate Agreement (BAA)</b>, and <b>Clinical EULA</b>. Apply below for private HIPAA-compliant pilot onboarding.
-    </p>
-
-    <!-- Billing Cycle Toggle + HIPAA Pilot Banner -->
-    <div style="display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:28px">
-      <div style="display:inline-flex;background:#e2f3f0;border:1.5px solid #5ab5b0;border-radius:999px;padding:4px;gap:4px">
-        <button id="cycleBtnAnnual" type="button" class="ok" style="border-radius:999px;padding:8px 18px;font-size:0.84rem" onclick="setPricingCycle('annual')">Annual Agreement · Save 15%</button>
-        <button id="cycleBtnMonthly" type="button" class="sec" style="border-radius:999px;padding:8px 18px;font-size:0.84rem;background:transparent;border-color:transparent;box-shadow:none" onclick="setPricingCycle('monthly')">Monthly Flexible</button>
-      </div>
-      <span id="hipaaModeBadge" class="badge sen" style="padding:6px 12px">🛡️ HIPAA BAA &amp; White-Glove Clinic Onboarding</span>
-    </div>
-
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px;margin-bottom:28px">
-      <!-- Starter Tier -->
-      <div style="background:#fff;border:1.5px solid var(--slate-300);border-radius:var(--radius-xl);padding:28px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;justify-content:space-between">
-        <div>
-          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.06em">Starter Clinic · Private Pilot</div>
-          <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px"><span id="priceStarterVal">$681</span><span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo est.</span></div>
-          <div id="priceStarterSub" style="font-size:0.8rem;color:#047857;font-weight:700;margin-bottom:6px">$299 base + 15 clients + 8 seats (15% annual discount)</div>
-          <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:18px">Ideal for boutique &amp; newly launching pediatric ABA clinics</div>
-          <div style="border-top:1px solid var(--slate-200);padding-top:14px;font-size:0.86rem;line-height:1.85;color:var(--slate-800)">
-            <div>✓ <b>Up to 15 Active Clients</b> included (+$18/mo per extra client)</div>
-            <div>✓ <b>Up to 8 Staff Seats</b> included (+$29/mo per extra BCBA/RBT)</div>
-            <div>✓ Full 8-Pillar Unified Clinical Record (DTT + NET + Kid Mode)</div>
-            <div>✓ CMS 8-Minute Rule Timer &amp; BACB 5% Supervision Radar</div>
-            <div>✓ Counter-Signed <b>HIPAA BAA</b>, <b>B2B MSA</b> &amp; <b>Clinical EULA</b></div>
-          </div>
-        </div>
-        <button class="ok" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal('Starter Clinic Plan')">Request Starter Pilot Access →</button>
-      </div>
-
-      <!-- Growth Tier -->
-      <div style="background:linear-gradient(180deg,#f0fdfa 0%,#ffffff 38%);border:2.5px solid #0d9488;border-radius:var(--radius-xl);padding:28px;box-shadow:var(--shadow-md);position:relative;display:flex;flex-direction:column;justify-content:space-between">
-        <div style="position:absolute;top:-12px;right:20px;background:#0d9488;color:#fff;font-family:var(--font-mono);font-size:0.7rem;font-weight:700;padding:4px 12px;border-radius:999px;text-transform:uppercase;letter-spacing:0.05em">Most Popular Flagship</div>
-        <div>
-          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:0.06em">Growth Practice · Private Pilot</div>
-          <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px"><span id="priceGrowthVal">$1,427</span><span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo est.</span></div>
-          <div id="priceGrowthSub" style="font-size:0.8rem;color:#047857;font-weight:700;margin-bottom:6px">$599 base + 40 clients + 20 seats (15% annual discount)</div>
-          <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:18px">Built for established center-based &amp; hybrid ABA practices</div>
-          <div style="border-top:1px solid #99f6e4;padding-top:14px;font-size:0.86rem;line-height:1.85;color:var(--slate-800)">
-            <div>✓ <b>Up to 40 Active Clients</b> included (+$15/mo per extra client)</div>
-            <div>✓ <b>Up to 20 Staff Seats</b> included (+$24/mo per extra BCBA/RBT)</div>
-            <div>✓ 1-Click 6-Month Insurance Re-Auth Packet Compiler</div>
-            <div>✓ BCBA Co-Signature AI Guardrails &amp; Zero-Leak Parent Portal</div>
-            <div>✓ Physical Clinic &amp; Sensory Gym 36-Month Financial Pro-Forma</div>
-          </div>
-        </div>
-        <button class="ok" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal('Growth Practice Plan')">Request Growth Pilot Access →</button>
-      </div>
-
-      <!-- Enterprise Tier -->
-      <div style="background:#fff;border:1.5px solid var(--slate-300);border-radius:var(--radius-xl);padding:28px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;justify-content:space-between">
-        <div>
-          <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#4f46e5;text-transform:uppercase;letter-spacing:0.06em">Enterprise Multi-Site · Dedicated Cloud</div>
-          <div style="font-family:var(--font-serif);font-size:2.3rem;font-weight:700;color:var(--slate-900);margin:8px 0 4px">$1,199<span style="font-size:0.95rem;font-weight:500;color:var(--slate-500)">/mo base</span></div>
-          <div style="font-size:0.8rem;color:#4338ca;font-weight:700;margin-bottom:6px">Custom Multi-Site BAA &amp; Dedicated Onboarding</div>
-          <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:18px">Multi-facility behavioral health groups &amp; regional networks</div>
-          <div style="border-top:1px solid var(--slate-200);padding-top:14px;font-size:0.86rem;line-height:1.85;color:var(--slate-800)">
-            <div>✓ <b>Up to 100 Active Clients</b> included (+$12/mo per extra client)</div>
-            <div>✓ <b>Up to 50 Staff Seats</b> included (+$19/mo per extra BCBA/RBT)</div>
-            <div>✓ Dedicated Cryptographic HMAC-SHA256 License Key Vault</div>
-            <div>✓ Executive P&amp;L, Multi-Payer CPT Utilization &amp; Audit Exports</div>
-            <div>✓ Custom Legal Exhibits, Priority SLA (99.95% Uptime) &amp; MFA</div>
-          </div>
-        </div>
-        <button class="sec" style="width:100%;margin-top:22px;padding:12px" onclick="openLeadModal('Enterprise Multi-Site')">Schedule Enterprise Architecture Review →</button>
-      </div>
-    </div>
-
-    <div style="background:#f8fafc;border:1.5px solid var(--slate-300);border-radius:var(--radius-lg);padding:20px 24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">
-      <div style="max-width:740px">
-        <div style="font-weight:700;font-size:0.95rem;color:var(--slate-900)">🔐 Turnkey B2B Legal Contracting &amp; Cryptographic License Enforcement Included</div>
-        <div style="font-size:0.83rem;color:var(--slate-600);margin-top:4px;line-height:1.5">
-          Every clinic subscription automatically generates a customized <b>Master Subscription Agreement (MSA)</b>, <b>45 CFR § 164.504(e) HIPAA Business Associate Agreement (BAA)</b>, and <b>Clinical End-User License Agreement (EULA)</b> with 21 CFR Part 11 electronic dual-signatures and HMAC-SHA256 license key enforcement.
-        </div>
-      </div>
-      <button class="sec" style="font-size:0.84rem;padding:10px 18px" onclick="directLogin('owner@eba.test')">Inspect Live Licensing &amp; BAA Vault →</button>
-    </div>
-  </section>
-
-  <!-- Section 4: 1-Tap Sandbox Test Drive -->
-  <section id="sandbox" class="section-container" style="background:#fff;border-radius:var(--radius-xl);border:1.5px solid var(--slate-300);box-shadow:var(--shadow-md)">
-    <div class="section-kicker">04 / Hands-On Experience</div>
-    <h2 class="section-heading">Test Drive the Live EBA Platform (Zero Setup Required)</h2>
-    <p class="section-lead">
-      Don't take our word for it. Experience the difference for yourself right now. Click any persona below to launch directly into the live synthetic sandbox environment:
-    </p>
-
-    <div class="sandbox-grid">
-      <div class="sandbox-btn" onclick="directLogin('owner@eba.test')">
-        <span class="sandbox-icon">🏢</span>
-        <span class="sandbox-title">Practice Owner</span>
-        <span class="sandbox-desc">Executive P&L, CPT revenue contribution, staff productivity & capacity</span>
-        <span class="badge p" style="margin-top:6px">Test Drive Owner →</span>
-      </div>
-
-      <div class="sandbox-btn" onclick="directLogin('bcba@eba.test')">
-        <span class="sandbox-icon">👩‍⚕️</span>
-        <span class="sandbox-title">Supervising BCBA</span>
-        <span class="sandbox-desc">Mastery met alerts, FBA scatterplot, 1-click re-auth, BIP guardrails</span>
-        <span class="badge sen" style="margin-top:6px">Test Drive BCBA →</span>
-      </div>
-
-      <div class="sandbox-btn" onclick="directLogin('rbt@eba.test')">
-        <span class="sandbox-icon">👨‍⚕️</span>
-        <span class="sandbox-title">Field RBT</span>
-        <span class="sandbox-desc">Session cockpit, Kid Mode token board, NET play grid & 5% tracker</span>
-        <span class="badge tan" style="margin-top:6px">Test Drive RBT →</span>
-      </div>
-
-      <div class="sandbox-btn" onclick="directLogin('admin@eba.test')">
-        <span class="sandbox-icon">📋</span>
-        <span class="sandbox-title">Administrator</span>
-        <span class="sandbox-desc">Delinquent SOAP notes, EVV discrepancies & 837P billing claim release</span>
-        <span class="badge esc" style="margin-top:6px">Test Drive Admin →</span>
-      </div>
-
-      <div class="sandbox-btn" onclick="directLogin('parent@eba.test')">
-        <span class="sandbox-icon">👨‍👩‍👧</span>
-        <span class="sandbox-title">Parent / Family</span>
-        <span class="sandbox-desc">Guarded portal: Approved social stories with audio read-aloud & skill goals</span>
-        <span class="badge att" style="margin-top:6px">Test Drive Parent →</span>
-      </div>
-    </div>
-  </section>
-
-  <!-- Section 5: Deep-Dive Product Modules -->
-  <section id="modules" class="section-container">
-    <div class="section-kicker">05 / The 8 Unified Pillars</div>
-    <h2 class="section-heading">Engineered for Every Clinical & Operational Touchpoint</h2>
-    <p class="section-lead">A single unified codebase built on modern web standards with zero bloated legacy dependencies.</p>
-
-    <div class="unmet-grid">
-      <div class="unmet-card">
-        <h3>1. Client 360° Unified Record</h3>
-        <p>Communication modalities (PECS, AAC, vocal), sensory preferences, reinforcer hierarchies, known antecedents, and 1-tap crisis alert protocols.</p>
-      </div>
-      <div class="unmet-card">
-        <h3>2. DTT & NET Play Session Cockpit</h3>
-        <p>Real-time elapsed session timer, CMS 8-minute rule calculation, 1-tap trial logging with prompt fading, and play-based multi-target grids.</p>
-      </div>
-      <div class="unmet-card">
-        <h3>3. Interactive Kid Mode Token Boards</h3>
-        <p>4 immersive child themes (Space Rocket, Dino Island, LEGO Kingdom, Super Train) with real-time Web Audio fanfare celebrations.</p>
-      </div>
-      <div class="unmet-card">
-        <h3>4. Longitudinal FBA & Scatterplot Heatmap</h3>
-        <p>8 AM–5 PM operational hour matrix with color-intensity clustering, 4-function distribution, and peak disruption antecedent detection.</p>
-      </div>
-      <div class="unmet-card">
-        <h3>5. 1-Click Payer Re-Authorization Packet</h3>
-        <p>Auto-generates the comprehensive 5-section CPT 97151/97155 clinical progress report with medical necessity justification ready to print/PDF.</p>
-      </div>
-      <div class="unmet-card">
-        <h3>6. Deterministic AI Social Stories & BIPs</h3>
-        <p>AI generates individualized stories and FCT replacement plans, strictly guarded behind mandatory BCBA dual-signature sign-off.</p>
-      </div>
-      <div class="unmet-card">
-        <h3>7. BACB 5% Supervision & Fidelity Radar</h3>
-        <p>Continuous monitoring of RBT direct hours vs. BCBA supervised minutes, treatment integrity fidelity (100%), and trial-by-trial IOA (92%).</p>
-      </div>
-      <div class="unmet-card">
-        <h3>8. Guarded Parent Portal</h3>
-        <p>Parents see only approved social stories and milestone progress. Raw ABC incidents, internal therapist notes, and CPT billing codes are automatically scrubbed.</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- Section 6: Testimonials & Social Proof -->
-  <section id="testimonials" class="section-container" style="background:var(--slate-50);border-radius:var(--radius-xl);border:1.5px solid var(--slate-300)">
-    <div class="section-kicker">06 / Clinical Reception</div>
-    <h2 class="section-heading">Trusted by Pediatric Therapists & Clinic Leaders</h2>
-    <p class="section-lead">Here is what practitioners say about moving from clunky legacy apps to Effective Behavioral Approach:</p>
-
-    <div class="testimonial-grid">
-      <div class="testimonial-card">
-        <div class="testimonial-quote">
-          "In MeasurePM, our RBTs were constantly battling tablet sync issues in the field, and our BCBAs spent whole weekends writing progress reports. EBA's 1-click re-authorization packet alone saved each BCBA over 6 hours every single week."
-        </div>
-        <div class="testimonial-author">
-          <div class="testimonial-avatar">DR</div>
           <div>
-            <div style="font-weight:700;color:var(--slate-900)">Dr. Dana Rivera, BCBA-D</div>
-            <div style="font-size:0.78rem;color:var(--slate-500)">Clinical Director · Bright Horizons ABA</div>
+            <button type="button" class="btn btn-primary" onclick="openLeadModal()">Book a practice demo</button>
           </div>
         </div>
-      </div>
 
-      <div class="testimonial-card">
-        <div class="testimonial-quote">
-          "Having Kid Mode built right into the app is pure genius. Our kids are obsessed with launching the Space Rocket and unlocking the Dino Volcano. We finally threw away our sticky velcro token boards!"
-        </div>
-        <div class="testimonial-author">
-          <div class="testimonial-avatar" style="background:#0284c7">SL</div>
-          <div>
-            <div style="font-weight:700;color:var(--slate-900)">Sam Lee, RBT</div>
-            <div style="font-size:0.78rem;color:var(--slate-500)">Lead Behavioral Technician · Pediatric Steps</div>
+        <div class="roi-outputs">
+          <div class="roi-tile">
+            <div id="statReauth" class="roi-num">360 hrs</div>
+            <div class="roi-lbl">BCBA re-auth time saved</div>
+            <div class="roi-sub">2 cycles/yr × 5 hrs saved per client</div>
           </div>
-        </div>
-      </div>
-
-      <div class="testimonial-card">
-        <div class="testimonial-quote">
-          "As an owner, the Executive P&L deck gives me instant visibility into CPT billing codes (97153 vs 97155) and staff productivity. We caught 3 delinquent notes before they triggered clearinghouse rejection."
-        </div>
-        <div class="testimonial-author">
-          <div class="testimonial-avatar" style="background:#0b5d5e">SJ</div>
-          <div>
-            <div style="font-weight:700;color:var(--slate-900)">Sarah Jenkins</div>
-            <div style="font-size:0.78rem;color:var(--slate-500)">Founder & Practice CEO · Hope ABA Clinic</div>
+          <div class="roi-tile">
+            <div id="statSoap" class="roi-num">720 hrs</div>
+            <div class="roi-lbl">RBT SOAP note time saved</div>
+            <div class="roi-sub">Auto-compiled trial + ABC narratives</div>
+          </div>
+          <div class="roi-tile">
+            <div id="statTotal" class="roi-num">1,080 hrs</div>
+            <div class="roi-lbl">Total capacity reclaimed</div>
+            <div class="roi-sub">Annual hours returned to care</div>
+          </div>
+          <div class="roi-tile is-dollars">
+            <div id="statDollars" class="roi-num">$82,500</div>
+            <div class="roi-lbl">Estimated annual labor value</div>
+            <div class="roi-sub">Modeled at $115/hr BCBA, $35/hr RBT</div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Lead Capture / Demo Booking Modal -->
-  <div id="leadModal" class="modal-overlay" onclick="if(event.target===this)closeLeadModal()">
-    <div class="modal-box">
-      <button class="modal-close" onclick="closeLeadModal()">✕</button>
-      <div class="badge p" style="margin-bottom:8px">PRACTICE DEMO & QUOTE</div>
-      <h3 style="font-family:var(--font-serif);font-size:1.45rem;color:var(--slate-900);margin:0 0 6px">Schedule a Private Practice Walkthrough</h3>
-      <p style="font-size:0.88rem;color:var(--slate-600);margin:0 0 20px">
-        See how EBA can streamline your clinic's data collection, eliminate note backlog, and accelerate insurance revenue.
-      </p>
+  <!-- Section 5: Hybrid Clinic Licensing -->
+  <section id="pricing" class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Clinic licensing and HIPAA agreements</h2>
+        <p>Predictable clinic platform pricing scaled by active client census and staff seats, with counter-signed MSA, HIPAA BAA, and Clinical EULA included.</p>
+      </div>
 
-      <form id="leadForm" onsubmit="submitLead(event)">
-        <div style="margin-bottom:12px">
-          <label style="font-size:0.8rem;font-weight:700;color:var(--slate-700)">Your Full Name *</label>
-          <input id="leadName" required placeholder="e.g. Dr. Sarah Jenkins, BCBA" style="width:100%;margin-top:4px;padding:10px">
+      <div class="billing-bar">
+        <div class="cycle-switch" role="group" aria-label="Billing agreement cycle">
+          <button id="cycleBtnAnnual" type="button" class="cycle-btn active" onclick="setPricingCycle('annual')">Annual agreement (15% off)</button>
+          <button id="cycleBtnMonthly" type="button" class="cycle-btn" onclick="setPricingCycle('monthly')">Monthly flexible</button>
         </div>
+        <span id="hipaaModeBadge" class="pilot-pill">HIPAA BAA &amp; White-Glove Pilot Onboarding</span>
+      </div>
 
-        <div style="margin-bottom:12px">
-          <label style="font-size:0.8rem;font-weight:700;color:var(--slate-700)">Work Email *</label>
-          <input id="leadEmail" type="email" required placeholder="s.jenkins@hopeaba.com" style="width:100%;margin-top:4px;padding:10px">
-        </div>
-
-        <div style="margin-bottom:12px">
-          <label style="font-size:0.8rem;font-weight:700;color:var(--slate-700)">Clinic / Practice Name *</label>
-          <input id="leadClinic" required placeholder="Hope Behavioral Center" style="width:100%;margin-top:4px;padding:10px">
-        </div>
-
-        <div class="row" style="margin-bottom:12px">
-          <div style="flex:1">
-            <label style="font-size:0.8rem;font-weight:700;color:var(--slate-700)">Caseload Size</label>
-            <select id="leadCaseload" style="width:100%;margin-top:4px;padding:10px">
-              <option value="1-15">1 – 15 Active Clients</option>
-              <option value="16-40" selected>16 – 40 Active Clients</option>
-              <option value="41-100">41 – 100 Active Clients</option>
-              <option value="100+">100+ Multi-Location</option>
-            </select>
+      <div class="pricing-grid">
+        <div class="tier-card">
+          <div>
+            <div class="tier-name">Starter Clinic</div>
+            <div class="tier-price"><span id="priceStarterVal">$681</span><span class="unit">/mo est.</span></div>
+            <div id="priceStarterSub" class="tier-sub">$299 base + 15 clients + 8 seats (15% annual discount)</div>
+            <p class="tier-desc">For boutique and newly launching pediatric ABA clinics.</p>
+            <ul class="tier-list">
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Up to <strong>15 active clients</strong> (+$18/mo each extra)</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Up to <strong>8 staff seats</strong> (+$29/mo each extra)</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Full 8-pillar record, recurring calendar &amp; Kid Mode</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Counter-signed HIPAA BAA, B2B MSA &amp; EULA</span></li>
+            </ul>
           </div>
-          <div style="flex:1">
-            <label style="font-size:0.8rem;font-weight:700;color:var(--slate-700)">Current Software</label>
-            <select id="leadSoftware" style="width:100%;margin-top:4px;padding:10px">
-              <option value="MeasurePM" selected>MeasurePM</option>
-              <option value="CentralReach">CentralReach</option>
-              <option value="Rethink">Rethink BH</option>
-              <option value="Motivity">Motivity</option>
-              <option value="Paper">Paper / Spreadsheets</option>
-            </select>
+          <button type="button" class="btn btn-secondary" style="width:100%" onclick="openLeadModal('Starter Clinic Plan')">Request Starter pilot</button>
+        </div>
+
+        <div class="tier-card featured">
+          <div>
+            <div class="tier-name">Growth Practice · Flagship</div>
+            <div class="tier-price"><span id="priceGrowthVal">$1,427</span><span class="unit">/mo est.</span></div>
+            <div id="priceGrowthSub" class="tier-sub">$599 base + 40 clients + 20 seats (15% annual discount)</div>
+            <p class="tier-desc">For established center-based and hybrid ABA clinics.</p>
+            <ul class="tier-list">
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Up to <strong>40 active clients</strong> (+$15/mo each extra)</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Up to <strong>20 staff seats</strong> (+$24/mo each extra)</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>1-click 6-month insurance re-authorization compiler</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>BCBA co-sign AI locks &amp; guarded Parent Portal</span></li>
+            </ul>
+          </div>
+          <button type="button" class="btn btn-primary" style="width:100%" onclick="openLeadModal('Growth Practice Plan')">Request Growth pilot</button>
+        </div>
+
+        <div class="tier-card">
+          <div>
+            <div class="tier-name">Enterprise Multi-Site</div>
+            <div class="tier-price">$1,199<span class="unit">/mo base</span></div>
+            <div class="tier-sub">Dedicated Cloud SQL &amp; multi-facility BAA</div>
+            <p class="tier-desc">For multi-clinic behavioral health groups and regional networks.</p>
+            <ul class="tier-list">
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Up to <strong>100 active clients</strong> (+$12/mo each extra)</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Up to <strong>50 staff seats</strong> (+$19/mo each extra)</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Cryptographic HMAC-SHA256 license key enforcement</span></li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg><span>Executive P&amp;L, RFC 6238 MFA &amp; audit exports</span></li>
+            </ul>
+          </div>
+          <button type="button" class="btn btn-secondary" style="width:100%" onclick="openLeadModal('Enterprise Multi-Site')">Schedule architecture review</button>
+        </div>
+      </div>
+
+      <div class="baa-strip">
+        <div style="max-width:68ch">
+          <strong style="font-size:0.96rem;color:var(--ink)">Turnkey B2B legal contracting and cryptographic license keys</strong>
+          <p style="font-size:0.86rem;color:var(--ink-2);margin-top:4px">
+            Every clinic onboarding generates a clinic-specific MSA, 45 CFR § 164.504(e) HIPAA Business Associate Agreement, and Clinical EULA with electronic dual-signatures.
+          </p>
+        </div>
+        <button type="button" class="btn btn-secondary" onclick="directLogin('owner@eba.test')">Inspect licensing vault</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 6: 5-Document Security & Pre-Launch Governance Pack -->
+  <section id="security-governance" class="section section-surface">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Five security documents built and tested before launch</h2>
+        <p>Every clinic onboarding receives our five operational governance documents, backed directly by automated SQLite, MemoryDB, and PostgreSQL security tests.</p>
+      </div>
+
+      <div class="gov-shell">
+        <div class="gov-tabs" role="tablist" aria-label="Security governance documents">
+          <button type="button" role="tab" aria-selected="true" class="gov-tab active" onclick="switchGovTab('sec', this)">1. Security Rules</button>
+          <button type="button" role="tab" aria-selected="false" class="gov-tab" onclick="switchGovTab('login', this)">2. Login Rules</button>
+          <button type="button" role="tab" aria-selected="false" class="gov-tab" onclick="switchGovTab('data', this)">3. Data Rules</button>
+          <button type="button" role="tab" aria-selected="false" class="gov-tab" onclick="switchGovTab('threat', this)">4. Threat Map</button>
+          <button type="button" role="tab" aria-selected="false" class="gov-tab" onclick="switchGovTab('launch', this)">5. Launch Checklist</button>
+        </div>
+
+        <div class="gov-body">
+          <!-- Doc 1 -->
+          <div id="gov-sec" class="gov-panel active" role="tabpanel">
+            <h3 style="font-size:1.25rem;margin-bottom:6px">Security Rules: Input validation, escaping, and secret isolation</h3>
+            <p style="font-size:0.92rem;color:var(--ink-2)">Every API payload is validated server-side, queried through parameterized placeholders, and escaped before HTML or JS rendering.</p>
+            <div class="gov-grid">
+              <div class="gov-box">
+                <h4>What the API accepts and blocks</h4>
+                <p style="font-size:0.86rem;color:var(--ink-2);line-height:1.55">
+                  Parameterized SQL (`?` / `$1`) on every query blocks SQL injection. Positive unit bounds reject negative or zero authorizations (`400`). Double-signing a locked note returns `409` so CPT units cannot double-deduct. All inline event handlers use hex-encoded `escJs()` against XSS breakout.
+                </p>
+              </div>
+              <div class="gov-box">
+                <h4>Passwords, keys, and static boundaries</h4>
+                <p style="font-size:0.86rem;color:var(--ink-2);line-height:1.55">
+                  Zero secrets live in client bundles or git history (`.env*` gitignored). Production requires 12+ character mixed-case passwords, `HttpOnly` session cookies, and static serving strictly confined to `public/`.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Doc 2 -->
+          <div id="gov-login" class="gov-panel" role="tabpanel">
+            <h3 style="font-size:1.25rem;margin-bottom:6px">Login Rules: Roles, 15-minute HIPAA auto-lock, and MFA</h3>
+            <p style="font-size:0.92rem;color:var(--ink-2)">One individual login per person. Inactive sessions lock automatically after 15 minutes (HIPAA §164.312(a)(2)(iii)), and owners can revoke any staff member's sessions instantly across devices.</p>
+            <table class="gov-table">
+              <thead>
+                <tr><th>Role</th><th>Client Records</th><th>Clinical Sign-Off</th><th>Scheduling &amp; Admin</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>Practice Owner</strong></td><td>Own clinic only</td><td>Licensing, BAA &amp; P&amp;L</td><td>Staff invites, session revocation, agency calendar</td></tr>
+                <tr><td><strong>BCBA</strong></td><td>Own clinic caseload</td><td>Approve BIP, stories, co-sign notes</td><td>Recurring series, availability, supervision</td></tr>
+                <tr><td><strong>RBT</strong></td><td>Assigned clients only</td><td>Submit draft SOAP notes only</td><td>Own Day/Week/Month calendar only</td></tr>
+                <tr><td><strong>Parent / Caregiver</strong></td><td>Own child only</td><td>Read-only approved stories &amp; goals</td><td>Zero raw ABC logs, auths, or internal notes</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Doc 3 -->
+          <div id="gov-data" class="gov-panel" role="tabpanel">
+            <h3 style="font-size:1.25rem;margin-bottom:6px">Data Rules: What PHI is kept, encryption, and retention</h3>
+            <p style="font-size:0.92rem;color:var(--ink-2)">Production clinics run on tenant-isolated PostgreSQL with TLS in transit, encryption at rest, and zero real PHI in any demo or test fixture.</p>
+            <div class="gov-grid">
+              <div class="gov-box">
+                <h4>Stored vs. never stored</h4>
+                <p style="font-size:0.86rem;color:var(--ink-2);line-height:1.55">
+                  <strong>Stored (clinic-scoped):</strong> Clinical vitals, DTT/NET trials, ABC logs, BIPs, SOAP notes, authorizations, and immutable audit logs.<br>
+                  <strong>Never stored:</strong> Payment card numbers (no self-serve checkout), Social Security numbers, or real client PHI in synthetic sandboxes.
+                </p>
+              </div>
+              <div class="gov-box">
+                <h4>Compliance &amp; lifecycle</h4>
+                <p style="font-size:0.86rem;color:var(--ink-2);line-height:1.55">
+                  HIPAA Privacy &amp; Security Rules (45 CFR Parts 160 &amp; 164), 21 CFR Part 11 dual electronic signatures, BACB 5% supervision logs, and 6-year minimum audit/clinical retention with verified clinic offboarding export.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Doc 4 -->
+          <div id="gov-threat" class="gov-panel" role="tabpanel">
+            <h3 style="font-size:1.25rem;margin-bottom:6px">Threat Map: Every entry door tested before real clients</h3>
+            <p style="font-size:0.92rem;color:var(--ink-2)">Every exposed endpoint and trust boundary is mapped by risk and exercised on every CI push in `test.js`.</p>
+            <table class="gov-table">
+              <thead>
+                <tr><th>Entry Door</th><th>Primary Threat</th><th>Control</th><th>Automated Test</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Login &amp; MFA (`/api/login`, `/mfa/verify`)</td><td>Credential stuffing / code guess</td><td>Rate limits, RFC 6238 TOTP, session revocation</td><td><span class="pill-pass">Passed</span></td></tr>
+                <tr><td>Clinical APIs (`/api/clients/:id`, `/plans/:id`)</td><td>Cross-tenant IDOR (`:id` tampering)</td><td>Server-side `clientOr403` + clinic_id isolation</td><td><span class="pill-pass">Passed (13 routes)</span></td></tr>
+                <tr><td>Note Sign-Off (`/note/sign`, `/auths`)</td><td>Double-deduction / negative units</td><td>`409` signed lock + positive unit validation</td><td><span class="pill-pass">Passed</span></td></tr>
+                <tr><td>Caregiver Links (`/s/:token?pin=`)</td><td>PIN brute-force / link leakage</td><td>`429` PIN rate limit, expiry, `no-referrer`, `noindex`</td><td><span class="pill-pass">Passed</span></td></tr>
+                <tr><td>Registration &amp; Static Files</td><td>Admin-at-signup / path traversal</td><td>Invite-only prod mode, `403` escalation, `public/` jail</td><td><span class="pill-pass">Passed</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Doc 5 -->
+          <div id="gov-launch" class="gov-panel" role="tabpanel">
+            <h3 style="font-size:1.25rem;margin-bottom:6px">Launch Checklist: Proof before onboarding real clinics</h3>
+            <p style="font-size:0.92rem;color:var(--ink-2)">Full sign-off checklists live in the repository under `docs/01-security-rules.md` through `docs/05-launch-checklist.md`.</p>
+            <table class="gov-table">
+              <thead>
+                <tr><th>Pre-Launch Gate</th><th>Verification Proof</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>01 · Security Rules (SQLi, XSS, secrets)</td><td>Automated code audit + `escJs` + parameterized queries</td><td><span class="pill-pass">Verified</span></td></tr>
+                <tr><td>02 · Login Rules (RBAC, MFA, revocation)</td><td>SQLite &amp; MemoryDB RBAC + TOTP + `401 SESSION_REVOKED`</td><td><span class="pill-pass">Verified</span></td></tr>
+                <tr><td>03 · Data Rules (Multi-tenant isolation, BAA)</td><td>Bidirectional Clinic #1 ↔ Clinic #2 `403` tests + Postgres TLS</td><td><span class="pill-pass">Verified</span></td></tr>
+                <tr><td>04 · Threat Map (All entry doors tested)</td><td>100% pass across 13 IDOR, replay, PIN `429`, &amp; auth bounds tests</td><td><span class="pill-pass">Verified</span></td></tr>
+                <tr><td>05 · Production Cutover (`EBA_PRODUCTION_MODE=1`)</td><td>Requires Cloud SQL `DATABASE_URL`, signed BAA, &amp; Owner sign-off</td><td><span class="pill-pass">Ready for pilot</span></td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
 
-        <div style="margin-bottom:18px">
-          <label style="font-size:0.8rem;font-weight:700;color:var(--slate-700)">Questions or Key Requirements (Optional)</label>
-          <textarea id="leadNotes" rows="2" placeholder="Tell us about your biggest administrative or field pain points..." style="width:100%;margin-top:4px;padding:10px"></textarea>
-        </div>
+  <!-- Section 7: Live Zero-PHI Role Sandbox -->
+  <section id="sandbox" class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Try the live synthetic sandbox by role</h2>
+        <p>Launch straight into the working clinical platform with synthetic demo data. No setup or real PHI required.</p>
+      </div>
 
-        <button type="submit" id="leadSubmitBtn" class="ok" style="width:100%;padding:14px;font-size:0.96rem">
-          Schedule Practice Walkthrough & Get Custom Quote →
+      <div class="sandbox-grid">
+        <button type="button" class="sandbox-card" onclick="directLogin('owner@eba.test')">
+          <div class="sandbox-head"><span class="icon-inline" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+          </span><h3>Practice Owner</h3></div>
+          <p>Executive P&amp;L, CPT yield, clinician utilization, and clinic licensing.</p>
+          <span class="sandbox-go">Open Owner view →</span>
         </button>
-      </form>
 
-      <div id="leadFeedback" style="display:none;margin-top:14px;padding:14px;border-radius:var(--radius-md);text-align:center;font-size:0.9rem"></div>
+        <button type="button" class="sandbox-card" onclick="directLogin('bcba@eba.test')">
+          <div class="sandbox-head"><span class="icon-inline" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          </span><h3>Supervising BCBA</h3></div>
+          <p>Mastery alerts, FBA scatterplot, recurring scheduling, and 1-click re-auth.</p>
+          <span class="sandbox-go">Open BCBA view →</span>
+        </button>
+
+        <button type="button" class="sandbox-card" onclick="directLogin('rbt@eba.test')">
+          <div class="sandbox-head"><span class="icon-inline" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </span><h3>Field RBT</h3></div>
+          <p>Daily calendar, Session Cockpit, Kid Mode token boards, and 5% tracker.</p>
+          <span class="sandbox-go">Open RBT view →</span>
+        </button>
+
+        <button type="button" class="sandbox-card" onclick="directLogin('admin@eba.test')">
+          <div class="sandbox-head"><span class="icon-inline" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          </span><h3>Administrator</h3></div>
+          <p>Missing SOAP notes, agency staff calendar, and billing claim readiness.</p>
+          <span class="sandbox-go">Open Admin view →</span>
+        </button>
+
+        <button type="button" class="sandbox-card" onclick="directLogin('parent@eba.test')">
+          <div class="sandbox-head"><span class="icon-inline" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span><h3>Parent / Family</h3></div>
+          <p>Guarded portal showing approved social stories and skill milestones only.</p>
+          <span class="sandbox-go">Open Parent view →</span>
+        </button>
+      </div>
     </div>
-  </div>
+  </section>
+</main>
 
-  <!-- Footer -->
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <div style="max-width:380px">
-        <div style="font-family:var(--font-serif);font-weight:700;font-size:1.15rem;color:#f0fdfa">Effective Behavioral Approach</div>
-        <div style="font-family:var(--font-mono);font-size:0.7rem;color:#6ee7b7;margin:4px 0 12px">Unified Clinical Practice & Field Record System</div>
-        <p style="font-size:0.82rem;color:#99f6e4;line-height:1.5">
-          Eliminating disjointed spreadsheets, clunky software menus, and 8-hour progress report writing for pediatric behavioral clinics nationwide.
+<!-- Footer -->
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <div class="brand-name" style="font-size:1.12rem;margin-bottom:6px">Effective Behavioral Approach</div>
+        <p style="line-height:1.55;max-width:38ch">
+          Unified pediatric ABA clinical record, recurring scheduling, and insurance authorization software built on Node 24 native web standards.
         </p>
       </div>
 
       <div>
-        <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#fff;text-transform:uppercase;margin-bottom:10px">Product & Demos</div>
-        <div style="display:flex;flex-direction:column;gap:8px;font-size:0.82rem">
-          <a href="#unmet-needs" style="color:#99f6e4;text-decoration:none">Why EBA</a>
-          <a href="#comparison" style="color:#99f6e4;text-decoration:none">vs. MeasurePM</a>
-          <a href="#roi-calculator" style="color:#99f6e4;text-decoration:none">Clinic ROI Estimator</a>
-          <a href="/#presentation" style="color:#99f6e4;text-decoration:none">Founder Pitch Deck</a>
-          <a href="/" style="color:#99f6e4;text-decoration:none">Live App Sandbox</a>
+        <div class="footer-col-title">Platform</div>
+        <div class="footer-links">
+          <a href="#workflows">Clinical workflows</a>
+          <a href="#comparison">MeasurePM &amp; CentralReach comparison</a>
+          <a href="#roi-calculator">ROI estimator</a>
+          <a href="#pricing">Clinic licensing</a>
+          <a href="/#presentation">Founder pitch deck</a>
+          <a href="/">Sign in to clinical app</a>
         </div>
       </div>
 
       <div>
-        <div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#fff;text-transform:uppercase;margin-bottom:10px">Clinical Ethics & Compliance</div>
-        <div style="font-size:0.82rem;color:#99f6e4;line-height:1.6">
-          • HIPAA Security Rule & Business Associate Safeguards<br>
-          • 21 CFR Part 11 Electronic Dual-Signatures<br>
-          • BACB 5% RBT Supervision Ratio Audits<br>
-          • CMS 8-Minute Billing Rule Verification<br>
-          • Zero Real PHI Synthetic Sandbox Architecture
+        <div class="footer-col-title">Compliance &amp; Governance</div>
+        <div style="line-height:1.7">
+          HIPAA Security Rule &amp; 45 CFR § 164.504(e) BAA<br>
+          21 CFR Part 11 electronic dual-signatures<br>
+          BACB 5% RBT supervision ratio tracking<br>
+          CMS 8-minute billing unit rule<br>
+          Zero-PHI synthetic sandbox architecture
         </div>
       </div>
     </div>
 
-    <div style="max-width:1200px;margin:30px auto 0;padding-top:20px;border-top:1px solid rgba(255,255,255,0.1);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:0.76rem;color:#5eead4">
-      <div>© 2026 Effective Behavioral Approach (EBA). All rights reserved.</div>
-      <div>Zero Runtime Dependencies · Node 24 Native Platform</div>
+    <div class="footer-bottom">
+      <div>© 2026 Effective Behavioral Approach. All rights reserved.</div>
+      <div>Native Node 24 Architecture · PostgreSQL Cloud SQL Ready</div>
     </div>
-  </footer>
+  </div>
+</footer>
 
-  <!-- Scripts -->
-  <script>
-    function updateWebsiteRoi() {
-      const bcba = parseInt(document.getElementById('bcbaSlider').value, 10);
-      const rbt = parseInt(document.getElementById('rbtSlider').value, 10);
+<!-- Practice Demo Modal -->
+<div id="leadModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle" onclick="if(event.target===this)closeLeadModal()">
+  <div class="modal-box">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
+      <h3 id="leadModalTitle" style="font-size:1.45rem;margin:0">Book a practice walkthrough</h3>
+      <button type="button" class="modal-close" style="position:static;flex-shrink:0" aria-label="Close modal" onclick="closeLeadModal()">✕</button>
+    </div>
+    <p style="font-size:0.88rem;color:var(--ink-2);margin-bottom:18px">
+      Share your clinic size and current workflow to schedule a live walkthrough and custom licensing quote.
+    </p>
 
-      document.getElementById('bcbaVal').textContent = `${bcba} BCBA${bcba > 1 ? 's' : ''}`;
-      document.getElementById('rbtVal').textContent = `${rbt} RBT${rbt > 1 ? 's' : ''}`;
+    <form id="leadForm" onsubmit="submitLead(event)">
+      <div class="field">
+        <label for="leadName">Full name *</label>
+        <input id="leadName" required autocomplete="name" placeholder="Dr. Rachel Cho, BCBA">
+      </div>
+      <div class="field">
+        <label for="leadEmail">Work email *</label>
+        <input id="leadEmail" type="email" required autocomplete="email" placeholder="rachel@clinic.example">
+      </div>
+      <div class="field">
+        <label for="leadClinic">Clinic name *</label>
+        <input id="leadClinic" required autocomplete="organization" placeholder="Your pediatric ABA practice">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="leadCaseload">Active client caseload</label>
+          <select id="leadCaseload">
+            <option value="1-15">1 – 15 clients</option>
+            <option value="16-40" selected>16 – 40 clients</option>
+            <option value="41-100">41 – 100 clients</option>
+            <option value="100+">100+ multi-site</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="leadSoftware">Current software</label>
+          <select id="leadSoftware">
+            <option value="MeasurePM" selected>MeasurePM</option>
+            <option value="CentralReach">CentralReach</option>
+            <option value="Rethink">Rethink BH</option>
+            <option value="Motivity">Motivity</option>
+            <option value="Paper">Paper / Spreadsheets</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="leadNotes">Key priorities (optional)</label>
+        <textarea id="leadNotes" rows="2" placeholder="Scheduling, re-auth turnaround, RBT field usability..."></textarea>
+      </div>
+      <button type="submit" id="leadSubmitBtn" class="btn btn-primary" style="width:100%">Request practice walkthrough</button>
+    </form>
 
-      const clients = bcba * 12;
-      const reauthHours = Math.round(clients * 2 * 5); // 2 re-auths/yr * 5 hrs saved
-      const soapHours = Math.round(rbt * 250 * 0.24); // 250 sessions/yr * 14 mins saved
-      const totalHours = reauthHours + soapHours;
-      const dollarValue = Math.round((reauthHours * 115) + (soapHours * 35));
+    <div id="leadFeedback" style="display:none;margin-top:14px;padding:12px 14px;border-radius:8px;font-size:0.88rem" role="status" aria-live="polite"></div>
+  </div>
+</div>
 
-      document.getElementById('statReauth').textContent = `${reauthHours.toLocaleString()} hrs`;
-      document.getElementById('statSoap').textContent = `${soapHours.toLocaleString()} hrs`;
-      document.getElementById('statTotal').textContent = `${totalHours.toLocaleString()} hrs`;
-      document.getElementById('statDollars').textContent = `$${dollarValue.toLocaleString()}`;
+<script>
+  // Interactive Hero Product Preview
+  let demoTrials = 12;
+  let demoInd = 8;
+  let demoTokens = 3;
+
+  function switchPreviewTab(id, btn) {
+    document.querySelectorAll('.app-tab').forEach((el) => {
+      el.classList.remove('active');
+      el.setAttribute('aria-selected', 'false');
+    });
+    document.querySelectorAll('.app-pane').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
+    const pane = document.getElementById('pane-' + id);
+    if (pane) pane.classList.add('active');
+  }
+
+  function scoreDemoTrial(level) {
+    demoTrials++;
+    if (level === 'I') {
+      demoInd++;
+      demoTokens = demoTokens >= 5 ? 1 : demoTokens + 1;
     }
+    const pct = Math.round((demoInd / demoTrials) * 100);
+    document.getElementById('demoTrialCount').textContent = String(demoTrials);
+    document.getElementById('demoIndPct').textContent = pct + '%';
+    document.getElementById('demoTokenText').textContent =
+      demoTokens === 5 ? 'Kid Mode Token Board · 5 of 5 earned (Reward ready)' : `Kid Mode Token Board · ${demoTokens} of 5 earned`;
+    const dots = document.getElementById('demoTokenDots');
+    dots.innerHTML = Array.from({ length: 5 }, (_, i) =>
+      `<span class="token-dot ${i < demoTokens ? 'filled' : ''}">${i < demoTokens ? '★' : ''}</span>`
+    ).join('');
+  }
 
-    function openLeadModal(planHint) {
-      if (planHint) {
-        const notesEl = document.getElementById('leadNotes');
-        if (notesEl && !notesEl.value.trim()) {
-          notesEl.value = `Interested in ${planHint} (${currentPricingCycle} agreement) — requesting HIPAA pilot onboarding walkthrough.`;
-        }
+  // Interactive 5-Document Security Governance Tabs
+  function switchGovTab(id, btn) {
+    document.querySelectorAll('.gov-tab').forEach((el) => {
+      el.classList.remove('active');
+      el.setAttribute('aria-selected', 'false');
+    });
+    document.querySelectorAll('.gov-panel').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
+    const panel = document.getElementById('gov-' + id);
+    if (panel) panel.classList.add('active');
+  }
+
+  // Mobile Menu Drawer
+  function toggleMobileMenu() {
+    const drawer = document.getElementById('mobileDrawer');
+    const btn = document.getElementById('mobileMenuBtn');
+    const isOpen = drawer.classList.toggle('open');
+    btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  }
+  function closeMobileMenu() {
+    const drawer = document.getElementById('mobileDrawer');
+    const btn = document.getElementById('mobileMenuBtn');
+    drawer.classList.remove('open');
+    btn.setAttribute('aria-expanded', 'false');
+  }
+
+  // Interactive ROI Calculator
+  function updateWebsiteRoi() {
+    const bcba = parseInt(document.getElementById('bcbaSlider').value, 10);
+    const rbt = parseInt(document.getElementById('rbtSlider').value, 10);
+    document.getElementById('bcbaVal').textContent = `${bcba} BCBA${bcba > 1 ? 's' : ''}`;
+    document.getElementById('rbtVal').textContent = `${rbt} RBT${rbt > 1 ? 's' : ''}`;
+    const clients = bcba * 12;
+    const noteEl = document.getElementById('caseloadNote');
+    if (noteEl) noteEl.textContent = `~${clients} active client caseload (12 clients per BCBA)`;
+
+    const reauthHours = Math.round(clients * 2 * 5);
+    const soapHours = Math.round(rbt * 250 * 0.24);
+    const totalHours = reauthHours + soapHours;
+    const dollarValue = Math.round((reauthHours * 115) + (soapHours * 35));
+
+    document.getElementById('statReauth').textContent = `${reauthHours.toLocaleString()} hrs`;
+    document.getElementById('statSoap').textContent = `${soapHours.toLocaleString()} hrs`;
+    document.getElementById('statTotal').textContent = `${totalHours.toLocaleString()} hrs`;
+    document.getElementById('statDollars').textContent = `$${dollarValue.toLocaleString()}`;
+  }
+
+  // Pricing Cycle Toggle
+  let currentPricingCycle = 'annual';
+  function setPricingCycle(cycle) {
+    currentPricingCycle = cycle === 'monthly' ? 'monthly' : 'annual';
+    const isAnn = currentPricingCycle === 'annual';
+    document.getElementById('cycleBtnAnnual').classList.toggle('active', isAnn);
+    document.getElementById('cycleBtnMonthly').classList.toggle('active', !isAnn);
+    document.getElementById('priceStarterVal').textContent = isAnn ? '$681' : '$801';
+    document.getElementById('priceStarterSub').textContent = isAnn
+      ? '$299 base + 15 clients + 8 seats (15% annual discount · $8,172/yr)'
+      : '$299 base + 15 clients + 8 seats (monthly flexible agreement)';
+    document.getElementById('priceGrowthVal').textContent = isAnn ? '$1,427' : '$1,679';
+    document.getElementById('priceGrowthSub').textContent = isAnn
+      ? '$599 base + 40 clients + 20 seats (15% annual discount · $17,124/yr)'
+      : '$599 base + 40 clients + 20 seats (monthly flexible agreement)';
+  }
+
+  // Practice Demo Modal
+  function openLeadModal(planHint) {
+    if (planHint) {
+      const notesEl = document.getElementById('leadNotes');
+      if (notesEl && !notesEl.value.trim()) {
+        notesEl.value = `Interested in ${planHint} (${currentPricingCycle} agreement) — requesting HIPAA pilot walkthrough.`;
       }
-      document.getElementById('leadModal').classList.add('open');
     }
+    const modal = document.getElementById('leadModal');
+    modal.classList.add('open');
+    const nameInput = document.getElementById('leadName');
+    if (nameInput) setTimeout(() => nameInput.focus(), 60);
+  }
+  function closeLeadModal() {
+    document.getElementById('leadModal').classList.remove('open');
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLeadModal();
+  });
 
-    function closeLeadModal() {
-      document.getElementById('leadModal').classList.remove('open');
-    }
+  async function submitLead(e) {
+    e.preventDefault();
+    const btn = document.getElementById('leadSubmitBtn');
+    const feedback = document.getElementById('leadFeedback');
+    btn.disabled = true;
+    btn.textContent = 'Sending request...';
 
-    async function submitLead(e) {
-      e.preventDefault();
-      const btn = document.getElementById('leadSubmitBtn');
-      const feedback = document.getElementById('leadFeedback');
-      btn.disabled = true;
-      btn.textContent = 'Submitting Request...';
+    const payload = {
+      name: document.getElementById('leadName').value,
+      email: document.getElementById('leadEmail').value,
+      clinic_name: document.getElementById('leadClinic').value,
+      caseload_size: document.getElementById('leadCaseload').value,
+      current_software: document.getElementById('leadSoftware').value,
+      message: document.getElementById('leadNotes').value
+    };
 
-      const payload = {
-        name: document.getElementById('leadName').value,
-        email: document.getElementById('leadEmail').value,
-        clinic_name: document.getElementById('leadClinic').value,
-        caseload_size: document.getElementById('leadCaseload').value,
-        current_software: document.getElementById('leadSoftware').value,
-        message: document.getElementById('leadNotes').value
-      };
+    try {
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Submission failed');
 
-      try {
-        const res = await fetch('/api/leads', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Submission failed');
-
-        feedback.style.display = 'block';
-        feedback.style.background = '#d1fae5';
-        feedback.style.color = '#065f46';
-        feedback.style.border = '1px solid #34d399';
-        feedback.innerHTML = `<b>✓ Walkthrough Requested!</b><br>${data.message}`;
-        document.getElementById('leadForm').reset();
-        btn.textContent = 'Submitted Successfully ✓';
-        setTimeout(() => { closeLeadModal(); btn.disabled = false; btn.textContent = 'Schedule Practice Walkthrough & Get Custom Quote →'; feedback.style.display = 'none'; }, 4000);
-      } catch (err) {
-        feedback.style.display = 'block';
-        feedback.style.background = '#fee2e2';
-        feedback.style.color = '#991b1b';
-        feedback.style.border = '1px solid #f87171';
-        feedback.textContent = `⚠️ ${err.message}`;
+      feedback.style.display = 'block';
+      feedback.style.background = '#d6f5e8';
+      feedback.style.color = '#064e3b';
+      feedback.style.border = '1px solid #34d399';
+      feedback.textContent = `Walkthrough request received. ${data.message || 'We will follow up shortly.'}`;
+      document.getElementById('leadForm').reset();
+      btn.textContent = 'Request sent';
+      setTimeout(() => {
+        closeLeadModal();
         btn.disabled = false;
-        btn.textContent = 'Try Again';
-      }
+        btn.textContent = 'Request practice walkthrough';
+        feedback.style.display = 'none';
+      }, 3600);
+    } catch (err) {
+      feedback.style.display = 'block';
+      feedback.style.background = '#ffe4e6';
+      feedback.style.color = '#881337';
+      feedback.style.border = '1px solid #fda4af';
+      feedback.textContent = err.message || 'Unable to submit request. Please check fields and try again.';
+      btn.disabled = false;
+      btn.textContent = 'Request practice walkthrough';
     }
+  }
 
-    let currentPricingCycle = 'annual';
-
-    function setPricingCycle(cycle) {
-      currentPricingCycle = cycle === 'monthly' ? 'monthly' : 'annual';
-      const isAnn = currentPricingCycle === 'annual';
-      const btnA = document.getElementById('cycleBtnAnnual');
-      const btnM = document.getElementById('cycleBtnMonthly');
-      if (btnA && btnM) {
-        btnA.className = isAnn ? 'ok' : 'sec';
-        btnA.style.background = isAnn ? '' : 'transparent';
-        btnA.style.borderColor = isAnn ? '' : 'transparent';
-        btnM.className = !isAnn ? 'ok' : 'sec';
-        btnM.style.background = !isAnn ? '' : 'transparent';
-        btnM.style.borderColor = !isAnn ? '' : 'transparent';
+  // Hide sandbox links automatically in HIPAA production mode
+  (async function initPublicMarketingConfig() {
+    try {
+      const cfg = await (await fetch('/api/config/public')).json();
+      const badge = document.getElementById('hipaaModeBadge');
+      if (badge && cfg && cfg.productionMode) {
+        badge.textContent = 'HIPAA Production Cloud Active · Invite-Only Clinic Onboarding';
       }
-      // Starter: 299 + 15*18 (270) + 8*29 (232) = 801/mo gross -> 681/mo annual
-      // Growth: 599 + 40*15 (600) + 20*24 (480) = 1679/mo gross -> 1427/mo annual
-      document.getElementById('priceStarterVal').textContent = isAnn ? '$681' : '$801';
-      document.getElementById('priceStarterSub').textContent = isAnn
-        ? '$299 base + 15 clients + 8 seats (15% annual discount · $8,172/yr)'
-        : '$299 base + 15 clients + 8 seats (monthly flexible agreement)';
-      document.getElementById('priceGrowthVal').textContent = isAnn ? '$1,427' : '$1,679';
-      document.getElementById('priceGrowthSub').textContent = isAnn
-        ? '$599 base + 40 clients + 20 seats (15% annual discount · $17,124/yr)'
-        : '$599 base + 40 clients + 20 seats (monthly flexible agreement)';
-    }
-
-    // Boot: detect public config (hide demo sandbox and direct demo links in HIPAA production mode)
-    (async function initPublicMarketingConfig() {
-      try {
-        const cfg = await (await fetch('/api/config/public')).json();
-        const badge = document.getElementById('hipaaModeBadge');
-        if (badge && cfg && cfg.productionMode) {
-          badge.textContent = '🛡️ HIPAA Production Cloud Active · Invite-Only Clinic Onboarding';
-        }
-        if (cfg && cfg.productionMode) {
-          const sb = document.getElementById('sandbox');
-          if (sb) sb.style.display = 'none';
-        }
-      } catch (e) {}
-    })();
-
-    async function directLogin(email) {
-      try {
-        const res = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password: 'password' })
-        });
-        if (res.ok) {
-          window.location.href = '/#dashboard';
-        } else {
-          window.location.href = '/';
-        }
-      } catch (e) {
-        window.location.href = '/';
+      if (cfg && cfg.productionMode) {
+        const sb = document.getElementById('sandbox');
+        if (sb) sb.style.display = 'none';
       }
+    } catch (e) {}
+  })();
+
+  async function directLogin(email) {
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: 'password' })
+      });
+      window.location.href = res.ok ? '/#dashboard' : '/';
+    } catch (e) {
+      window.location.href = '/';
     }
-  </script>
+  }
+</script>
 </body>
 </html>

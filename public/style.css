@@ -73,10 +73,29 @@
   --shadow-md: 0 4px 14px rgba(4, 35, 43, 0.07);
   --shadow-lg: 0 10px 25px rgba(4, 35, 43, 0.12);
   --shadow-tactile: 0 1px 2px rgba(4, 35, 43, 0.12);
+
+  /* Emil Kowalski Design-Engineering Motion Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 * {
   box-sizing: border-box;
+}
+
+::selection {
+  background: rgba(11, 93, 94, 0.18);
+  color: var(--slate-900);
+}
+
+input, textarea, select {
+  caret-color: var(--primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 body {
@@ -329,7 +348,7 @@ nav a {
   border: 1px solid rgba(94, 234, 212, 0.16);
   position: relative;
   overflow: hidden;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 180ms var(--ease-out), background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 
 nav a::before {
@@ -379,7 +398,7 @@ nav a.on::before {
   justify-content: center;
   flex-shrink: 0;
   color: #6ee7b7;
-  transition: all 0.18s ease;
+  transition: transform 180ms var(--ease-out), background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 
 .nav-ic-emblem svg {
@@ -432,7 +451,7 @@ nav a.on .nav-ic-emblem {
   background: rgba(4, 35, 43, 0.55);
   border: 1px solid rgba(94, 234, 212, 0.25);
   color: #7dd3fc;
-  transition: all 0.18s ease;
+  transition: transform 180ms var(--ease-out), background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 
 nav a:hover .nav-item-badge,
@@ -468,7 +487,7 @@ nav a.on .nav-item-badge {
   background: rgba(4, 34, 42, 0.58);
   border: 1px solid rgba(56, 189, 248, 0.22);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
 }
 
 .sidebar-client-row:hover {
@@ -1394,7 +1413,7 @@ tbody tr:hover td {
   border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 0.85rem;
-  transition: all 0.14s ease;
+  transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
 }
 
 .demo-pill:hover {
@@ -1812,7 +1831,7 @@ tbody tr:hover td {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: transform 160ms var(--ease-out), border-color 160ms ease, box-shadow 160ms ease;
   user-select: none;
   padding: 6px;
 }
@@ -1885,7 +1904,7 @@ tbody tr:hover td {
   padding: 12px 10px;
   text-align: center;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
 }
 
 .kid-choice-card:hover {
@@ -2491,7 +2510,7 @@ tbody tr:hover td {
   align-items: center;
   gap: 12px;
   text-align: left;
-  transition: all 0.18s ease-in-out;
+  transition: transform 180ms var(--ease-out), background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
   box-shadow: none;
   color: var(--slate-700);
 }
@@ -3876,6 +3895,80 @@ html, body, #app, .layout {
   margin-top: 1px;
 }
 
+.cal-ev-loc {
+  font-size: 0.68rem;
+  opacity: 0.84;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.cal-ev-del {
+  background: rgba(255, 255, 255, 0.72) !important;
+  color: #b91c1c !important;
+  border: 1px solid rgba(220, 38, 38, 0.35) !important;
+  border-radius: 5px !important;
+  padding: 0 5px !important;
+  min-height: 18px !important;
+  height: 18px;
+  line-height: 16px;
+  font-size: 0.66rem !important;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: none !important;
+  margin-left: 3px;
+  flex-shrink: 0;
+}
+
+.cal-ev-del:hover {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border-color: #b91c1c !important;
+}
+
+.cal-agenda-loc {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  color: var(--slate-700);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cal-agenda-loc-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.38;
+}
+
+.cal-map-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #e6faf7;
+  border: 1px solid #5eead4;
+  color: #0f766e;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cal-map-link:hover {
+  background: #0f766e;
+  color: #ffffff;
+}
+
 /* Month View Grid */
 .cal-month-grid {
   display: grid;
@@ -4187,5 +4280,121 @@ html, body, #app, .layout {
   .cal-notif-item {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+/* ============================================================================
+   EMIL KOWALSKI + IMPECCABLE CRAFT LAYER (TACTILE PRESS, ORIGIN, TABULAR, A11Y)
+   ============================================================================ */
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+.stat,
+.sess-kpi-val,
+.sess-time-val,
+.cal-ev-time,
+.cal-time-label,
+.roi-stat-val {
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+.btn,
+.cal-view-pill,
+.kpi-persona-tab,
+.token-slot,
+.kid-choice-card,
+.demo-pill,
+.cal-event-block,
+.cal-agenda-card {
+  transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
+}
+
+button:active:not(:disabled),
+.btn:active:not(:disabled),
+.cal-view-pill:active,
+.kpi-persona-tab:active,
+.token-slot:active,
+.kid-choice-card:active,
+.demo-pill:active,
+.cal-event-block:active {
+  transform: scale(0.97);
+}
+
+/* Centered modal entrance from scale(0.96) + opacity (never scale(0)) */
+.modal-card {
+  transform-origin: center center;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition: transform 220ms var(--ease-out), opacity 180ms ease;
+}
+
+@starting-style {
+  .modal-card {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+}
+
+/* Origin-aware popovers & action menus */
+.beh-dots-menu {
+  transform-origin: top right;
+  opacity: 1;
+  transform: scale(1);
+  transition: transform 160ms var(--ease-out), opacity 140ms ease;
+}
+
+@starting-style {
+  .beh-dots-menu {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+/* Gate hover lift animations away from touch devices so taps don't stick */
+@media (hover: none) {
+  .stat-card:hover,
+  .kpi-persona-tab:hover,
+  .cal-event-block:hover,
+  .token-slot:hover,
+  .kid-choice-card:hover,
+  .demo-pill:hover,
+  .sidebar-client-row:hover,
+  .brand-logo:hover .brand-icon {
+    transform: none;
+  }
+}
+
+/* Respect reduced motion: keep color/opacity clarity, remove movement & pulses */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
+  .modal-card,
+  .beh-dots-menu,
+  button,
+  .btn,
+  .cal-view-pill,
+  .kpi-persona-tab,
+  .cal-event-block,
+  .cal-agenda-card,
+  .token-slot,
+  .kid-choice-card,
+  .demo-pill {
+    transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease !important;
+  }
+  button:active:not(:disabled),
+  .btn:active:not(:disabled),
+  .cal-view-pill:active,
+  .kpi-persona-tab:active,
+  .token-slot:active,
+  .kid-choice-card:active,
+  .demo-pill:active,
+  .cal-event-block:active {
+    transform: none !important;
+  }
+  .sidebar-pulse-dot {
+    animation: none !important;
   }
 }

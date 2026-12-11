@@ -26,12 +26,12 @@ db.exec('PRAGMA foreign_keys = ON');
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, pw TEXT, role TEXT, firebase_uid TEXT DEFAULT '', created_at TEXT DEFAULT '', clinic_id INTEGER DEFAULT 1, mfa_enabled INTEGER DEFAULT 0, mfa_secret TEXT DEFAULT '', mfa_recovery_hashes TEXT DEFAULT '[]', password_updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS user_sessions(jti TEXT PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, created_at TEXT, last_activity_at TEXT, expires_at TEXT, revoked_at TEXT DEFAULT '', ip_address TEXT DEFAULT '', user_agent TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY, name TEXT, dob TEXT, diagnosis TEXT, guardian TEXT, school TEXT, emergency TEXT, insurance TEXT, reinforcers TEXT, sensory TEXT, triggers TEXT, communication TEXT, crisis_plan TEXT, parent_id INTEGER, clinic_id INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY, name TEXT, dob TEXT, diagnosis TEXT, guardian TEXT, school TEXT, emergency TEXT, insurance TEXT, reinforcers TEXT, sensory TEXT, triggers TEXT, communication TEXT, crisis_plan TEXT, address TEXT DEFAULT '', meeting_point TEXT DEFAULT '', parent_id INTEGER, clinic_id INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS assignments(client_id INTEGER, user_id INTEGER);
 CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, client_id INTEGER, title TEXT, baseline INTEGER, target INTEGER, status TEXT DEFAULT 'active', domain TEXT DEFAULT 'DTT / Skill Acquisition', prompt_strategy TEXT DEFAULT 'Least-to-Most', scoring_rule TEXT DEFAULT 'independent_only', mastery_sessions INTEGER DEFAULT 3);
 CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY, client_id INTEGER, behavior TEXT, data TEXT, status TEXT DEFAULT 'draft', approved_by TEXT);
 CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY, client_id INTEGER, inputs TEXT, content TEXT, status TEXT DEFAULT 'draft', approved_by TEXT, token TEXT, expires_at TEXT DEFAULT '', access_pin TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, role TEXT, setting TEXT, bcba_id INTEGER, status TEXT DEFAULT 'scheduled', series_id TEXT DEFAULT '', series_meta_json TEXT DEFAULT '{}', buffer_min INTEGER DEFAULT 0, notes TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, role TEXT, setting TEXT, bcba_id INTEGER, status TEXT DEFAULT 'scheduled', series_id TEXT DEFAULT '', series_meta_json TEXT DEFAULT '{}', buffer_min INTEGER DEFAULT 0, address TEXT DEFAULT '', location_detail TEXT DEFAULT '', meeting_point TEXT DEFAULT '', notes TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT UNIQUE, value_json TEXT DEFAULT '{}', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, appointment_id INTEGER, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, units INTEGER, note TEXT DEFAULT '', note_status TEXT DEFAULT 'none', signed_by TEXT, submitted_by TEXT, rbt_signed_at TEXT, bcba_signed_at TEXT, attendance_status TEXT DEFAULT 'Completed', barriers TEXT DEFAULT '', breaks_count INTEGER DEFAULT 0, break_started_at TEXT DEFAULT '', pauses_count INTEGER DEFAULT 0, pause_started_at TEXT DEFAULT '', total_break_sec INTEGER DEFAULT 0, total_pause_sec INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS trials(id INTEGER PRIMARY KEY, session_id INTEGER, goal_id INTEGER, level TEXT, ts TEXT, trial_type TEXT DEFAULT 'acquisition', notes TEXT DEFAULT '', user_id INTEGER, observed_at TEXT DEFAULT '', recorded_at TEXT DEFAULT '', original_value_json TEXT DEFAULT '', edit_history_json TEXT DEFAULT '[]');
@@ -62,6 +62,8 @@ try { db.exec("ALTER TABLE users ADD COLUMN mfa_secret TEXT DEFAULT ''"); } catc
 try { db.exec("ALTER TABLE users ADD COLUMN mfa_recovery_hashes TEXT DEFAULT '[]'"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN password_updated_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE clients ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
+try { db.exec("ALTER TABLE clients ADD COLUMN address TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE clients ADD COLUMN meeting_point TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE clinic_licenses ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
 try { db.exec("ALTER TABLE stories ADD COLUMN expires_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE stories ADD COLUMN access_pin TEXT DEFAULT ''"); } catch (e) {}
@@ -152,6 +154,9 @@ try { db.exec("ALTER TABLE appointments ADD COLUMN status TEXT DEFAULT 'schedule
 try { db.exec("ALTER TABLE appointments ADD COLUMN series_id TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE appointments ADD COLUMN series_meta_json TEXT DEFAULT '{}'"); } catch (e) {}
 try { db.exec('ALTER TABLE appointments ADD COLUMN buffer_min INTEGER DEFAULT 0'); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN address TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN location_detail TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN meeting_point TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE appointments ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE appointments ADD COLUMN created_by TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE appointments ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
@@ -331,17 +336,21 @@ function seed() {
   const rbt = run('INSERT INTO users(name,email,pw,role) VALUES(?,?,?,?)', 'Sam Lee, RBT', 'rbt@eba.test', hash('password'), 'RBT').lastInsertRowid;
   const rbt2 = run('INSERT INTO users(name,email,pw,role) VALUES(?,?,?,?)', 'Jo Park, RBT', 'rbt2@eba.test', hash('password'), 'RBT').lastInsertRowid;
   const par = run('INSERT INTO users(name,email,pw,role) VALUES(?,?,?,?)', 'Mrs. Carter (Eleanor\'s parent)', 'parent@eba.test', hash('password'), 'PARENT').lastInsertRowid;
-  const el = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan,parent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  const el = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan,address,meeting_point,parent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     'Eleanor', '2018-03-12', 'Autism Spectrum Disorder', 'Mrs. Carter', 'Maple Elementary', 'Grandma – 555-0101', 'Sample Insurance #A123',
     'LEGO, stickers, tablet time', 'Dislikes loud noises, seeks soft textures', 'Transitions, peers touching her creations',
     'Verbal (full sentences, needs 5s processing time)',
     '1. Provide visual countdown card\n2. Escort to calm sensory corner\n3. Do not block items or use physical restraint\n4. Re-introduce task using First/Then board',
+    '412 Maple Grove Ave, Springfield, IL 62704',
+    'Check in at front porch or Maple Elementary Main Office (Room 104)',
     par).lastInsertRowid;
-  const le = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+  const le = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan,address,meeting_point) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     'Leon', '2017-08-02', 'Autism Spectrum Disorder', 'Mr. Okafor', 'Home program', 'Aunt – 555-0102', 'Sample Insurance #B456',
     'Trains, bubbles, spin toys', 'Seeks deep pressure, vestibular movement', 'Denied access to preferred items',
     'PECS Phase III & 2-word vocal requests ("train please")',
     '1. Offer deep pressure pillow\n2. Provide choice of 2 alternative preferred toys\n3. Maintain neutral facial tone',
+    '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704',
+    'Park in visitor lot B; ring buzzer #204 and meet Mr. Okafor at side entryway'
     ).lastInsertRowid;
   run('INSERT INTO assignments VALUES(?,?)', el, rbt); run('INSERT INTO assignments VALUES(?,?)', le, rbt); run('INSERT INTO assignments VALUES(?,?)', le, rbt2);
   const g1 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', el, 'Following teacher directions', 32, 80, 'DTT / Skill Acquisition', 'Least-to-Most', 'independent_only', 3).lastInsertRowid;
@@ -355,8 +364,12 @@ function seed() {
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,?)', le, '97153', 400, 120);
   // appointments today
   const day = getLocalDate();
-  const mk = (cid, uid, s, e, role, setting) => run('INSERT INTO appointments(client_id,user_id,start,end,role,setting) VALUES(?,?,?,?,?,?)', cid, uid, `${day}T${s}`, `${day}T${e}`, role, setting);
-  mk(el, rbt, '09:00', '12:00', 'RBT', 'School'); mk(le, rbt, '15:00', '17:00', 'RBT', 'Home'); mk(el, bcba, '17:00', '18:00', 'BCBA', 'Home');
+  const mk = (cid, uid, s, e, role, setting, address = '', locationDetail = '', meetingPoint = '') =>
+    run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,address,location_detail,meeting_point) VALUES(?,?,?,?,?,?,?,?,?)',
+      cid, uid, `${day}T${s}`, `${day}T${e}`, role, setting, address, locationDetail, meetingPoint);
+  mk(el, rbt, '09:00', '12:00', 'RBT', 'School', '750 Maple Elementary Way, Springfield, IL 62704', 'Maple Elementary — Room 104', 'Sign in at Main Office; aide escorts from Room 104');
+  mk(le, rbt, '15:00', '17:00', 'RBT', 'Home', '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704', 'Okafor Residence — Playroom', 'Park in visitor lot B; ring buzzer #204 and meet Mr. Okafor at side entryway');
+  mk(el, bcba, '17:00', '18:00', 'BCBA', 'Home', '412 Maple Grove Ave, Springfield, IL 62704', 'Carter Residence', 'Ring front doorbell; meet Mrs. Carter in living room');
 
   // Past sessions for Eleanor showing Mastery on g1 (≥80% x 3), Plateau/Stall on g2 (~20% x 3), and Improving trend on g3
   const g1Mixes = [
@@ -1341,6 +1354,17 @@ function upgradeExistingData() {
     if (!cl.clinic_id) {
       run('UPDATE clients SET clinic_id=? WHERE id=?', 1, cl.id);
     }
+    if (DEMO_MODE && !cl.address && cl.name === 'Eleanor') {
+      run('UPDATE clients SET address=?, meeting_point=? WHERE id=?',
+        '412 Maple Grove Ave, Springfield, IL 62704',
+        'Check in at front porch or Maple Elementary Main Office (Room 104)',
+        cl.id);
+    } else if (DEMO_MODE && !cl.address && cl.name === 'Leon') {
+      run('UPDATE clients SET address=?, meeting_point=? WHERE id=?',
+        '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704',
+        'Park in visitor lot B; ring buzzer #204 and meet Mr. Okafor at side entryway',
+        cl.id);
+    }
   }
   for (const ev of all('SELECT * FROM behavior_events')) {
     if (!ev.observed_at || !ev.recorded_at) {
@@ -1748,7 +1772,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261206_2';
+const EBA_SERVER_BUILD = '20261210_2';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -4182,8 +4206,8 @@ route('POST', '/api/clients', (u, b) => {
       bad(403, `License Client Cap Reached (${clinicLic.max_clients} active clients max on ${clinicLic.tier.toUpperCase()} tier). Upgrade clinic license or increase the Per-Client Cap.`);
     }
   }
-  const r = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan,clinic_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    b.name, b.dob || '', b.diagnosis || '', b.guardian || '', b.school || '', b.emergency || '', b.insurance || '', b.reinforcers || '', b.sensory || '', b.triggers || '', b.communication || '', b.crisis_plan || '', uClinic);
+  const r = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan,address,meeting_point,clinic_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    b.name, b.dob || '', b.diagnosis || '', b.guardian || '', b.school || '', b.emergency || '', b.insurance || '', b.reinforcers || '', b.sensory || '', b.triggers || '', b.communication || '', b.crisis_plan || '', b.address || '', b.meeting_point || '', uClinic);
   const newCid = Number(r.lastInsertRowid);
   // Assign ONLY this clinic's RBTs and default CPT authorizations
   const rbts = all('SELECT id,clinic_id FROM users WHERE role=\'RBT\'').filter((rbt) => (Number(rbt.clinic_id) || 1) === uClinic);
@@ -4526,7 +4550,7 @@ route('POST', '/api/clients/:id/progress-report-template/populate', (u, b, p) =>
 route('PUT', '/api/clients/:id', (u, b, p) => {
   need(u, 'BCBA');
   clientOr403(u, +p.id);
-  const f = ['name', 'dob', 'diagnosis', 'guardian', 'school', 'emergency', 'insurance', 'reinforcers', 'sensory', 'triggers', 'communication', 'crisis_plan'];
+  const f = ['name', 'dob', 'diagnosis', 'guardian', 'school', 'emergency', 'insurance', 'reinforcers', 'sensory', 'triggers', 'communication', 'crisis_plan', 'address', 'meeting_point'];
   run(`UPDATE clients SET ${f.map((x) => x + '=?').join(',')} WHERE id=?`, ...f.map((x) => b[x] ?? ''), +p.id);
   logAudit(u, { client_id: +p.id, entity_type: 'client', entity_id: +p.id, action: 'UPDATE_CLIENT_VITALS', details: `Updated Client 360 profile for ${b.name || 'Client'}` });
   return {};
@@ -6385,17 +6409,24 @@ function generateRecurringCandidates(b = {}, schedCfg = null) {
 }
 function enrichScheduleAppointments(u, rawAppts) {
   const usersMap = Object.fromEntries(all('SELECT id,name,role FROM users').map((usr) => [Number(usr.id), usr]));
+  const clientsMap = Object.fromEntries(all('SELECT id,name,school,guardian,emergency,address,meeting_point FROM clients').map((c) => [Number(c.id), c]));
   return rawAppts.map((x) => {
     const sess = get('SELECT id,start,end,units,note_status,signed_by,submitted_by FROM sessions WHERE appointment_id=?', x.id) || null;
     const bcbaUser = x.bcba_id ? usersMap[Number(x.bcba_id)] : null;
+    const cRec = clientsMap[Number(x.client_id)] || {};
     const st = String(x.status || 'scheduled').toLowerCase();
     const derivedStatus = st === 'cancelled'
       ? 'cancelled'
       : st === 'paused'
         ? 'paused'
         : (sess && sess.end ? 'completed' : (sess ? 'active' : 'scheduled'));
+    const settingStr = x.setting || 'Clinic';
+    const effAddress = String(x.address || cRec.address || '').trim();
+    const effLocationDetail = String(x.location_detail || (settingStr === 'School' && cRec.school ? cRec.school : '')).trim();
+    const effMeetingPoint = String(x.meeting_point || cRec.meeting_point || '').trim();
     return {
       ...x,
+      client: x.client || cRec.name || '',
       status: st,
       derived_status: derivedStatus,
       bcba_id: x.bcba_id ? Number(x.bcba_id) : null,
@@ -6403,6 +6434,11 @@ function enrichScheduleAppointments(u, rawAppts) {
       series_id: x.series_id || '',
       series_meta: parse(x.series_meta_json) || null,
       buffer_min: Number(x.buffer_min) || 0,
+      address: effAddress,
+      location_detail: effLocationDetail,
+      meeting_point: effMeetingPoint,
+      client_guardian: cRec.guardian || '',
+      client_emergency: cRec.emergency || '',
       notes: x.notes || '',
       session: sess
     };
@@ -6438,7 +6474,7 @@ route('GET', '/api/schedule/bundle', (u, b, p, ctx) => {
   const staff = all('SELECT id,name,email,role,clinic_id FROM users WHERE role IN (\'RBT\',\'BCBA\',\'ADMIN\',\'OWNER\')')
     .filter((usr) => isSuper || (Number(usr.clinic_id) || 1) === uClinic)
     .map(({ id, name, email, role, clinic_id }) => ({ id, name, email, role, clinic_id: Number(clinic_id) || 1 }));
-  const clients = all('SELECT id,name,diagnosis,school,insurance,communication,clinic_id FROM clients')
+  const clients = all('SELECT id,name,diagnosis,school,guardian,emergency,address,meeting_point,insurance,communication,clinic_id FROM clients')
     .filter((c) => canSeeClient(u, c.id));
   const cfg = getScheduleConfig();
   const staffAvailability = {};
@@ -6554,6 +6590,9 @@ route('POST', '/api/appointments', (u, b) => {
     ? Math.max(0, Number(b.buffer_min) || 0)
     : Number((cfg.defaultBuffers && cfg.defaultBuffers[settingVal]) ?? DEFAULT_SCHEDULE_BUFFERS[settingVal] ?? 0);
   const bcbaId = b.bcba_id ? +b.bcba_id : null;
+  const addressVal = String(b.address !== undefined ? b.address : ((clientRow && clientRow.address) || '')).trim();
+  const locationDetailVal = String(b.location_detail !== undefined ? b.location_detail : (settingVal === 'School' && clientRow && clientRow.school ? clientRow.school : '')).trim();
+  const meetingPointVal = String(b.meeting_point !== undefined ? b.meeting_point : ((clientRow && clientRow.meeting_point) || '')).trim();
   const notesVal = String(b.notes || '');
 
   // Optional strict conflict check (used by the new Google-Calendar booking modal; preserves legacy single-POST behavior when false)
@@ -6573,8 +6612,8 @@ route('POST', '/api/appointments', (u, b) => {
   }
 
   const nowIso = new Date().toISOString();
-  const r = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    effClientId, staff.id, startVal, endVal, staff.role, settingVal, bcbaId, 'scheduled', b.series_id || '', '{}', bufferMin, notesVal, u.name, nowIso, u.name, nowIso);
+  const r = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,address,location_detail,meeting_point,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    effClientId, staff.id, startVal, endVal, staff.role, settingVal, bcbaId, 'scheduled', b.series_id || '', '{}', bufferMin, addressVal, locationDetailVal, meetingPointVal, notesVal, u.name, nowIso, u.name, nowIso);
   const apptId = Number(r.lastInsertRowid);
   if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', effClientId, staff.id)) {
     run('INSERT INTO assignments VALUES(?,?)', effClientId, staff.id);
@@ -6583,7 +6622,7 @@ route('POST', '/api/appointments', (u, b) => {
     run('INSERT INTO assignments VALUES(?,?)', effClientId, u.id);
   }
 
-  logAudit(u, { client_id: effClientId, entity_type: 'appointment', entity_id: apptId, action: 'CREATE_APPOINTMENT', details: `Scheduled ${(clientRow && clientRow.name) || 'Client'} with ${staff.name} on ${startVal}–${endVal.slice(11, 16)} (${settingVal})` });
+  logAudit(u, { client_id: effClientId, entity_type: 'appointment', entity_id: apptId, action: 'CREATE_APPOINTMENT', details: `Scheduled ${(clientRow && clientRow.name) || 'Client'} with ${staff.name} on ${startVal}–${endVal.slice(11, 16)} (${settingVal}${addressVal ? ` · ${addressVal}` : ''})` });
   if (Number(staff.id) !== Number(u.id)) {
     pushScheduleNotification(u, {
       recipient_user_ids: [staff.id, bcbaId].filter(Boolean),
@@ -6616,6 +6655,9 @@ route('POST', '/api/appointments', (u, b) => {
     start: startVal,
     end: endVal,
     setting: settingVal,
+    address: addressVal,
+    location_detail: locationDetailVal,
+    meeting_point: meetingPointVal,
     buffer_min: bufferMin,
     status: 'scheduled',
     warnings: safeguard ? safeguard.warnings : [],
@@ -6689,6 +6731,10 @@ route('POST', '/api/schedule/recurring', (u, b) => {
   const skipConflicts = b.skip_conflicts !== false;
   const seriesId = b.series_id || `ser_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const bcbaId = b.bcba_id ? +b.bcba_id : null;
+  const settingStr = String(b.setting || b.location || 'Clinic');
+  const addressVal = String(b.address !== undefined ? b.address : (clientRow.address || '')).trim();
+  const locationDetailVal = String(b.location_detail !== undefined ? b.location_detail : (settingStr === 'School' && clientRow.school ? clientRow.school : '')).trim();
+  const meetingPointVal = String(b.meeting_point !== undefined ? b.meeting_point : (clientRow.meeting_point || '')).trim();
   const notesVal = String(b.notes || '');
   const nowIso = new Date().toISOString();
   const seriesMeta = {
@@ -6699,7 +6745,10 @@ route('POST', '/api/schedule/recurring', (u, b) => {
     start_date: String(b.start_date || candidates[0].date).slice(0, 10),
     end_date: String(b.end_date || candidates[candidates.length - 1].date).slice(0, 10),
     interval_weeks: Math.max(1, Math.min(4, Number(b.interval_weeks) || 1)),
-    setting: String(b.setting || b.location || 'Clinic'),
+    setting: settingStr,
+    address: addressVal,
+    location_detail: locationDetailVal,
+    meeting_point: meetingPointVal,
     buffer_min: Number(candidates[0].buffer_min) || 0,
     bcba_id: bcbaId
   };
@@ -6720,10 +6769,10 @@ route('POST', '/api/schedule/recurring', (u, b) => {
     }
     if (res.warnings.length) authWarnings.push({ date: cand.date, warnings: res.warnings });
     cumulativeUnits += res.units;
-    const ins = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      clientId, staff.id, cand.start, cand.end, staff.role, cand.setting, bcbaId, 'scheduled', seriesId, JSON.stringify(seriesMeta), cand.buffer_min, notesVal, u.name, nowIso, u.name, nowIso);
+    const ins = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,address,location_detail,meeting_point,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      clientId, staff.id, cand.start, cand.end, staff.role, cand.setting, bcbaId, 'scheduled', seriesId, JSON.stringify(seriesMeta), cand.buffer_min, addressVal, locationDetailVal, meetingPointVal, notesVal, u.name, nowIso, u.name, nowIso);
     const newId = Number(ins.lastInsertRowid);
-    const rowObj = { id: newId, client_id: clientId, user_id: staff.id, start: cand.start, end: cand.end, role: staff.role, setting: cand.setting, bcba_id: bcbaId, status: 'scheduled', series_id: seriesId, buffer_min: cand.buffer_min, client: clientRow.name, staff: staff.name };
+    const rowObj = { id: newId, client_id: clientId, user_id: staff.id, start: cand.start, end: cand.end, role: staff.role, setting: cand.setting, bcba_id: bcbaId, status: 'scheduled', series_id: seriesId, buffer_min: cand.buffer_min, address: addressVal, location_detail: locationDetailVal, meeting_point: meetingPointVal, client: clientRow.name, staff: staff.name };
     created.push(rowObj);
     existingAppts.push(rowObj);
   });
@@ -6777,6 +6826,9 @@ route('PUT', '/api/appointments/:id', (u, b, p) => {
   const newSetting = b.setting || ex.setting;
   const newStatus = b.status ? String(b.status).toLowerCase() : (ex.status || 'scheduled');
   const newBuffer = b.buffer_min !== undefined && b.buffer_min !== '' ? Math.max(0, Number(b.buffer_min) || 0) : (Number(ex.buffer_min) || 0);
+  const newAddress = b.address !== undefined ? String(b.address).trim() : (ex.address || '');
+  const newLocationDetail = b.location_detail !== undefined ? String(b.location_detail).trim() : (ex.location_detail || '');
+  const newMeetingPoint = b.meeting_point !== undefined ? String(b.meeting_point).trim() : (ex.meeting_point || '');
   const newNotes = b.notes !== undefined ? String(b.notes) : (ex.notes || '');
   const reqStartTime = b.start_time ? String(b.start_time).slice(0, 5) : (b.start && String(b.start).includes('T') ? String(b.start).slice(11, 16) : null);
   const reqEndTime = b.end_time ? String(b.end_time).slice(0, 5) : (b.end && String(b.end).includes('T') ? String(b.end).slice(11, 16) : null);
@@ -6818,8 +6870,8 @@ route('PUT', '/api/appointments/:id', (u, b, p) => {
     const enTime = reqEndTime || String(t.end || '').slice(11, 16) || '12:00';
     const startVal = (scope === 'single' && b.start && !b.start_time && !b.date) ? b.start : `${tDate}T${stTime}`;
     const endVal = (scope === 'single' && b.end && !b.end_time && !b.date) ? b.end : `${tDate}T${enTime}`;
-    run('UPDATE appointments SET user_id=?, bcba_id=?, start=?, end=?, role=?, setting=?, status=?, buffer_min=?, notes=?, updated_by=?, updated_at=? WHERE id=?',
-      staff.id, newBcbaId, startVal, endVal, staff.role, newSetting, newStatus, newBuffer, newNotes, u.name, nowIso, t.id);
+    run('UPDATE appointments SET user_id=?, bcba_id=?, start=?, end=?, role=?, setting=?, status=?, buffer_min=?, address=?, location_detail=?, meeting_point=?, notes=?, updated_by=?, updated_at=? WHERE id=?',
+      staff.id, newBcbaId, startVal, endVal, staff.role, newSetting, newStatus, newBuffer, newAddress, newLocationDetail, newMeetingPoint, newNotes, u.name, nowIso, t.id);
     if (Number(t.id) === Number(ex.id)) {
       primaryStart = startVal;
       primaryEnd = endVal;
@@ -6852,6 +6904,9 @@ route('PUT', '/api/appointments/:id', (u, b, p) => {
     start: primaryStart,
     end: primaryEnd,
     setting: newSetting,
+    address: newAddress,
+    location_detail: newLocationDetail,
+    meeting_point: newMeetingPoint,
     status: newStatus,
     buffer_min: newBuffer
   };
@@ -6900,8 +6955,8 @@ route('POST', '/api/appointments/:id/extend', (u, b, p) => {
       skipped.push({ date: cand.date, conflicts: res.conflicts });
       return;
     }
-    const ins = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      ex.client_id, lastRow.user_id, cand.start, cand.end, lastRow.role, cand.setting, lastRow.bcba_id || null, 'scheduled', seriesId, JSON.stringify(updatedMeta), cand.buffer_min, lastRow.notes || '', u.name, nowIso, u.name, nowIso);
+    const ins = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,address,location_detail,meeting_point,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ex.client_id, lastRow.user_id, cand.start, cand.end, lastRow.role, cand.setting, lastRow.bcba_id || null, 'scheduled', seriesId, JSON.stringify(updatedMeta), cand.buffer_min, lastRow.address || meta.address || '', lastRow.location_detail || meta.location_detail || '', lastRow.meeting_point || meta.meeting_point || '', lastRow.notes || '', u.name, nowIso, u.name, nowIso);
     const obj = { id: Number(ins.lastInsertRowid), client_id: ex.client_id, user_id: lastRow.user_id, start: cand.start, end: cand.end, setting: cand.setting, status: 'scheduled', series_id: seriesId };
     created.push(obj);
     existingAppts.push(obj);
@@ -6930,6 +6985,13 @@ route('DELETE', '/api/appointments/:id', (u, b, p, ctx) => {
       .filter((row) => String(row.start || '') >= String(ex.start || ''));
   } else if (ex.series_id && scope === 'all') {
     targets = all('SELECT * FROM appointments WHERE series_id=? ORDER BY start', ex.series_id);
+  }
+  const signedMatch = targets.find((t) => {
+    const s = get('SELECT id,note_status FROM sessions WHERE appointment_id=?', t.id);
+    return s && s.note_status === 'signed';
+  });
+  if (signedMatch) {
+    bad(400, 'Cannot delete an appointment linked to a BCBA-signed billable session. Mark it cancelled or contact an Administrator.');
   }
   targets.forEach((t) => run('DELETE FROM appointments WHERE id=?', t.id));
   logAudit(u, { client_id: ex.client_id, entity_type: 'appointment', entity_id: ex.id, action: 'DELETE_APPOINTMENT', details: `Deleted ${targets.length} appointment(s) (scope=${scope})` });

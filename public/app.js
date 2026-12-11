@@ -1662,7 +1662,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261206_2';
+const EBA_CLIENT_BUILD = '20261210_2';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -1883,6 +1883,13 @@ const NAV_ICONS = {
   presentation: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`
 };
 
+function getDefaultRouteForRole(role) {
+  if (role === 'PARENT') return 'clients';
+  if (role === 'SUPER_ADMIN') return 'licensing';
+  if (role === 'RBT') return 'schedule';
+  return 'dashboard';
+}
+
 const NAV = {
   SUPER_ADMIN: [
     ['licensing', NAV_ICONS.supervision, 'HIPAA Security & Clinics HQ', 'Pilot Clinics, MFA & Audits'],
@@ -1910,8 +1917,8 @@ const NAV = {
     ['supervision', NAV_ICONS.supervision, 'Supervision', 'BACB 5% Tracking']
   ],
   RBT: [
+    ['schedule', NAV_ICONS.schedule, 'My Schedule', 'Appointments, Locations & Start'],
     ['dashboard', NAV_ICONS.dashboard, 'My Daily Dashboard', 'Tasks, Data Quotas & Training'],
-    ['schedule', NAV_ICONS.schedule, 'Schedule', '1-Tap Start Session'],
     ['clients', NAV_ICONS.clients, 'My Clients', 'Goals, Trials & ABC Logs'],
     ['assessments', NAV_ICONS.assessments, 'ABA Assessment Center', 'Definitions & Measurement Plans'],
     ['notes', NAV_ICONS.notes, 'Session Notes', 'Draft Session Notes'],
@@ -1978,7 +1985,7 @@ function shell(content, route) {
   <div class="layout">
     <nav>
       <div class="brand-wrapper">
-        <div class="brand-logo" style="cursor:pointer" onclick="go('dashboard')">
+        <div class="brand-logo" style="cursor:pointer" onclick="go('${getDefaultRouteForRole(me.role)}')">
           ${brandEmblem()}
           <div>
             <div class="brand-title">${esc(me.clinic_name || 'Effective Behavioral')}</div>
@@ -3276,6 +3283,10 @@ async function clientsView() {
       <div class="row">
         <div><label>Guardian / Parent</label><input id="nguard" placeholder="e.g. Rachel Lin"></div>
         <div><label>Primary Communication Mode</label><input id="ncomm" placeholder="e.g. Vocal, PECS Phase III, AAC"></div>
+      </div>
+      <div class="row">
+        <div><label>Default Service Address</label><input id="naddr" placeholder="e.g. 412 Maple Grove Ave, Springfield, IL 62704"></div>
+        <div><label>Default Meeting Point / Arrival Instructions</label><input id="nmeet" placeholder="e.g. Front porch keypad or school main office check-in"></div>
       </div>
       <button class="ok" onclick="act.addClient()">Create Unified Client Profile</button>
     </div>
@@ -4617,6 +4628,7 @@ async function clientView(id) {
     const f = [
       ['name', 'Full Name'], ['dob', 'Date of Birth'], ['diagnosis', 'Diagnosis'],
       ['guardian', 'Parent / Primary Guardian'], ['school', 'Educational Setting / School'],
+      ['address', 'Default Service Address'], ['meeting_point', 'Default Meeting Point / Arrival Instructions'],
       ['emergency', 'Emergency Contact & Phone'], ['insurance', 'Payer & Authorization #'],
       ['communication', 'Primary Communication Modality (Vocal, AAC, PECS, Sign)'],
       ['reinforcers', 'Reinforcer Hierarchy (Preferred Items & Activities)'],
@@ -5034,17 +5046,28 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
     const recurBadge = ev.series_id ? '<span title="Recurring Series">🔁</span>' : '';
     const bufBadge = Number(ev.buffer_min) > 0 ? `<span style="opacity:0.8">+${Number(ev.buffer_min)}m</span>` : '';
     const liveDot = ev.derived_status === 'active' ? '<span style="color:#059669;font-weight:900">● LIVE</span>' : '';
+    const isSigned = Boolean(ev.session && ev.session.note_status === 'signed');
+    const canDel = canBook && !isSigned;
+    const locLine = ev.location_detail || ev.address || ev.meeting_point || '';
+    const tooltipParts = [
+      `${ev.client} (${sTxt}–${eTxt})`,
+      ev.staff,
+      ev.location_detail ? `${ev.setting} — ${ev.location_detail}` : ev.setting,
+      ev.address ? `Address: ${ev.address}` : '',
+      ev.meeting_point ? `Meeting Point: ${ev.meeting_point}` : ''
+    ].filter(Boolean).join(' · ');
     return `
       <div class="cal-event-block ${stClass}"
            style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 3px);width:calc(${widthPct}% - 6px)"
            onclick="event.stopPropagation();act.openAppointmentDetailModal(${ev.id})"
-           title="${esc(ev.client)} (${sTxt}–${eTxt}) · ${esc(ev.staff)} · ${esc(ev.setting)} — Click for client profile & session details">
+           title="${esc(tooltipParts)} — Click for full location, client profile & session details">
         <div class="cal-ev-time">
           <span>${sTxt}–${eTxt}</span>
-          <span>${liveDot}${recurBadge}${bufBadge}</span>
+          <span style="display:inline-flex;align-items:center;gap:2px">${liveDot}${recurBadge}${bufBadge}${canDel ? `<button type="button" class="cal-ev-del" title="Delete appointment" onclick="event.stopPropagation();act.quickDeleteAppointment(${ev.id}, '${escJs(ev.client)}', '${escJs(ev.start)}', '${escJs(ev.series_id || '')}')">✕</button>` : ''}</span>
         </div>
         <div class="cal-ev-client">${esc(ev.client)}</div>
-        ${htPx >= 52 ? `<div class="cal-ev-sub">${showStaffName ? `${esc(ev.staff)} · ` : ''}${esc(ev.setting)}</div>` : ''}
+        ${htPx >= 52 ? `<div class="cal-ev-sub">${showStaffName ? `${esc(ev.staff)} · ` : ''}${esc(ev.setting)}${ev.location_detail ? ` · ${esc(ev.location_detail)}` : ''}</div>` : ''}
+        ${htPx >= 72 && (ev.address || ev.meeting_point) ? `<div class="cal-ev-loc">📍 ${esc(ev.address || locLine)}</div>` : ''}
       </div>`;
   }).join('');
 
@@ -5057,6 +5080,10 @@ function calRenderAgendaCard(x) {
   const eTime = calFmt12(String(x.end || '').slice(11, 16) || '12:00');
   const isCancelled = st === 'cancelled';
   const isPaused = st === 'paused';
+  const isSigned = Boolean(x.session && x.session.note_status === 'signed');
+  const canDelete = me && ['BCBA', 'RBT', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && !isSigned;
+  const locationLabel = x.location_detail ? `${x.setting || 'Clinic'} — ${x.location_detail}` : (x.setting || 'Clinic');
+  const mapHref = x.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.address)}` : '';
   return `
     <div class="cal-agenda-card st-${st}" onclick="act.openAppointmentDetailModal(${x.id})">
       <div class="flex-between" style="gap:8px;align-items:flex-start">
@@ -5066,15 +5093,32 @@ function calRenderAgendaCard(x) {
             ${x.series_id ? ' <span title="Part of a recurring schedule">🔁 Recurring</span>' : ''}
             ${Number(x.buffer_min) > 0 ? ` <span style="color:var(--slate-500);font-weight:600">· +${Number(x.buffer_min)}m buffer</span>` : ''}
           </div>
-          <div style="font-weight:800;font-size:0.98rem;color:var(--slate-900);margin-top:2px">
+          <div style="font-weight:800;font-size:1.02rem;color:var(--slate-900);margin-top:2px">
             ${esc(x.client)}
           </div>
           <div style="font-size:0.8rem;color:var(--slate-600);margin-top:2px">
-            <b>${esc(x.staff)}</b> (${esc(x.role)}) · ${esc(x.setting)}
+            <b>${esc(x.staff)}</b> (${esc(x.role)})
             ${x.bcba_name ? ` · Sup: ${esc(x.bcba_name)}` : ''}
           </div>
         </div>
         <div style="flex-shrink:0">${calStatusBadge(st)}</div>
+      </div>
+      <div class="cal-agenda-loc">
+        <div class="cal-agenda-loc-row">
+          <span><b>🏥 Location:</b> ${esc(locationLabel)}</span>
+        </div>
+        ${x.address ? `
+          <div class="cal-agenda-loc-row">
+            <span><b>📍 Address:</b> ${esc(x.address)}</span>
+            <a class="cal-map-link" href="${mapHref}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Open address in Google Maps">🗺️ Directions</a>
+          </div>` : `
+          <div class="cal-agenda-loc-row" style="color:var(--slate-500)">
+            <span><b>📍 Address:</b> <i>Not set — click Details to add</i></span>
+          </div>`}
+        ${x.meeting_point ? `
+          <div class="cal-agenda-loc-row">
+            <span><b>🤝 Meeting Point:</b> ${esc(x.meeting_point)}</span>
+          </div>` : ''}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px" onclick="event.stopPropagation()">
         ${!isCancelled && !isPaused ? `
@@ -5084,6 +5128,7 @@ function calRenderAgendaCard(x) {
         ` : ''}
         <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.openAppointmentDetailModal(${x.id})">📋 Details & Edit</button>
         <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="go('client', ${x.client_id})">👧 Profile →</button>
+        ${canDelete ? `<button class="bad" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.quickDeleteAppointment(${x.id}, '${escJs(x.client)}', '${escJs(x.start)}', '${escJs(x.series_id || '')}')">🗑️ Delete</button>` : ''}
       </div>
     </div>`;
 }
@@ -5164,6 +5209,7 @@ async function scheduleView() {
   const rbts = staff.filter((s) => s.role === 'RBT');
   const bcbas = staff.filter((s) => s.role !== 'RBT');
   const defaultStaffId = me.role === 'RBT' ? me.id : (rbts[0] ? rbts[0].id : (staff[0] ? staff[0].id : me.id));
+  const defaultQuickClient = clients.find((c) => String(scheduleClientFilter) === String(c.id)) || clients[0] || {};
   const quickDrawerHtml = (canBook && scheduleShowQuickForm) ? `
     <div class="card" style="background:var(--slate-50);border:1.5px solid var(--primary);margin-bottom:0">
       <div class="flex-between" style="margin-bottom:10px">
@@ -5176,7 +5222,7 @@ async function scheduleView() {
       <div class="row">
         <div>
           <label>Client</label>
-          <select id="ac">${clients.map((c) => `<option value="${c.id}" data-client-name="${esc(c.name)}" ${String(scheduleClientFilter) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+          <select id="ac" onchange="act.prefillQuickApptLocation()">${clients.map((c) => `<option value="${c.id}" data-client-name="${esc(c.name)}" data-address="${esc(c.address || '')}" data-school="${esc(c.school || '')}" data-meeting-point="${esc(c.meeting_point || '')}" ${Number(defaultQuickClient.id) === Number(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
         </div>
         <div>
           <label>Assign RBT / Clinician</label>
@@ -5199,13 +5245,27 @@ async function scheduleView() {
         </div>
         <div>
           <label>Treatment Setting</label>
-          <select id="aset">
+          <select id="aset" onchange="act.prefillQuickApptLocation(true)">
             <option value="Clinic">Clinic (0m buffer)</option>
             <option value="Home">Home (15m buffer)</option>
             <option value="School">School (15m buffer)</option>
             <option value="Telehealth">Telehealth (0m buffer)</option>
             <option value="Community">Community (15m buffer)</option>
           </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Location / Site / Room</label>
+          <input id="aloc_detail" type="text" value="" placeholder="e.g., Maple Elementary Room 104, Clinic Pod B, or Client Home">
+        </div>
+        <div>
+          <label>Street Address</label>
+          <input id="aaddr" type="text" value="${esc(defaultQuickClient.address || '')}" placeholder="e.g., 412 Maple Grove Ave, Springfield, IL 62704">
+        </div>
+        <div>
+          <label>Meeting Point / Arrival Instructions</label>
+          <input id="ameet" type="text" value="${esc(defaultQuickClient.meeting_point || '')}" placeholder="e.g., Check in at main office or ring front doorbell">
         </div>
       </div>
       <input type="hidden" id="astart" value="${esc(focusDate)}T${esc(scheduleSelectedStartTime)}">
@@ -5497,10 +5557,10 @@ async function scheduleView() {
   <div class="cal-shell">
     <div class="page-header" style="margin-bottom:0">
       <div>
-        <h1>${me.role === 'RBT' ? 'My Daily & Clinical Calendar' : 'Agency Scheduling & Recurring Calendar'}</h1>
+        <h1>${me.role === 'RBT' ? 'My Schedule & Field Appointments' : 'Agency Scheduling & Recurring Calendar'}</h1>
         <p class="page-sub">${me.role === 'RBT'
-          ? 'View your assigned appointments by Day, Week, or Month. Click any session to open client vitals, goals, or start live data collection.'
-          : `Single source of truth across all clinicians & clients (${allAppts.length} appointments · ${activeSeriesCount} active recurring series). Click any open time slot to book, or click any appointment for client profile & series controls.`}</p>
+          ? 'Your primary workspace: view client name, service address, location, and meeting point for each appointment, start live data collection in 1 tap, or add/delete appointments.'
+          : `Single source of truth across all clinicians & clients (${allAppts.length} appointments · ${activeSeriesCount} active recurring series). Click any open time slot to book, or click any appointment for location, client profile & series controls.`}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${canManage ? `
@@ -11607,8 +11667,8 @@ function renderModal() {
         <div class="row">
           <div>
             <label>Select Client</label>
-            <select id="m_sched_client">
-              ${clientList.map((c) => `<option value="${c.id}" ${Number(c.id) === Number(selectedClientId) ? 'selected' : ''}>👧 ${esc(c.name)} (${esc(c.diagnosis || 'ABA Therapy')})</option>`).join('')}
+            <select id="m_sched_client" onchange="act.prefillModalApptLocation()">
+              ${clientList.map((c) => `<option value="${c.id}" data-address="${esc(c.address || '')}" data-school="${esc(c.school || '')}" data-meeting-point="${esc(c.meeting_point || '')}" ${Number(c.id) === Number(selectedClientId) ? 'selected' : ''}>👧 ${esc(c.name)} (${esc(c.diagnosis || 'ABA Therapy')})</option>`).join('')}
             </select>
           </div>
           <div>
@@ -11634,7 +11694,7 @@ function renderModal() {
         <div class="row">
           <div>
             <label>Treatment Setting</label>
-            <select id="m_sched_setting" onchange="const bEl=document.getElementById('m_sched_buffer');if(bEl)bEl.value=['Home','School','Community'].includes(this.value)?15:0;">
+            <select id="m_sched_setting" onchange="const bEl=document.getElementById('m_sched_buffer');if(bEl)bEl.value=['Home','School','Community'].includes(this.value)?15:0;act.prefillModalApptLocation(true);">
               <option value="Clinic">Clinic (0 min buffer)</option>
               <option value="Home">Home (15 min travel buffer)</option>
               <option value="School">School (15 min travel buffer)</option>
@@ -11654,6 +11714,20 @@ function renderModal() {
             </select>
           </div>
         </div>
+
+        <div class="row">
+          <div>
+            <label>Location / Site / Room</label>
+            <input id="m_sched_loc_detail" type="text" value="" placeholder="e.g., Maple Elementary Room 104 or Clinic Pod B">
+          </div>
+          <div>
+            <label>Street Address</label>
+            <input id="m_sched_address" type="text" value="${esc((matchedClient && matchedClient.address) || '')}" placeholder="e.g., 412 Maple Grove Ave, Springfield, IL 62704">
+          </div>
+        </div>
+
+        <label>Meeting Point / Arrival & Check-In Instructions</label>
+        <input id="m_sched_meeting_point" type="text" value="${esc((matchedClient && matchedClient.meeting_point) || '')}" placeholder="e.g., Check in at main office visitor desk, or ring front doorbell">
 
         <label>Session Notes / Scheduling Instructions (Optional)</label>
         <input id="m_sched_notes" type="text" placeholder="e.g., Bring visual schedule binder, parent check-in at end">
@@ -11721,11 +11795,19 @@ function renderModal() {
         <!-- Clinical & Appointment Snapshot Grid -->
         <div class="row" style="margin-bottom:12px">
           <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px">
-            <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Appointment Details</div>
+            <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Appointment Location & Details</div>
             <div style="font-size:0.84rem;line-height:1.6">
+              <div><b>Client:</b> ${esc(c.name || ap.client || 'Client')}</div>
+              <div><b>Location / Setting:</b> ${esc(ap.setting || 'Clinic')}${ap.location_detail ? ` — <b>${esc(ap.location_detail)}</b>` : ''} ${Number(ap.buffer_min) > 0 ? `<span class="badge">+${Number(ap.buffer_min)}m travel buffer</span>` : ''}</div>
+              <div>
+                <b>📍 Address:</b> ${ap.address
+                  ? `${esc(ap.address)} <a class="cal-map-link" style="margin-left:4px" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ap.address)}" target="_blank" rel="noopener noreferrer">🗺️ Directions</a>`
+                  : '<span style="color:var(--slate-500)">Not specified</span>'}
+              </div>
+              <div><b>🤝 Meeting Point:</b> ${ap.meeting_point ? esc(ap.meeting_point) : '<span style="color:var(--slate-500)">Not specified</span>'}</div>
               <div><b>Assigned Clinician:</b> ${esc((d.assignedStaff && d.assignedStaff.name) || ap.staff || 'Unassigned')} (${esc(ap.role || 'RBT')})</div>
               <div><b>Supervising BCBA:</b> ${esc((d.supervisingBcba && d.supervisingBcba.name) || 'Not assigned')}</div>
-              <div><b>Location / Setting:</b> ${esc(ap.setting || 'Clinic')} ${Number(ap.buffer_min) > 0 ? `<span class="badge">+${Number(ap.buffer_min)}m travel buffer</span>` : ''}</div>
+              ${c.guardian || c.emergency ? `<div><b>Caregiver / Contact:</b> ${esc(c.guardian || '')}${c.emergency ? ` · ${esc(c.emergency)}` : ''}</div>` : ''}
               ${ap.notes ? `<div><b>Notes:</b> ${esc(ap.notes)}</div>` : ''}
               <div style="font-size:0.74rem;color:var(--slate-500);margin-top:4px">Audit: ${ap.created_by ? `Created by ${esc(ap.created_by)}` : 'System'}${ap.updated_by ? ` · Updated by ${esc(ap.updated_by)}` : ''}</div>
             </div>
@@ -11810,12 +11892,28 @@ function renderModal() {
             </div>
           </div>
 
+          <div class="row">
+            <div>
+              <label>Location / Site / Room</label>
+              <input id="m_det_loc_detail" type="text" value="${esc(ap.location_detail || '')}" placeholder="e.g., Maple Elementary Room 104 or Clinic Pod B">
+            </div>
+            <div>
+              <label>Street Address</label>
+              <input id="m_det_address" type="text" value="${esc(ap.address || '')}" placeholder="e.g., 412 Maple Grove Ave, Springfield, IL 62704">
+            </div>
+          </div>
+
+          <label>Meeting Point / Arrival & Check-In Instructions</label>
+          <input id="m_det_meeting_point" type="text" value="${esc(ap.meeting_point || '')}" placeholder="e.g., Check in at main office visitor desk, or ring front doorbell">
+
           <label>Notes</label>
           <input id="m_det_notes" type="text" value="${esc(ap.notes || '')}" placeholder="Scheduling or session prep note">
 
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button type="button" class="bad" style="padding:7px 11px;font-size:0.78rem" onclick="act.deleteAppointmentScoped(${ap.id})">🗑️ Delete (${editScope})</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${!(sess && sess.note_status === 'signed')
+                ? `<button type="button" class="bad" style="padding:7px 11px;font-size:0.78rem" onclick="act.deleteAppointmentScoped(${ap.id})">🗑️ Delete (${editScope})</button>`
+                : `<span class="badge" title="Signed billable sessions cannot be deleted">🔒 Signed Session</span>`}
               <button type="button" class="sec" style="padding:7px 11px;font-size:0.78rem" onclick="act.extendAppointmentSeries(${ap.id}, 1)">+1 Mo Extend</button>
               <button type="button" class="sec" style="padding:7px 11px;font-size:0.78rem" onclick="act.extendAppointmentSeries(${ap.id}, 3)">+3 Mo Extend</button>
             </div>
@@ -11825,8 +11923,51 @@ function renderModal() {
             </div>
           </div>
         </div>` : `
-        <div style="display:flex;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
-          <button type="button" class="sec" onclick="act.closeModal()">Close</button>
+        <div style="border-top:1.5px solid var(--slate-200);padding-top:12px;margin-top:8px">
+          <h4 style="margin:0 0 8px">📍 Update Location, Meeting Point or Remove Appointment</h4>
+          ${series ? `
+            <div class="cal-scope-box">
+              <div style="font-size:0.76rem;font-weight:800;text-transform:uppercase;color:#0f766e">Recurring Appointment Scope:</div>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="single" ${editScope === 'single' ? 'checked' : ''} onchange="activeModal.editScope='single';render()"> This appointment only (${esc(apDate)})</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="following" ${editScope === 'following' ? 'checked' : ''} onchange="activeModal.editScope='following';render()"> This and following appointments (${esc(apDate)} → ${esc(series.last_date)})</label>
+            </div>
+          ` : ''}
+          <div class="row">
+            <div>
+              <label>Setting</label>
+              <select id="m_rbt_setting">
+                ${['Clinic', 'Home', 'School', 'Telehealth', 'Community'].map((loc) => `<option value="${loc}" ${ap.setting === loc ? 'selected' : ''}>${loc}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label>Location / Site / Room</label>
+              <input id="m_rbt_loc_detail" type="text" value="${esc(ap.location_detail || '')}" placeholder="e.g., Room 104, Clinic Pod B">
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Street Address</label>
+              <input id="m_rbt_address" type="text" value="${esc(ap.address || '')}" placeholder="e.g., 412 Maple Grove Ave">
+            </div>
+            <div>
+              <label>Meeting Point / Arrival Instructions</label>
+              <input id="m_rbt_meeting_point" type="text" value="${esc(ap.meeting_point || '')}" placeholder="e.g., Check in at main office or ring doorbell">
+            </div>
+          </div>
+          <label>Session Prep Notes</label>
+          <input id="m_rbt_notes" type="text" value="${esc(ap.notes || '')}" placeholder="Prep notes or arrival details">
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
+            <div>
+              ${!(sess && sess.note_status === 'signed')
+                ? `<button type="button" class="bad" style="padding:7px 12px;font-size:0.8rem" onclick="act.deleteAppointmentScoped(${ap.id})">🗑️ Delete Appointment${series ? ` (${editScope})` : ''}</button>`
+                : `<span class="badge" title="Signed billable sessions cannot be deleted">🔒 Signed Session (Locked)</span>`}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="sec" onclick="act.closeModal()">Close</button>
+              <button type="button" class="ok" onclick="act.saveRbtAppointmentDetails(${ap.id})">💾 Save Location & Notes</button>
+            </div>
+          </div>
         </div>`}
       </div>
     </div>`;
@@ -11957,6 +12098,20 @@ function renderModal() {
             <input id="m_rec_buffer" type="number" min="0" max="90" step="5" value="${Number(dr.buffer_min) || 0}" onchange="act.syncRecurringDraft()">
           </div>
         </div>
+
+        <div class="row">
+          <div>
+            <label>Location / Site / Room</label>
+            <input id="m_rec_loc_detail" type="text" value="${esc(dr.location_detail || '')}" placeholder="e.g., Maple Elementary Room 104 or Clinic Pod B" onchange="act.syncRecurringDraft()">
+          </div>
+          <div>
+            <label>Street Address</label>
+            <input id="m_rec_address" type="text" value="${esc(dr.address || '')}" placeholder="e.g., 412 Maple Grove Ave, Springfield, IL 62704" onchange="act.syncRecurringDraft()">
+          </div>
+        </div>
+
+        <label>Meeting Point / Arrival Instructions</label>
+        <input id="m_rec_meeting_point" type="text" value="${esc(dr.meeting_point || '')}" placeholder="e.g., Check in at main office visitor desk, or ring front doorbell" onchange="act.syncRecurringDraft()">
 
         <label>Recurring Series Notes (Optional)</label>
         <input id="m_rec_notes" type="text" value="${esc(dr.notes || '')}" placeholder="e.g., After-school home therapy block — confirm caregiver signature" onchange="act.syncRecurringDraft()">
@@ -12323,6 +12478,9 @@ const act = {
       setting: val('m_det_setting'),
       status: val('m_det_status'),
       buffer_min: Number(val('m_det_buffer')) || 0,
+      location_detail: document.getElementById('m_det_loc_detail') ? val('m_det_loc_detail') : undefined,
+      address: document.getElementById('m_det_address') ? val('m_det_address') : undefined,
+      meeting_point: document.getElementById('m_det_meeting_point') ? val('m_det_meeting_point') : undefined,
       notes: val('m_det_notes'),
       strict_conflicts: true
     };
@@ -12347,6 +12505,67 @@ const act = {
       }
     }
   }),
+  saveRbtAppointmentDetails: safe(async (apptId) => {
+    const scope = (activeModal && activeModal.editScope) || 'single';
+    const payload = {
+      scope,
+      setting: val('m_rbt_setting') || 'Clinic',
+      location_detail: val('m_rbt_loc_detail'),
+      address: val('m_rbt_address'),
+      meeting_point: val('m_rbt_meeting_point'),
+      notes: val('m_rbt_notes')
+    };
+    const res = await api('PUT', `/api/appointments/${apptId}`, payload);
+    activeModal = null;
+    alert(`✓ Saved appointment location & notes (${res.updated_count || 1} updated).`);
+    render();
+  }),
+  quickDeleteAppointment: safe(async (apptId, clientName = 'Client', startIso = '', seriesId = '') => {
+    const whenTxt = startIso ? ` (${String(startIso).replace('T', ' ')})` : '';
+    const extraTxt = seriesId
+      ? '\n\nNote: This appointment is part of a recurring series. This will delete only this single occurrence (open Details & Edit to delete the full series).'
+      : '';
+    if (!confirm(`Delete appointment for ${clientName}${whenTxt}?\n\nThis removes the appointment from the schedule.${extraTxt}`)) return;
+    await api('DELETE', `/api/appointments/${apptId}?scope=single`);
+    if (activeModal && activeModal.type === 'appt_detail') activeModal = null;
+    render();
+  }),
+  prefillQuickApptLocation: (settingOnly = false) => {
+    const acEl = document.getElementById('ac');
+    const opt = acEl && acEl.options ? acEl.options[acEl.selectedIndex] : null;
+    if (!opt) return;
+    const addr = opt.getAttribute('data-address') || '';
+    const school = opt.getAttribute('data-school') || '';
+    const meet = opt.getAttribute('data-meeting-point') || '';
+    const setEl = document.getElementById('aset');
+    const setting = setEl ? setEl.value : 'Clinic';
+    const locEl = document.getElementById('aloc_detail');
+    const addrEl = document.getElementById('aaddr');
+    const meetEl = document.getElementById('ameet');
+    if (locEl && setting === 'School' && school && (!locEl.value || !settingOnly)) locEl.value = school;
+    if (!settingOnly) {
+      if (addrEl) addrEl.value = addr;
+      if (meetEl) meetEl.value = meet;
+    }
+  },
+  prefillModalApptLocation: (settingOnly = false) => {
+    const clEl = document.getElementById('m_sched_client');
+    const opt = clEl && clEl.options ? clEl.options[clEl.selectedIndex] : null;
+    if (!opt) return;
+    const addr = opt.getAttribute('data-address') || '';
+    const school = opt.getAttribute('data-school') || '';
+    const meet = opt.getAttribute('data-meeting-point') || '';
+    const setEl = document.getElementById('m_sched_setting');
+    const setting = setEl ? setEl.value : 'Clinic';
+    const locEl = document.getElementById('m_sched_loc_detail');
+    const addrEl = document.getElementById('m_sched_address');
+    const meetEl = document.getElementById('m_sched_meeting_point');
+    if (locEl && setting === 'School' && school && (!locEl.value || !settingOnly)) locEl.value = school;
+    if (!settingOnly) {
+      if (addrEl) addrEl.value = addr;
+      if (meetEl) meetEl.value = meet;
+    }
+  },
   deleteAppointmentScoped: safe(async (apptId) => {
     const scope = (activeModal && activeModal.editScope) || 'single';
     const label = scope === 'all' ? 'the ENTIRE recurring series' : (scope === 'following' ? 'this and ALL following appointments in the series' : 'this appointment');
@@ -12371,6 +12590,7 @@ const act = {
     const endDate = (prefill && prefill.end_date) || calAddDays(startDate, 90);
     const setting = (prefill && prefill.setting) || 'Clinic';
     const bufferMin = prefill && prefill.buffer_min !== undefined ? Number(prefill.buffer_min) : (['Home', 'School', 'Community'].includes(setting) ? 15 : 0);
+    const matchedClientRec = clientList.find((c) => Number(c.id) === Number(effClientId)) || {};
     activeModal = {
       type: 'recurring_schedule',
       staffList,
@@ -12378,7 +12598,7 @@ const act = {
       preview: null,
       draft: {
         client_id: Number(effClientId),
-        client_name: clientName || '',
+        client_name: clientName || matchedClientRec.name || '',
         user_id: Number(effStaffId),
         bcba_id: '',
         days_of_week: (prefill && Array.isArray(prefill.days_of_week) && prefill.days_of_week.length) ? prefill.days_of_week : [1, 3, 5],
@@ -12391,6 +12611,9 @@ const act = {
         end_date: endDate,
         setting,
         buffer_min: bufferMin,
+        location_detail: (prefill && prefill.location_detail) || (setting === 'School' ? (matchedClientRec.school || '') : ''),
+        address: (prefill && prefill.address) || matchedClientRec.address || '',
+        meeting_point: (prefill && prefill.meeting_point) || matchedClientRec.meeting_point || '',
         notes: ''
       }
     };
@@ -12399,6 +12622,7 @@ const act = {
   syncRecurringDraft: () => {
     if (!activeModal || activeModal.type !== 'recurring_schedule') return;
     const dr = activeModal.draft;
+    const prevClientId = Number(dr.client_id);
     if (document.getElementById('m_rec_client')) dr.client_id = +val('m_rec_client');
     if (document.getElementById('m_rec_staff')) dr.user_id = +val('m_rec_staff');
     if (document.getElementById('m_rec_bcba')) dr.bcba_id = val('m_rec_bcba') ? +val('m_rec_bcba') : '';
@@ -12409,7 +12633,24 @@ const act = {
     if (document.getElementById('m_rec_end_date')) dr.end_date = val('m_rec_end_date');
     if (document.getElementById('m_rec_setting')) dr.setting = val('m_rec_setting');
     if (document.getElementById('m_rec_buffer')) dr.buffer_min = Math.max(0, Number(val('m_rec_buffer')) || 0);
+    if (document.getElementById('m_rec_loc_detail')) dr.location_detail = val('m_rec_loc_detail');
+    if (document.getElementById('m_rec_address')) dr.address = val('m_rec_address');
+    if (document.getElementById('m_rec_meeting_point')) dr.meeting_point = val('m_rec_meeting_point');
     if (document.getElementById('m_rec_notes')) dr.notes = val('m_rec_notes');
+    if (Number(dr.client_id) !== prevClientId) {
+      const cRec = (activeModal.clientList || []).find((c) => Number(c.id) === Number(dr.client_id));
+      if (cRec) {
+        dr.address = cRec.address || '';
+        dr.meeting_point = cRec.meeting_point || '';
+        dr.location_detail = dr.setting === 'School' ? (cRec.school || '') : '';
+        const aEl = document.getElementById('m_rec_address');
+        const mEl = document.getElementById('m_rec_meeting_point');
+        const lEl = document.getElementById('m_rec_loc_detail');
+        if (aEl) aEl.value = dr.address;
+        if (mEl) mEl.value = dr.meeting_point;
+        if (lEl) lEl.value = dr.location_detail;
+      }
+    }
     if (dr.use_per_day_times) {
       const dt = {};
       (dr.days_of_week || []).forEach((dow) => {
@@ -12480,6 +12721,9 @@ const act = {
       end_date: dr.end_date,
       setting: dr.setting,
       buffer_min: dr.buffer_min,
+      location_detail: dr.location_detail || '',
+      address: dr.address || '',
+      meeting_point: dr.meeting_point || '',
       notes: dr.notes,
       skip_conflicts: true
     });
@@ -12672,8 +12916,11 @@ const act = {
     const setting = val('m_sched_setting') || 'Clinic';
     const buffer_min = document.getElementById('m_sched_buffer') ? Number(val('m_sched_buffer')) || 0 : 0;
     const bcba_id = document.getElementById('m_sched_bcba') && val('m_sched_bcba') ? +val('m_sched_bcba') : null;
+    const location_detail = document.getElementById('m_sched_loc_detail') ? val('m_sched_loc_detail') : '';
+    const address = document.getElementById('m_sched_address') ? val('m_sched_address') : '';
+    const meeting_point = document.getElementById('m_sched_meeting_point') ? val('m_sched_meeting_point') : '';
     const notes = document.getElementById('m_sched_notes') ? val('m_sched_notes') : '';
-    const payload = { client_id, user_id, bcba_id, start, end, setting, buffer_min, notes, strict_conflicts: true };
+    const payload = { client_id, user_id, bcba_id, start, end, setting, buffer_min, location_detail, address, meeting_point, notes, strict_conflicts: true };
     try {
       const res = await api('POST', '/api/appointments', payload);
       activeModal = null;
@@ -12758,7 +13005,7 @@ const act = {
       const password = val('reg_pw');
       const role = val('reg_role') || 'BCBA';
       me = await api('POST', '/api/auth/register', { name, email, password, role });
-      location.hash = me.role === 'PARENT' ? 'clients' : 'dashboard';
+      location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) {
       $app.innerHTML = loginView(e.message);
@@ -12779,7 +13026,8 @@ const act = {
       }
       me = res;
       touchUserActivity();
-      location.hash = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
+      scheduleViewMode = '';
+      location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
   }),
@@ -12791,7 +13039,8 @@ const act = {
       pendingMfaChallenge = null;
       me = res;
       touchUserActivity();
-      location.hash = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
+      scheduleViewMode = '';
+      location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
   }),
@@ -12810,8 +13059,11 @@ const act = {
       me = res;
       touchUserActivity();
       kpiPersona = null;
+      scheduleViewMode = '';
+      scheduleStaffFilter = 'ALL';
+      scheduleClientFilter = 'ALL';
       mobileNavOpen = false;
-      location.hash = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
+      location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) {
       if (!me) {
@@ -12828,6 +13080,9 @@ const act = {
     pendingMfaSetup = null;
     lastMfaRecoveryCodes = null;
     kpiPersona = null;
+    scheduleViewMode = '';
+    scheduleStaffFilter = 'ALL';
+    scheduleClientFilter = 'ALL';
     mobileNavOpen = false;
     hideIdleWarningBanner();
     clearClientPhiStorage();
@@ -13055,7 +13310,7 @@ const act = {
       try { window.history.replaceState({}, '', '/'); } catch {}
       me = res;
       touchUserActivity();
-      location.hash = me.role === 'PARENT' ? 'clients' : 'dashboard';
+      location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) {
       $app.innerHTML = loginView(e.message);
@@ -13067,13 +13322,15 @@ const act = {
       dob: val('nd'),
       diagnosis: val('ng'),
       guardian: val('nguard'),
-      communication: val('ncomm')
+      communication: val('ncomm'),
+      address: val('naddr'),
+      meeting_point: val('nmeet')
     });
     go('client', r.id);
   }),
   saveClient: safe(async (id) => {
     const b = {};
-    ['name', 'dob', 'diagnosis', 'guardian', 'school', 'emergency', 'insurance', 'reinforcers', 'sensory', 'triggers', 'communication', 'crisis_plan'].forEach((k) => b[k] = val('f_' + k));
+    ['name', 'dob', 'diagnosis', 'guardian', 'school', 'address', 'meeting_point', 'emergency', 'insurance', 'reinforcers', 'sensory', 'triggers', 'communication', 'crisis_plan'].forEach((k) => b[k] = val('f_' + k));
     await api('PUT', '/api/clients/' + id, b);
     alert('Clinical Profile Saved Successfully');
     render();
@@ -14229,6 +14486,9 @@ const act = {
       start,
       end,
       setting: val('aset') || 'Clinic',
+      location_detail: document.getElementById('aloc_detail') ? val('aloc_detail') : '',
+      address: document.getElementById('aaddr') ? val('aaddr') : '',
+      meeting_point: document.getElementById('ameet') ? val('ameet') : '',
       start_now: Boolean(startNow)
     });
     if (startNow && res && res.session_id) {
@@ -15266,7 +15526,7 @@ function presentationView() {
         `).join('')}
       </div>
       <div>
-        ${me ? `<button class="sec" style="padding:8px 14px;font-size:0.82rem" onclick="go('dashboard')">Exit to App</button>`
+        ${me ? `<button class="sec" style="padding:8px 14px;font-size:0.82rem" onclick="go('${getDefaultRouteForRole(me.role)}')">Exit to App</button>`
              : `<button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="act.demoLogin('bcba@eba.test')">Sign In to Live App →</button>`}
       </div>
     </div>
@@ -15428,7 +15688,7 @@ async function render() {
       }
     } catch {}
   }
-  const defaultRoute = me.role === 'PARENT' ? 'clients' : (me.role === 'SUPER_ADMIN' ? 'licensing' : 'dashboard');
+  const defaultRoute = getDefaultRouteForRole(me.role);
   const [route, id] = (location.hash.slice(1) || defaultRoute).split('/');
   try {
     let html;
