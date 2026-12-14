@@ -5509,3 +5509,136 @@ button:active:not(:disabled),
     animation: none !important;
   }
 }
+
+/* ============================================================================
+   EBA-FX SIGNATURE LAYER — WEBGL2 OKLAB SHADERS, ODOMETERS, SPOTLIGHT & BURST
+   ============================================================================ */
+.eba-fx-host {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.eba-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.eba-fx-host > *:not(.eba-fx-canvas) {
+  position: relative;
+  z-index: 2;
+}
+
+.login-container.eba-fx-host {
+  background: var(--bg-canvas);
+}
+
+.login-container.eba-fx-host .login-box {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 36px rgba(25, 24, 21, 0.08), 0 1px 2px rgba(25, 24, 21, 0.04);
+}
+
+.story-reader-stage.eba-fx-host {
+  background: #f6f5f1;
+}
+
+.story-reader-stage.eba-fx-host .story-reader-grid {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(226, 221, 211, 0.9);
+  border-radius: 10px;
+  padding: 18px;
+}
+
+.kid-adventure-stage.eba-fx-host .kid-stage-svg {
+  opacity: 0.42;
+  z-index: 1;
+}
+
+.eba-fx-burst-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* Mechanical Odometer Counter Rolls */
+.fx-odometer {
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-odometer-col {
+  display: inline-block;
+  height: 1em;
+  line-height: 1em;
+  overflow: hidden;
+  vertical-align: baseline;
+}
+
+.fx-odometer-strip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+
+.fx-odometer-strip > span {
+  height: 1em;
+  line-height: 1em;
+  display: block;
+}
+
+.fx-odometer-ch {
+  display: inline-block;
+  line-height: 1em;
+  white-space: pre;
+}
+
+/* Damped Pointer-Tracking Surface Spotlight (Fine Pointer Only) */
+.fx-spot-surface {
+  position: relative;
+  overflow: hidden;
+}
+
+.fx-spot-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--fx-mx, 50%) var(--fx-my, 50%),
+    rgba(15, 92, 92, 0.085),
+    rgba(15, 92, 92, 0.025) 45%,
+    transparent 72%
+  );
+  transition: opacity 220ms var(--ease-out);
+  z-index: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fx-spot-surface.fx-spot-hot::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-spot-surface::after {
+    display: none;
+  }
+  .eba-fx-burst-canvas {
+    display: none;
+  }
+}

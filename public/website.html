@@ -1986,6 +1986,261 @@ p {
   .sandbox-card:active {
     transform: none !important;
   }
+  .fx-spot-surface::after {
+    display: none;
+  }
+}
+
+/* ============================================================================
+   EBA-FX WEBSITE LAYER: SCROLL BAR, #10 BAYER DITHER ROI, #05 SPIRAL ECOSYSTEM
+   ============================================================================ */
+.eba-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2.5px;
+  background: var(--primary);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  z-index: 2500;
+  pointer-events: none;
+  will-change: transform;
+}
+
+#roi-calculator {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+#roi-calculator > .wrap {
+  position: relative;
+  z-index: 2;
+}
+
+.fx-dither-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Mechanical Odometer Digit Rolls */
+.fx-odometer {
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-odometer-col {
+  display: inline-block;
+  height: 1em;
+  line-height: 1em;
+  overflow: hidden;
+  vertical-align: baseline;
+}
+
+.fx-odometer-strip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+
+.fx-odometer-strip > span {
+  height: 1em;
+  line-height: 1em;
+  display: block;
+}
+
+.fx-odometer-ch {
+  display: inline-block;
+  line-height: 1em;
+  white-space: pre;
+}
+
+/* Pointer-Tracking Surface Spotlight */
+.fx-spot-surface {
+  position: relative;
+  overflow: hidden;
+}
+
+.fx-spot-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--fx-mx, 50%) var(--fx-my, 50%),
+    rgba(11, 93, 94, 0.1),
+    rgba(11, 93, 94, 0.03) 45%,
+    transparent 74%
+  );
+  transition: opacity 220ms var(--ease-out);
+  z-index: 1;
+}
+
+.section-dark .fx-spot-surface::after {
+  background: radial-gradient(
+    240px circle at var(--fx-mx, 50%) var(--fx-my, 50%),
+    rgba(94, 234, 212, 0.14),
+    rgba(94, 234, 212, 0.04) 45%,
+    transparent 74%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fx-spot-surface.fx-spot-hot::after {
+    opacity: 1;
+  }
+}
+
+/* #05 Orbiting Clinical Ecosystem Spiral */
+.spiral-ecosystem {
+  position: relative;
+  min-height: 680px;
+  display: grid;
+  place-items: center;
+  overflow: clip;
+  background: #f6f5f1;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 56px 24px;
+}
+
+.spiral-center {
+  position: relative;
+  z-index: 10;
+  max-width: 380px;
+  text-align: center;
+  padding: 28px 24px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(246, 245, 241, 0.98) 54%, rgba(246, 245, 241, 0) 100%);
+}
+
+.spiral-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--primary);
+  margin-bottom: 8px;
+}
+
+.spiral-center h2 {
+  font-size: clamp(1.55rem, 2.5vw, 2.05rem);
+  line-height: 1.15;
+  margin-bottom: 10px;
+}
+
+.spiral-caption {
+  font-size: 0.88rem;
+  color: var(--ink-2);
+  min-height: 44px;
+  line-height: 1.45;
+  margin-bottom: 16px;
+}
+
+.spiral-orbit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.spiral-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.spiral-node {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 148px;
+  margin-left: -74px;
+  margin-top: -28px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 20px rgba(6, 33, 40, 0.07);
+  color: var(--ink);
+  text-decoration: none;
+  pointer-events: auto;
+  will-change: transform;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.spiral-node:hover,
+.spiral-node.is-focused,
+.spiral-node:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 10px 28px rgba(11, 93, 94, 0.16);
+  background: #fbfefd;
+}
+
+.spiral-node-num {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.spiral-node-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+@media (max-width: 767px) {
+  .spiral-rings {
+    display: none;
+  }
+  .spiral-ecosystem {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 48px 16px;
+  }
+  .spiral-center {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .spiral-orbit {
+    position: static;
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    width: 100%;
+    padding: 6px 2px 12px;
+    pointer-events: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+  .spiral-node {
+    position: static;
+    margin: 0;
+    flex: 0 0 156px;
+    transform: none !important;
+    scroll-snap-align: center;
+  }
 }
 </style>
 </head>
@@ -2051,7 +2306,7 @@ p {
             Log DTT and NET trials in one tap, schedule recurring staff sessions months ahead with conflict checks, and compile 5-section CPT 97151–97156 re-authorization packets in seconds.
           </p>
           <div class="hero-ctas hero-support-2">
-            <button type="button" class="btn btn-primary" onclick="openLeadModal()">Book a practice demo</button>
+            <button type="button" class="btn btn-primary" data-fx-magnetic onclick="openLeadModal()">Book a practice demo</button>
             <a class="btn btn-secondary" href="#sandbox">Try live sandbox</a>
           </div>
           <div class="hero-facts hero-support-2">
@@ -2494,8 +2749,9 @@ p {
     </div>
   </section>
 
-  <!-- Section 4: Practice Time-Savings & ROI Estimator -->
-  <section id="roi-calculator" class="section section-dark">
+  <!-- Section 4: Practice Time-Savings & ROI Estimator (#10 Ordered Bayer 4x4 Dither Radial Corona) -->
+  <section id="roi-calculator" class="section section-dark" data-dither-explosion>
+    <canvas class="fx-dither-canvas" aria-hidden="true"></canvas>
     <div class="wrap">
       <div class="section-head">
         <h2>Estimate annual clinical hours reclaimed</h2>
@@ -2523,28 +2779,28 @@ p {
           </div>
 
           <div>
-            <button type="button" class="btn btn-primary" onclick="openLeadModal()">Book a practice demo</button>
+            <button type="button" class="btn btn-primary" data-fx-magnetic onclick="openLeadModal()">Book a practice demo</button>
           </div>
         </div>
 
         <div class="roi-outputs">
           <div class="roi-tile">
-            <div id="statReauth" class="roi-num">360 hrs</div>
+            <div id="statReauth" class="roi-num" data-fx-count>360 hrs</div>
             <div class="roi-lbl">BCBA re-auth time saved</div>
             <div class="roi-sub">2 cycles/yr × 5 hrs saved per client</div>
           </div>
           <div class="roi-tile">
-            <div id="statSoap" class="roi-num">720 hrs</div>
+            <div id="statSoap" class="roi-num" data-fx-count>720 hrs</div>
             <div class="roi-lbl">RBT SOAP note time saved</div>
             <div class="roi-sub">Auto-compiled trial + ABC narratives</div>
           </div>
           <div class="roi-tile">
-            <div id="statTotal" class="roi-num">1,080 hrs</div>
+            <div id="statTotal" class="roi-num" data-fx-count>1,080 hrs</div>
             <div class="roi-lbl">Total capacity reclaimed</div>
             <div class="roi-sub">Annual hours returned to care</div>
           </div>
           <div class="roi-tile is-dollars">
-            <div id="statDollars" class="roi-num">$82,500</div>
+            <div id="statDollars" class="roi-num" data-fx-count>$82,500</div>
             <div class="roi-lbl">Estimated annual labor value</div>
             <div class="roi-sub">Modeled at $115/hr BCBA, $35/hr RBT</div>
           </div>
@@ -2630,6 +2886,59 @@ p {
         <div><strong>04 Billing:</strong> 8-min units &amp; re-auth</div>
       </div>
     </div>
+  </section>
+
+  <!-- Signature Effect #05: Orbiting Polar Spiral of the 8 Clinical Record Pillars -->
+  <section id="clinical-ecosystem" class="spiral-ecosystem" data-spiral-gallery aria-label="Eight interconnected clinical pillars orbiting the unified record">
+    <svg class="spiral-rings" viewBox="0 0 1200 680" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <ellipse cx="600" cy="340" rx="285" ry="200" fill="none" stroke="#d5e2df" stroke-width="1" stroke-dasharray="3 7"/>
+      <ellipse cx="600" cy="340" rx="435" ry="290" fill="none" stroke="#dfeae7" stroke-width="1"/>
+    </svg>
+    <div class="spiral-center">
+      <div class="spiral-kicker">Eight Connected Pillars</div>
+      <h2>Every ABA discipline orbiting one record.</h2>
+      <p class="spiral-caption" data-spiral-caption>Hover or focus any clinical pillar to inspect how it connects to the single record.</p>
+      <a class="btn btn-primary" data-fx-magnetic href="/#dashboard">Open Live Studio →</a>
+    </div>
+
+    <nav class="spiral-orbit" aria-label="Clinical pillars index">
+      <a class="spiral-node" href="/#clients" data-title="01 · Clinical Vitals" data-detail="Communication modality (vocal, PECS, AAC), sensory profile, reinforcer hierarchy, and crisis alerts visible at a glance.">
+        <span class="spiral-node-num">Pillar 01</span>
+        <span class="spiral-node-title">Vitals &amp; Sensory</span>
+      </a>
+      <a class="spiral-node" href="/#clients" data-title="02 · Skill Acquisition" data-detail="DTT trials, prompt fading hierarchies, task analyses, automated mastery detection, and stalled-target clinical alerts.">
+        <span class="spiral-node-num">Pillar 02</span>
+        <span class="spiral-node-title">DTT &amp; NET Skills</span>
+      </a>
+      <a class="spiral-node" href="/#clients" data-title="03 · Behavior & ABC" data-detail="Operational definitions, in-session ABC logging, 4-function FBA matrices, and 8 AM–5 PM hourly scatterplots.">
+        <span class="spiral-node-num">Pillar 03</span>
+        <span class="spiral-node-title">ABC &amp; FBA Data</span>
+      </a>
+      <a class="spiral-node" href="/#clients" data-title="04 · Behavior Plans" data-detail="Proactive prevention strategies, functional communication training (FCT) replacements, and BCBA-signed crisis protocols.">
+        <span class="spiral-node-num">Pillar 04</span>
+        <span class="spiral-node-title">Signed BIPs</span>
+      </a>
+      <a class="spiral-node" href="/#schedule" data-title="05 · Live Cockpit" data-detail="One-handed 60px+ trial buttons, instant undo with audit trail, CMS 8-minute unit math, and Kid Mode token boards.">
+        <span class="spiral-node-num">Pillar 05</span>
+        <span class="spiral-node-title">Session Cockpit</span>
+      </a>
+      <a class="spiral-node" href="/#notes" data-title="06 · SOAP Notes" data-detail="Auto-compiled narratives merging session trials, behaviors, and units for RBT drafting and BCBA co-signature.">
+        <span class="spiral-node-num">Pillar 06</span>
+        <span class="spiral-node-title">Auto SOAP Notes</span>
+      </a>
+      <a class="spiral-node" href="/#supervision" data-title="07 · Auth & Supervision" data-detail="CPT 97151–97156 authorization burn-down warnings, 1-click re-auth packets, and live 5% BACB supervision tracking.">
+        <span class="spiral-node-num">Pillar 07</span>
+        <span class="spiral-node-title">CPT &amp; 5% BACB</span>
+      </a>
+      <a class="spiral-node" href="/#clients" data-title="08 · Family & Stories" data-detail="Illustrated Social Stories with interactive 2.5D scenes, PIN-protected parent sharing, and visual home schedules.">
+        <span class="spiral-node-num">Pillar 08</span>
+        <span class="spiral-node-title">Social Stories</span>
+      </a>
+      <a class="spiral-node" href="/#schedule" data-title="09 · Availability Matrix" data-detail="7-day clinician working hours, open-slot recurring matcher, travel buffer safeguards, and purple BCBA overlap blocks.">
+        <span class="spiral-node-num">Module 09</span>
+        <span class="spiral-node-title">Availability Studio</span>
+      </a>
+    </nav>
   </section>
 
   <!-- Section 5: Hybrid Clinic Licensing -->
@@ -3056,6 +3365,10 @@ p {
     const totalHours = reauthHours + soapHours;
     const dollarValue = Math.round((reauthHours * 115) + (soapHours * 35));
 
+    ['statReauth', 'statSoap', 'statTotal', 'statDollars'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) { el.removeAttribute('aria-label'); el.classList.remove('fx-odometer'); }
+    });
     document.getElementById('statReauth').textContent = `${reauthHours.toLocaleString()} hrs`;
     document.getElementById('statSoap').textContent = `${soapHours.toLocaleString()} hrs`;
     document.getElementById('statTotal').textContent = `${totalHours.toLocaleString()} hrs`;
@@ -3377,6 +3690,25 @@ p {
 
     window.__applyExplodedProgress = (p) => { currentP = targetP = p; applyFrame(p); };
     applyFrame(0);
+  })();
+</script>
+<script src="/eba-fx.js?v=20261214_1"></script>
+<script>
+  (function initWebsiteEbaFx() {
+    if (!window.EbaFx) return;
+    window.EbaFx.mountScrollProgress();
+    const ditherSec = document.querySelector('[data-dither-explosion]');
+    if (ditherSec) window.EbaFx.mountDitherCorona(ditherSec);
+    const spiralSec = document.querySelector('[data-spiral-gallery]');
+    if (spiralSec) window.EbaFx.mountSpiralEcosystem(spiralSec);
+    window.EbaFx.mountSpotlight(document, '.tier-card, .workflow-card, .roi-tile');
+    window.EbaFx.mountMagnetic(document, '[data-fx-magnetic]');
+    window.EbaFx.mountCounterRolls(document.getElementById('roi-calculator'), {
+      selector: '[data-fx-count]',
+      waitForIntersect: true,
+      duration: 1050,
+      stagger: 85
+    });
   })();
 </script>
 </body>

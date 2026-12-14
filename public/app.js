@@ -14,6 +14,7 @@ let kidFirstGoalId = null;
 let kidFirstDone = false;
 let kidPraiseMsg = '';
 let kidCelebrationBurst = false;
+let kidCalmMode = false;
 let sessionMode = 'dtt';
 let pitchSlide = 0;
 let pitchTourActive = false;
@@ -1662,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261213_3';
+const EBA_CLIENT_BUILD = '20261214_1';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -2002,7 +2003,7 @@ function shell(content, route) {
         <div class="sidebar-section-label">
           <span>Workspace</span>
         </div>
-        <div class="nav-links">
+        <div class="nav-links" data-fx-pill-group="sidebar-nav">
           ${(NAV[me.role] || NAV.OWNER).concat(
             me.role === 'OWNER' && me.is_platform_admin
               ? [['leads', NAV_ICONS.clients, 'Inbound Sales CRM', 'Leads & Demos']]
@@ -2067,7 +2068,7 @@ function loginView(err, notice = '') {
   const isProd = Boolean(publicAppConfig && publicAppConfig.productionMode);
   if (pendingMfaChallenge) {
     return `
-    <div class="login-container">
+    <div class="login-container" data-fx-contour>
       <div class="login-box">
         <div class="login-brand">
           ${brandEmblem('lg')}
@@ -2093,7 +2094,7 @@ function loginView(err, notice = '') {
       ? 'Create Password (12+ chars: uppercase, lowercase, number & symbol)'
       : 'Create Password (min 6 characters)';
     return `
-    <div class="login-container">
+    <div class="login-container" data-fx-contour>
       <div class="login-box">
         <div class="login-brand">
           ${brandEmblem('lg')}
@@ -2118,7 +2119,7 @@ function loginView(err, notice = '') {
   }
 
   return `
-  <div class="login-container">
+  <div class="login-container" data-fx-contour>
     <div class="login-box">
       <div class="login-brand">
         ${brandEmblem('lg')}
@@ -2261,7 +2262,7 @@ function loginView(err, notice = '') {
             <input id="em" value="${isProd ? '' : 'bcba@eba.test'}" placeholder="name@practice.com" autocomplete="username">
             <label>Password</label>
             <input id="pw" type="password" value="${isProd ? '' : 'password'}" placeholder="Enter your password" autocomplete="current-password">
-            <button style="width:100%;padding:10px;margin-top:8px" onclick="act.login()">Sign In</button>
+            <button style="width:100%;padding:10px;margin-top:8px" data-fx-magnetic onclick="act.login()">Sign In</button>
             <div style="text-align:center;margin-top:8px">
               <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.openPasswordReset()">Forgot password? Reset via email</button>
             </div>
@@ -3209,7 +3210,7 @@ async function dashboardView() {
   </div>
 
   <!-- Simple 4-Role KPI Switcher -->
-  <div class="kpi-persona-switcher">
+  <div class="kpi-persona-switcher" data-fx-pill-group="kpi-persona">
     <button class="kpi-persona-tab ${kpiPersona === 'OWNER' ? 'active' : ''}" onclick="act.setKpiPersona('OWNER')">
       <div class="kpi-tab-icon">01</div>
       <div class="kpi-tab-text">
@@ -4814,7 +4815,7 @@ async function clientView(id) {
 
   return `
   ${vitalsBanner}
-  <div class="tabs">
+  <div class="tabs" data-fx-pill-group="client-tabs">
     ${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="act.setTab('${k}')">${l}</button>`).join('')}
   </div>
   ${body}`;
@@ -5979,7 +5980,7 @@ async function scheduleView() {
 
     <div class="cal-toolbar">
       <div class="cal-toolbar-row">
-        <div class="cal-view-pills ${!canManage ? 'rbt-pills' : ''}">
+        <div class="cal-view-pills ${!canManage ? 'rbt-pills' : ''}" data-fx-pill-group="schedule-views">
           <button type="button" class="cal-view-pill ${scheduleViewMode === 'day' ? 'active' : ''}" onclick="act.setCalView('day')">Day</button>
           <button type="button" class="cal-view-pill ${scheduleViewMode === 'week' ? 'active' : ''}" onclick="act.setCalView('week')">Week</button>
           <button type="button" class="cal-view-pill ${scheduleViewMode === 'month' ? 'active' : ''}" onclick="act.setCalView('month')">Month</button>
@@ -7226,14 +7227,17 @@ async function sessionView(id) {
             ${kidAutoToken ? ' Auto-Token on Trial: ON' : ' Auto-Token: OFF'}
           </button>
           <button class="sec" style="font-size:0.78rem;padding:6px 10px;border-radius:999px" onclick="act.toggleKidSound()">
-            ${kidSound ? ' Sound & Voice: ON' : ' Muted'}
+            ${kidSound ? 'Sound & Voice: ON' : 'Muted'}
+          </button>
+          <button class="sec" style="font-size:0.78rem;padding:6px 10px;border-radius:999px" onclick="act.toggleKidCalmMode()" title="Low-sensory mode pauses background motion and particle bursts">
+            ${kidCalmMode ? 'Low-Sensory: Calm' : 'Motion: Living'}
           </button>
           <button class="sec" style="font-size:0.78rem;padding:6px 10px;border-radius:999px" onclick="act.resetTokens()">Reset</button>
         </div>
       </div>
 
       <!-- Graphic Adventure Banner & Animated Hero Journey Track -->
-      <div class="kid-adventure-stage" style="background:${theme.bannerBg}">
+      <div class="kid-adventure-stage" data-fx-painterly="dark" style="background:${theme.bannerBg}">
         <svg class="kid-stage-svg" viewBox="0 0 800 140" preserveAspectRatio="none">
           <circle cx="90" cy="30" r="3" fill="rgba(255,255,255,0.6)"/>
           <circle cx="220" cy="45" r="2" fill="rgba(255,255,255,0.4)"/>
@@ -12665,7 +12669,7 @@ function renderModal() {
           </div>
         </div>
 
-        <div class="story-reader-stage">
+        <div class="story-reader-stage" data-fx-painterly="light">
           <div class="story-reader-grid ${dirCls}">
             ${renderStoryDepthSceneSvg(idx, sType)}
             <div>
@@ -16051,6 +16055,11 @@ const act = {
   setTargetTokens: (num) => { targetTokens = +num || 5; if (tokenCount > targetTokens) tokenCount = targetTokens; render(); },
   toggleKidAutoToken: () => { kidAutoToken = !kidAutoToken; render(); },
   toggleKidSound: () => { kidSound = !kidSound; render(); },
+  toggleKidCalmMode: () => {
+    kidCalmMode = !kidCalmMode;
+    if (window.EbaFx) window.EbaFx.setPainterlyPaused(kidCalmMode);
+    render();
+  },
   selectKidReward: (label) => { kidRewardChoice = label; playKidSound('token'); render(); },
   setKidFirstGoal: (gid) => { kidFirstGoalId = +gid; render(); },
   toggleKidFirstDone: (clientName) => {
@@ -16058,6 +16067,7 @@ const act = {
     if (kidFirstDone) {
       playKidSound('victory');
       kidPraiseMsg = ` Awesome job finishing your task, ${clientName || 'Superstar'}!`;
+      if (window.EbaFx) window.EbaFx.burstTokens(document.querySelector('.kid-adventure-stage'), { calmMode: kidCalmMode, count: 28 });
     }
     render();
   },
@@ -16066,12 +16076,14 @@ const act = {
     const msg = PRAISE_CHEERS[Math.floor(Math.random() * PRAISE_CHEERS.length)];
     kidPraiseMsg = msg;
     speakKidPraise(`Awesome job ${clientName || ''}! ${msg.replace(/[^\w\s!]/g, '')}`);
+    if (window.EbaFx) window.EbaFx.burstTokens(document.querySelector('.kid-adventure-stage'), { calmMode: kidCalmMode, count: 34 });
     render();
   },
   awardBonusToken: (clientName, rewardLabel) => {
     if (tokenCount < targetTokens) {
       tokenCount++;
-      if (tokenCount >= targetTokens) {
+      const isWin = tokenCount >= targetTokens;
+      if (isWin) {
         playKidSound('victory');
         kidPraiseMsg = ` HOORAY ${clientName || ''}! All ${targetTokens} tokens earned for ${rewardLabel || 'your reward'}!`;
         speakKidPraise(`Hooray ${clientName || ''}! You earned all ${targetTokens} tokens! Time for ${rewardLabel || 'your reward'}!`);
@@ -16079,16 +16091,21 @@ const act = {
         playKidSound('token');
         kidPraiseMsg = PRAISE_CHEERS[tokenCount % PRAISE_CHEERS.length];
       }
+      if (window.EbaFx) window.EbaFx.burstTokens(document.querySelector('.kid-adventure-stage'), { calmMode: kidCalmMode, count: isWin ? 44 : 20 });
       render();
     }
   },
   toggleToken: (idx, clientName, rewardLabel, sid = null) => {
     const th = KID_THEMES[kidTheme] || KID_THEMES.space;
+    let earnedNow = false;
+    let wonNow = false;
     if (idx < tokenCount) {
       tokenCount = idx;
     } else {
+      earnedNow = true;
       tokenCount = idx + 1;
       if (tokenCount >= targetTokens) {
+        wonNow = true;
         playKidSound('victory');
         kidPraiseMsg = ` HOORAY ${clientName || ''}! All ${targetTokens} tokens earned for ${rewardLabel || 'your reward'}!`;
         speakKidPraise(`Amazing job ${clientName || ''}! You earned all ${targetTokens} tokens! Time for ${rewardLabel || 'your reward'}!`);
@@ -16096,6 +16113,9 @@ const act = {
         playKidSound('token');
         kidPraiseMsg = PRAISE_CHEERS[tokenCount % PRAISE_CHEERS.length];
       }
+    }
+    if (earnedNow && window.EbaFx) {
+      window.EbaFx.burstTokens(document.querySelector('.token-track') || document.querySelector('.kid-adventure-stage'), { calmMode: kidCalmMode, count: wonNow ? 44 : 18 });
     }
     if (sid) {
       api('POST', `/api/sessions/${sid}/tokens`, {
@@ -17108,7 +17128,18 @@ function enhanceResponsiveTables(root) {
   });
 }
 
+function mountAppFx(routeKey) {
+  enhanceResponsiveTables($app);
+  bindStoryDepthStages($app);
+  if (window.EbaFx && typeof window.EbaFx.mountAppRoot === 'function') {
+    window.EbaFx.mountAppRoot($app, { routeKey: routeKey || '', kidCalmMode });
+  }
+}
+
 async function render() {
+  if (window.EbaFx && typeof window.EbaFx.capturePills === 'function') {
+    window.EbaFx.capturePills($app);
+  }
   const rawRoute = (location.hash.slice(1) || '').split('/')[0];
   if (rawRoute === 'website' || rawRoute === 'marketing') {
     window.location.href = '/website.html';
@@ -17134,12 +17165,18 @@ async function render() {
   }
   if (pendingInviteToken && pendingInviteInfo) {
     $app.innerHTML = loginView();
+    mountAppFx('login-invite');
     return;
   }
   if (!me) {
     try { me = await api('GET', '/api/me'); } catch {
-      if (rawRoute === 'presentation') { $app.innerHTML = presentationView(); return; }
+      if (rawRoute === 'presentation') {
+        $app.innerHTML = presentationView();
+        mountAppFx('presentation');
+        return;
+      }
       $app.innerHTML = loginView();
+      mountAppFx('login');
       return;
     }
   }
@@ -17153,6 +17190,11 @@ async function render() {
         await syncFirebaseVault('pull');
       }
     } catch {}
+  }
+  if (!me) {
+    $app.innerHTML = loginView();
+    mountAppFx('login');
+    return;
   }
   const defaultRoute = getDefaultRouteForRole(me.role);
   const rawHash = location.hash.slice(1);
@@ -17177,9 +17219,11 @@ async function render() {
     else if (route === 'licensing') html = await licensingView();
     else html = '<h1>View Not Found</h1><div class="card">Please select an option from the navigation menu.</div>';
     $app.innerHTML = shell(html, route === 'client' ? 'clients' : route === 'session' ? 'notes' : route);
-    enhanceResponsiveTables($app);
-    bindStoryDepthStages($app);
-  } catch (e) { $app.innerHTML = shell(`<div class="card err">${esc(e.message)}</div>`, ''); }
+    mountAppFx(`${me ? me.role : 'guest'}:${route}:${id || ''}`);
+  } catch (e) {
+    $app.innerHTML = shell(`<div class="card err">${esc(e.message)}</div>`, '');
+    mountAppFx('error');
+  }
 }
 
 let storyDepthCleanups = [];

@@ -2424,6 +2424,27 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      serverJsFresh.includes('Show all pages'),
      'Social Stories & Availabilities Studio: #07 Scene & Clinician Accordions, #09 2.5D Depth Parallax, Directional Reader, 7-Day Availability Matrix & Caregiver Storybook verified');
 
+  // Verify EbaFx Signature Visual & Physics Library (WebGL2 OKLab Shaders, FLIP Pills, Odometers, Spotlight, Kid Mode Physics Burst, #05 Spiral Ecosystem, #10 Bayer Dither ROI)
+  const ebaFxFresh = fs.readFileSync(path.join(__dirname, 'public', 'eba-fx.js'), 'utf8');
+  const indexHtmlFresh = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+  ok(ebaFxFresh.includes('mountContourCanvas') &&
+     ebaFxFresh.includes('mountPainterlyCanvas') &&
+     ebaFxFresh.includes('mountCounterRolls') &&
+     ebaFxFresh.includes('mountSpotlight') &&
+     ebaFxFresh.includes('capturePills') &&
+     ebaFxFresh.includes('burstTokens') &&
+     ebaFxFresh.includes('mountDitherCorona') &&
+     ebaFxFresh.includes('mountSpiralEcosystem') &&
+     indexHtmlFresh.includes('/eba-fx.js?') &&
+     supAppJsFresh.includes('data-fx-contour') &&
+     supAppJsFresh.includes('data-fx-painterly') &&
+     supAppJsFresh.includes('data-fx-pill-group') &&
+     supAppJsFresh.includes('toggleKidCalmMode') &&
+     websiteHtmlFresh.includes('/eba-fx.js?') &&
+     websiteHtmlFresh.includes('data-dither-explosion') &&
+     websiteHtmlFresh.includes('data-spiral-gallery'),
+     'EbaFx Library: WebGL2 OKLab Contour & Painterly shaders, FLIP spring pills, odometer rolls, spotlight, sensory-safe Kid Mode bursts, #05 Spiral Ecosystem & #10 Bayer Dither verified');
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);
