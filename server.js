@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS assignments(client_id INTEGER, user_id INTEGER);
 CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, client_id INTEGER, title TEXT, baseline INTEGER, target INTEGER, status TEXT DEFAULT 'active', domain TEXT DEFAULT 'DTT / Skill Acquisition', prompt_strategy TEXT DEFAULT 'Least-to-Most', scoring_rule TEXT DEFAULT 'independent_only', mastery_sessions INTEGER DEFAULT 3);
 CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY, client_id INTEGER, behavior TEXT, data TEXT, status TEXT DEFAULT 'draft', approved_by TEXT);
 CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY, client_id INTEGER, inputs TEXT, content TEXT, status TEXT DEFAULT 'draft', approved_by TEXT, token TEXT, expires_at TEXT DEFAULT '', access_pin TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, role TEXT, setting TEXT, bcba_id INTEGER, status TEXT DEFAULT 'scheduled', series_id TEXT DEFAULT '', series_meta_json TEXT DEFAULT '{}', buffer_min INTEGER DEFAULT 0, address TEXT DEFAULT '', location_detail TEXT DEFAULT '', meeting_point TEXT DEFAULT '', notes TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, role TEXT, setting TEXT, bcba_id INTEGER, bcba_attending INTEGER DEFAULT 0, bcba_attend_start TEXT DEFAULT '', bcba_attend_end TEXT DEFAULT '', bcba_attend_mode TEXT DEFAULT 'In-Person', bcba_attend_note TEXT DEFAULT '', bcba_confirmed_at TEXT DEFAULT '', status TEXT DEFAULT 'scheduled', series_id TEXT DEFAULT '', series_meta_json TEXT DEFAULT '{}', buffer_min INTEGER DEFAULT 0, address TEXT DEFAULT '', location_detail TEXT DEFAULT '', meeting_point TEXT DEFAULT '', notes TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT UNIQUE, value_json TEXT DEFAULT '{}', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, appointment_id INTEGER, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, units INTEGER, note TEXT DEFAULT '', note_status TEXT DEFAULT 'none', signed_by TEXT, submitted_by TEXT, rbt_signed_at TEXT, bcba_signed_at TEXT, attendance_status TEXT DEFAULT 'Completed', barriers TEXT DEFAULT '', breaks_count INTEGER DEFAULT 0, break_started_at TEXT DEFAULT '', pauses_count INTEGER DEFAULT 0, pause_started_at TEXT DEFAULT '', total_break_sec INTEGER DEFAULT 0, total_pause_sec INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS trials(id INTEGER PRIMARY KEY, session_id INTEGER, goal_id INTEGER, level TEXT, ts TEXT, trial_type TEXT DEFAULT 'acquisition', notes TEXT DEFAULT '', user_id INTEGER, observed_at TEXT DEFAULT '', recorded_at TEXT DEFAULT '', original_value_json TEXT DEFAULT '', edit_history_json TEXT DEFAULT '[]');
@@ -150,6 +150,12 @@ try { db.exec("ALTER TABLE session_events ADD COLUMN meta_json TEXT DEFAULT '{}'
 try { db.exec("ALTER TABLE session_events ADD COLUMN original_value_json TEXT DEFAULT '{}'"); } catch (e) {}
 try { db.exec("ALTER TABLE session_events ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
 try { db.exec('ALTER TABLE appointments ADD COLUMN bcba_id INTEGER'); } catch (e) {}
+try { db.exec('ALTER TABLE appointments ADD COLUMN bcba_attending INTEGER DEFAULT 0'); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_start TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_end TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_mode TEXT DEFAULT 'In-Person'"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_note TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_confirmed_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE appointments ADD COLUMN status TEXT DEFAULT 'scheduled'"); } catch (e) {}
 try { db.exec("ALTER TABLE appointments ADD COLUMN series_id TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE appointments ADD COLUMN series_meta_json TEXT DEFAULT '{}'"); } catch (e) {}
@@ -364,10 +370,24 @@ function seed() {
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,?)', le, '97153', 400, 120);
   // appointments today
   const day = getLocalDate();
-  const mk = (cid, uid, s, e, role, setting, address = '', locationDetail = '', meetingPoint = '') =>
-    run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,address,location_detail,meeting_point) VALUES(?,?,?,?,?,?,?,?,?)',
-      cid, uid, `${day}T${s}`, `${day}T${e}`, role, setting, address, locationDetail, meetingPoint);
-  mk(el, rbt, '09:00', '12:00', 'RBT', 'School', '750 Maple Elementary Way, Springfield, IL 62704', 'Maple Elementary — Room 104', 'Sign in at Main Office; aide escorts from Room 104');
+  const mk = (cid, uid, s, e, role, setting, address = '', locationDetail = '', meetingPoint = '', sup = null) =>
+    run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,bcba_attending,bcba_attend_start,bcba_attend_end,bcba_attend_mode,bcba_attend_note,bcba_confirmed_at,address,location_detail,meeting_point) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      cid, uid, `${day}T${s}`, `${day}T${e}`, role, setting,
+      sup ? sup.bcba_id : null,
+      sup ? 1 : 0,
+      sup ? (sup.start || s) : '',
+      sup ? (sup.end || e) : '',
+      sup ? (sup.mode || 'In-Person') : 'In-Person',
+      sup ? (sup.note || '') : '',
+      sup ? new Date().toISOString() : '',
+      address, locationDetail, meetingPoint);
+  mk(el, rbt, '09:00', '12:00', 'RBT', 'School', '750 Maple Elementary Way, Springfield, IL 62704', 'Maple Elementary — Room 104', 'Sign in at Main Office; aide escorts from Room 104', {
+    bcba_id: bcba,
+    start: '09:30',
+    end: '11:00',
+    mode: 'In-Person',
+    note: 'Observing FCT break-card transition & running IOA'
+  });
   mk(le, rbt, '15:00', '17:00', 'RBT', 'Home', '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704', 'Okafor Residence — Playroom', 'Park in visitor lot B; ring buzzer #204 and meet Mr. Okafor at side entryway');
   mk(el, bcba, '17:00', '18:00', 'BCBA', 'Home', '412 Maple Grove Ave, Springfield, IL 62704', 'Carter Residence', 'Ring front doorbell; meet Mrs. Carter in living room');
 
@@ -1772,7 +1792,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261210_2';
+const EBA_SERVER_BUILD = '20261213_1';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -3890,20 +3910,46 @@ route('GET', '/api/dashboard', (u) => {
     }
   };
 
-  // --- Persona 3: RBT KPI Telemetry (Assigned Tasks, Requirements & Training) ---
-  const currentRbtId = u.role === 'RBT' ? u.id : (allUsers.find(x => x.role === 'RBT')?.id || 2);
-  const rbtTodayAppts = all(`SELECT a.*, c.name client FROM appointments a JOIN clients c ON c.id=a.client_id WHERE a.start LIKE ? AND a.user_id=? ORDER BY a.start`, `${day}%`, currentRbtId).map(a => {
-    const sess = get('SELECT id, end FROM sessions WHERE appointment_id=?', a.id);
-    return {
+  // --- Persona 3: RBT KPI Telemetry (Assigned Tasks, Compact Schedule, Requirements & Training) ---
+  const currentRbtUser = u.role === 'RBT' ? u : (allUsers.find(x => x.role === 'RBT') || { id: 2, name: 'RBT' });
+  const currentRbtId = currentRbtUser.id;
+  const dayDow = isoDateWeekday(day);
+  const weekStartIso = isoDateAddDays(day, dayDow === 0 ? -6 : 1 - dayDow);
+  const weekEndIso = isoDateAddDays(weekStartIso, 6);
+  const rawRbtAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id ORDER BY a.start')
+    .filter((a) => Number(a.user_id) === Number(currentRbtId) && canSeeClient(u, a.client_id));
+  const enrichedRbtWeek = enrichScheduleAppointments(u, rawRbtAppts)
+    .filter((a) => {
+      const dStr = String(a.start || '').slice(0, 10);
+      return a.status !== 'cancelled' && dStr >= weekStartIso && dStr <= weekEndIso;
+    })
+    .map((a) => ({
       appointmentId: a.id,
+      id: a.id,
       clientId: a.client_id,
       clientName: a.client,
-      timeWindow: `${a.start.slice(11)} – ${a.end.slice(11)}`,
+      userId: a.user_id,
+      staffName: a.staff,
+      date: String(a.start || '').slice(0, 10),
+      start: a.start,
+      end: a.end,
+      timeWindow: `${String(a.start || '').slice(11, 16)} – ${String(a.end || '').slice(11, 16)}`,
       setting: a.setting || 'School',
-      status: sess ? (sess.end ? 'Completed' : 'In Session') : 'Scheduled',
-      sessionId: sess ? sess.id : null
-    };
-  });
+      location_detail: a.location_detail || '',
+      address: a.address || '',
+      meeting_point: a.meeting_point || '',
+      series_id: a.series_id || '',
+      status: a.session ? (a.session.end ? 'Completed' : 'In Session') : (a.status === 'paused' ? 'Paused' : 'Scheduled'),
+      sessionId: a.session ? a.session.id : null,
+      note_status: a.session ? (a.session.note_status || 'none') : 'none',
+      bcba_attending: Boolean(a.bcba_attending),
+      bcba_name: a.bcba_name || '',
+      bcba_attend_start: a.bcba_attend_start || '',
+      bcba_attend_end: a.bcba_attend_end || '',
+      bcba_attend_mode: a.bcba_attend_mode || '',
+      bcba_attend_note: a.bcba_attend_note || ''
+    }));
+  const rbtTodayAppts = enrichedRbtWeek.filter((a) => a.date === day);
 
   const todayTrials = all(`SELECT t.* FROM trials t WHERE t.ts LIKE ? AND t.user_id=?`, `${day}%`, currentRbtId);
   const completedTrialsToday = todayTrials.length;
@@ -3919,7 +3965,13 @@ route('GET', '/api/dashboard', (u) => {
   const hoursNeededFor5Pct = Math.max(0, +((rbtDirectMin * 0.05 - rbtSupMin) / 60).toFixed(1));
 
   const rbtKpi = {
+    rbtId: currentRbtId,
+    rbtName: currentRbtUser.name || 'RBT',
+    todayDate: day,
+    weekStart: weekStartIso,
+    weekEnd: weekEndIso,
     todayTasks: rbtTodayAppts,
+    weekSchedule: enrichedRbtWeek,
     dataRequirements: {
       requiredTrialsPerSession: 25,
       completedTrialsToday,
@@ -6196,6 +6248,330 @@ function saveScheduleConfig(cfg) {
   }
   return cfg;
 }
+
+// ---------- Low-Visibility Automatic RBT Drive-Time Compensation (BCBA-Only Default) ----------
+function defaultDriveTimeConfig() {
+  return {
+    enabled: true,
+    hourly_rate: 20.0,
+    mileage_rate: 0.67,
+    default_drive_min: 15,
+    max_paid_drive_min: 45,
+    max_auto_gap_min: 90,
+    include_split_shift_allowance: true,
+    allowed_roles: ['BCBA'],
+    staff_rates: {},
+    overrides: {}
+  };
+}
+function driveTimeMetaKey(clinicId) {
+  return `drive_time_config_c${Math.max(1, Number(clinicId) || 1)}`;
+}
+function sanitizeAllowedDriveRoles(roles) {
+  const safeSet = new Set(['BCBA']);
+  if (Array.isArray(roles)) {
+    roles.forEach((r) => {
+      const up = String(r || '').toUpperCase();
+      // RBTs and Parents are NEVER permitted to view or modify drive-time compensation
+      if (['BCBA', 'OWNER', 'ADMIN'].includes(up)) safeSet.add(up);
+    });
+  }
+  return Array.from(safeSet);
+}
+function getDriveTimeConfig(clinicId) {
+  const key = driveTimeMetaKey(clinicId);
+  const row = get('SELECT * FROM meta WHERE key=?', key);
+  const parsed = row && row.value_json ? parse(row.value_json) : null;
+  const def = defaultDriveTimeConfig();
+  if (!parsed || typeof parsed !== 'object') return def;
+  return {
+    enabled: parsed.enabled !== false,
+    hourly_rate: Number.isFinite(Number(parsed.hourly_rate)) ? Math.max(0, Number(parsed.hourly_rate)) : def.hourly_rate,
+    mileage_rate: Number.isFinite(Number(parsed.mileage_rate)) ? Math.max(0, Number(parsed.mileage_rate)) : def.mileage_rate,
+    default_drive_min: Number.isFinite(Number(parsed.default_drive_min)) ? Math.max(0, Math.min(180, Number(parsed.default_drive_min))) : def.default_drive_min,
+    max_paid_drive_min: Number.isFinite(Number(parsed.max_paid_drive_min)) ? Math.max(5, Math.min(240, Number(parsed.max_paid_drive_min))) : def.max_paid_drive_min,
+    max_auto_gap_min: Number.isFinite(Number(parsed.max_auto_gap_min)) ? Math.max(15, Math.min(360, Number(parsed.max_auto_gap_min))) : def.max_auto_gap_min,
+    include_split_shift_allowance: parsed.include_split_shift_allowance !== false,
+    allowed_roles: sanitizeAllowedDriveRoles(parsed.allowed_roles),
+    staff_rates: (parsed.staff_rates && typeof parsed.staff_rates === 'object') ? parsed.staff_rates : {},
+    overrides: (parsed.overrides && typeof parsed.overrides === 'object') ? parsed.overrides : {}
+  };
+}
+function saveDriveTimeConfig(clinicId, cfg) {
+  const key = driveTimeMetaKey(clinicId);
+  const nowIso = new Date().toISOString();
+  const normalized = {
+    ...defaultDriveTimeConfig(),
+    ...cfg,
+    allowed_roles: sanitizeAllowedDriveRoles(cfg && cfg.allowed_roles)
+  };
+  const payload = JSON.stringify(normalized);
+  const existing = get('SELECT key FROM meta WHERE key=?', key);
+  if (existing) {
+    run('UPDATE meta SET value_json=?, updated_at=? WHERE key=?', payload, nowIso, key);
+  } else {
+    run('INSERT INTO meta(key,value_json,updated_at) VALUES(?,?,?)', key, payload, nowIso);
+  }
+  return normalized;
+}
+function canAccessDriveTime(u, cfg) {
+  if (!u || !u.role) return false;
+  // Strictly hidden from RBTs and Parents at all times
+  if (u.role === 'RBT' || u.role === 'PARENT') return false;
+  if (u.role === 'BCBA' || u.role === 'SUPER_ADMIN') return true;
+  const allowed = sanitizeAllowedDriveRoles(cfg && cfg.allowed_roles);
+  return allowed.includes(u.role);
+}
+function requireDriveTimeAccess(u) {
+  const clinicId = getUserClinicId(u);
+  const cfg = getDriveTimeConfig(clinicId);
+  if (!canAccessDriveTime(u, cfg)) {
+    logAudit(u, { entity_type: 'drive_time_comp', action: 'ACCESS_DENIED', outcome: 'DENIED', details: `Blocked ${u.role} access to private BCBA drive-time compensation` });
+    bad(403, 'Drive-time compensation is restricted to authorized BCBA supervisors.');
+  }
+  return { clinicId, cfg };
+}
+function normLocationKey(str) {
+  return String(str || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function computeDriveTimeReport(u, opts = {}) {
+  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const today = getLocalDate();
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const [yr, mo] = today.slice(0, 7).split('-').map(Number);
+  const monthEnd = new Date(Date.UTC(yr, mo, 0)).toISOString().slice(0, 10);
+  const startDate = opts.start ? String(opts.start).slice(0, 10) : monthStart;
+  const endDate = opts.end ? String(opts.end).slice(0, 10) : monthEnd;
+  const filterUserId = opts.user_id ? Number(opts.user_id) : null;
+  const includeAllRoles = String(opts.include_all_roles || '') === '1';
+  const isSuper = u.role === 'SUPER_ADMIN';
+
+  const rbtStaff = all('SELECT id,name,email,role,clinic_id FROM users WHERE role=\'RBT\'')
+    .filter((usr) => isSuper || (Number(usr.clinic_id) || 1) === clinicId)
+    .map((usr) => ({
+      id: Number(usr.id),
+      name: usr.name,
+      email: usr.email,
+      role: usr.role,
+      custom_rate: (cfg.staff_rates && cfg.staff_rates[String(usr.id)] !== undefined && cfg.staff_rates[String(usr.id)] !== '')
+        ? Number(cfg.staff_rates[String(usr.id)])
+        : null
+    }));
+
+  let appts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id ORDER BY a.start')
+    .filter((x) => canSeeClient(u, x.client_id));
+  const enriched = enrichScheduleAppointments(u, appts).filter((a) => {
+    const st = String(a.status || 'scheduled').toLowerCase();
+    if (st === 'cancelled' || st === 'paused') return false;
+    const d = String(a.start || '').slice(0, 10);
+    if (!d || d < startDate || d > endDate) return false;
+    if (!includeAllRoles && a.role !== 'RBT') return false;
+    if (filterUserId && Number(a.user_id) !== filterUserId) return false;
+    return true;
+  });
+
+  // Group chronologically per clinician per calendar day
+  const byStaffDay = new Map();
+  enriched.forEach((a) => {
+    const d = String(a.start || '').slice(0, 10);
+    const key = `${a.user_id}|${d}`;
+    if (!byStaffDay.has(key)) byStaffDay.set(key, []);
+    byStaffDay.get(key).push(a);
+  });
+
+  const segments = [];
+  const defaultMin = Math.max(0, Number(cfg.default_drive_min) || 15);
+  const maxPaid = Math.max(5, Number(cfg.max_paid_drive_min) || 45);
+  const maxAutoGap = Math.max(15, Number(cfg.max_auto_gap_min) || 90);
+  const mileageRate = Math.max(0, Number(cfg.mileage_rate) || 0);
+
+  byStaffDay.forEach((dayList) => {
+    dayList.sort((a, z) => {
+      const aMin = parseTimeToMin(String(a.start || '').slice(11, 16)) ?? 0;
+      const zMin = parseTimeToMin(String(z.start || '').slice(11, 16)) ?? 0;
+      return (aMin - zMin) || (Number(a.id) - Number(z.id));
+    });
+    for (let i = 0; i < dayList.length - 1; i++) {
+      const from = dayList[i];
+      const to = dayList[i + 1];
+      // Telehealth does not require inter-client driving
+      if (from.setting === 'Telehealth' || to.setting === 'Telehealth') continue;
+
+      const fromAddr = normLocationKey(from.address);
+      const toAddr = normLocationKey(to.address);
+      // Same physical address -> zero drive
+      if (fromAddr && toAddr && fromAddr === toAddr) continue;
+      // Both at Clinic without distinct addresses -> same building, zero drive
+      if (!fromAddr && !toAddr && from.setting === 'Clinic' && to.setting === 'Clinic') continue;
+      // Same client & same setting without distinct addresses -> no travel between sites
+      if (Number(from.client_id) === Number(to.client_id) && from.setting === to.setting && (!fromAddr || !toAddr || fromAddr === toAddr)) continue;
+
+      const fromEndMin = parseTimeToMin(String(from.end || '').slice(11, 16));
+      const toStartMin = parseTimeToMin(String(to.start || '').slice(11, 16));
+      if (fromEndMin === null || toStartMin === null) continue;
+      const rawGap = toStartMin - fromEndMin;
+      if (rawGap < -15) continue; // overlapping blocks, not sequential transit
+      const gapMin = Math.max(0, rawGap);
+      const schedBuffer = Math.max(Number(to.buffer_min) || 0, Number(from.buffer_min) || 0);
+
+      let autoMinutes = 0;
+      let calculationBasis = '';
+      if (gapMin === 0) {
+        autoMinutes = Math.min(maxPaid, schedBuffer > 0 ? schedBuffer : defaultMin);
+        calculationBasis = schedBuffer > 0
+          ? `Back-to-back (${schedBuffer}m travel buffer)`
+          : `Back-to-back (${autoMinutes}m default transit)`;
+      } else if (gapMin <= maxAutoGap) {
+        if (gapMin <= maxPaid) {
+          autoMinutes = gapMin;
+          calculationBasis = `Scheduled gap (${gapMin}m between sessions)`;
+        } else {
+          autoMinutes = maxPaid;
+          calculationBasis = `Capped at ${maxPaid}m max (from ${gapMin}m schedule gap)`;
+        }
+      } else {
+        if (cfg.include_split_shift_allowance === false) continue;
+        autoMinutes = Math.min(maxPaid, schedBuffer > 0 ? schedBuffer : defaultMin);
+        calculationBasis = `Inter-client transit allowance (${autoMinutes}m · ${gapMin}m break excluded)`;
+      }
+
+      const segmentKey = `${from.user_id}:${from.id}->${to.id}`;
+      const ov = (cfg.overrides && cfg.overrides[segmentKey]) || null;
+      const status = (ov && ['approved', 'excluded', 'auto'].includes(ov.status)) ? ov.status : 'auto';
+      const isExcluded = status === 'excluded';
+      const hasOverrideMin = ov && ov.minutes !== undefined && ov.minutes !== null && ov.minutes !== '';
+      const overrideMinutes = hasOverrideMin ? Math.max(0, Math.min(240, Number(ov.minutes))) : null;
+      const paidMinutes = (!cfg.enabled || isExcluded) ? 0 : (overrideMinutes !== null ? overrideMinutes : autoMinutes);
+      const miles = (!cfg.enabled || isExcluded) ? 0 : Math.max(0, Number(ov && ov.miles) || 0);
+      const customRate = (cfg.staff_rates && cfg.staff_rates[String(from.user_id)] !== undefined && cfg.staff_rates[String(from.user_id)] !== '')
+        ? Math.max(0, Number(cfg.staff_rates[String(from.user_id)]))
+        : null;
+      const hourlyRate = customRate !== null ? customRate : Math.max(0, Number(cfg.hourly_rate) || 0);
+      const drivePay = Number(((paidMinutes / 60) * hourlyRate).toFixed(2));
+      const mileagePay = Number((miles * mileageRate).toFixed(2));
+      const totalPay = Number((drivePay + mileagePay).toFixed(2));
+
+      segments.push({
+        segment_key: segmentKey,
+        date: String(from.start || '').slice(0, 10),
+        user_id: Number(from.user_id),
+        staff_name: from.staff || 'RBT',
+        staff_role: from.role || 'RBT',
+        from_appointment_id: Number(from.id),
+        from_client: from.client || '',
+        from_setting: from.setting || '',
+        from_location: from.location_detail || from.setting || '',
+        from_address: from.address || '',
+        from_end: String(from.end || '').slice(11, 16),
+        to_appointment_id: Number(to.id),
+        to_client: to.client || '',
+        to_setting: to.setting || '',
+        to_location: to.location_detail || to.setting || '',
+        to_address: to.address || '',
+        to_start: String(to.start || '').slice(11, 16),
+        gap_min: gapMin,
+        auto_minutes: autoMinutes,
+        override_minutes: overrideMinutes,
+        paid_minutes: paidMinutes,
+        calculation_basis: overrideMinutes !== null ? `BCBA override (${overrideMinutes}m · auto was ${autoMinutes}m)` : calculationBasis,
+        hourly_rate: hourlyRate,
+        miles: Number(miles.toFixed(1)),
+        mileage_rate: mileageRate,
+        drive_pay: drivePay,
+        mileage_pay: mileagePay,
+        total_pay: totalPay,
+        status,
+        notes: (ov && ov.notes) || '',
+        reviewed_by: (ov && ov.reviewed_by) || '',
+        reviewed_at: (ov && ov.reviewed_at) || ''
+      });
+    }
+  });
+
+  segments.sort((a, z) => a.date.localeCompare(z.date) || a.from_end.localeCompare(z.from_end) || a.staff_name.localeCompare(z.staff_name));
+
+  const staffMap = new Map();
+  segments.forEach((seg) => {
+    const uid = Number(seg.user_id);
+    if (!staffMap.has(uid)) {
+      staffMap.set(uid, {
+        user_id: uid,
+        staff_name: seg.staff_name,
+        staff_role: seg.staff_role,
+        hourly_rate: seg.hourly_rate,
+        total_legs: 0,
+        active_legs: 0,
+        approved_legs: 0,
+        excluded_legs: 0,
+        total_minutes: 0,
+        total_hours: 0,
+        total_miles: 0,
+        drive_pay: 0,
+        mileage_pay: 0,
+        total_compensation: 0
+      });
+    }
+    const s = staffMap.get(uid);
+    s.total_legs++;
+    if (seg.status === 'excluded') {
+      s.excluded_legs++;
+    } else {
+      s.active_legs++;
+      if (seg.status === 'approved') s.approved_legs++;
+      s.total_minutes += seg.paid_minutes;
+      s.total_miles = Number((s.total_miles + seg.miles).toFixed(1));
+      s.drive_pay = Number((s.drive_pay + seg.drive_pay).toFixed(2));
+      s.mileage_pay = Number((s.mileage_pay + seg.mileage_pay).toFixed(2));
+      s.total_compensation = Number((s.total_compensation + seg.total_pay).toFixed(2));
+      s.total_hours = Number((s.total_minutes / 60).toFixed(2));
+    }
+  });
+
+  const byStaff = Array.from(staffMap.values()).sort((a, z) => z.total_compensation - a.total_compensation || a.staff_name.localeCompare(z.staff_name));
+  const totals = byStaff.reduce((acc, s) => {
+    acc.totalLegs += s.total_legs;
+    acc.activeLegs += s.active_legs;
+    acc.approvedLegs += s.approved_legs;
+    acc.excludedLegs += s.excluded_legs;
+    acc.totalMinutes += s.total_minutes;
+    acc.totalMiles = Number((acc.totalMiles + s.total_miles).toFixed(1));
+    acc.totalDrivePay = Number((acc.totalDrivePay + s.drive_pay).toFixed(2));
+    acc.totalMileagePay = Number((acc.totalMileagePay + s.mileage_pay).toFixed(2));
+    acc.totalCompensation = Number((acc.totalCompensation + s.total_compensation).toFixed(2));
+    return acc;
+  }, {
+    totalLegs: 0,
+    activeLegs: 0,
+    approvedLegs: 0,
+    excludedLegs: 0,
+    totalMinutes: 0,
+    totalHours: 0,
+    totalMiles: 0,
+    totalDrivePay: 0,
+    totalMileagePay: 0,
+    totalCompensation: 0
+  });
+  totals.totalHours = Number((totals.totalMinutes / 60).toFixed(2));
+
+  return {
+    settings: {
+      enabled: cfg.enabled,
+      hourly_rate: cfg.hourly_rate,
+      mileage_rate: cfg.mileage_rate,
+      default_drive_min: cfg.default_drive_min,
+      max_paid_drive_min: cfg.max_paid_drive_min,
+      max_auto_gap_min: cfg.max_auto_gap_min,
+      include_split_shift_allowance: cfg.include_split_shift_allowance,
+      allowed_roles: cfg.allowed_roles,
+      staff_rates: cfg.staff_rates
+    },
+    period: { start: startDate, end: endDate },
+    totals,
+    byStaff,
+    segments,
+    rbtStaff
+  };
+}
 function getStaffAvailabilityEntry(cfg, userId) {
   const raw = (cfg && cfg.staffAvailability && cfg.staffAvailability[String(userId)]) || {};
   const workingHours = {};
@@ -6331,7 +6707,19 @@ function evaluateAppointmentSafeguards(candidate, existingAppts, schedCfg, authS
         });
       }
     }
-    if (Number(ap.client_id) === clientId && startMin < apEnd && apStart < endMin) {
+    if (Number(ap.bcba_attending) === 1 && Number(ap.bcba_id) === userId) {
+      const ovStart = parseTimeToMin(String(ap.bcba_attend_start || String(ap.start || '').slice(11, 16)));
+      const ovEnd = parseTimeToMin(String(ap.bcba_attend_end || String(ap.end || '').slice(11, 16)));
+      if (ovStart !== null && ovEnd !== null && startMin < ovEnd && ovStart < endMin) {
+        conflicts.push({
+          type: 'clinician_conflict',
+          conflict_appt_id: ap.id,
+          message: `BCBA already overlapping RBT supervision ${String(ap.bcba_attend_start || String(ap.start).slice(11, 16))}–${String(ap.bcba_attend_end || String(ap.end).slice(11, 16))}${ap.client ? ` with ${ap.client}` : ''}`
+        });
+      }
+    }
+    const allowSupOverlap = Boolean(candidate.supervision_overlap) && String(ap.role || '').toUpperCase() === 'RBT';
+    if (!allowSupOverlap && Number(ap.client_id) === clientId && startMin < apEnd && apStart < endMin) {
       conflicts.push({
         type: 'client_conflict',
         conflict_appt_id: ap.id,
@@ -6407,6 +6795,33 @@ function generateRecurringCandidates(b = {}, schedCfg = null) {
   }
   return items;
 }
+function findBcbaSelfConflict(bcbaId, dateStr, startTime, endTime, excludeApptId, existingAppts) {
+  const sMin = parseTimeToMin(startTime);
+  const eMin = parseTimeToMin(endTime);
+  if (!bcbaId || sMin === null || eMin === null || eMin <= sMin) return null;
+  for (const ap of (existingAppts || [])) {
+    if (!ap || Number(ap.id) === Number(excludeApptId)) continue;
+    const st = String(ap.status || 'scheduled').toLowerCase();
+    if (st === 'cancelled' || st === 'paused') continue;
+    if (String(ap.start || '').slice(0, 10) !== dateStr) continue;
+    if (Number(ap.user_id) === Number(bcbaId)) {
+      const aS = parseTimeToMin(String(ap.start || '').slice(11, 16));
+      const aE = parseTimeToMin(String(ap.end || '').slice(11, 16));
+      if (aS !== null && aE !== null && sMin < aE && aS < eMin) {
+        return `BCBA already has a session ${String(ap.start).slice(11, 16)}–${String(ap.end).slice(11, 16)}${ap.client ? ` with ${ap.client}` : ''}`;
+      }
+    }
+    if (Number(ap.bcba_attending) === 1 && Number(ap.bcba_id) === Number(bcbaId)) {
+      const oS = parseTimeToMin(String(ap.bcba_attend_start || String(ap.start || '').slice(11, 16)));
+      const oE = parseTimeToMin(String(ap.bcba_attend_end || String(ap.end || '').slice(11, 16)));
+      if (oS !== null && oE !== null && sMin < oE && oS < eMin) {
+        return `BCBA already scheduled to overlap ${ap.staff || 'RBT'} (${String(ap.bcba_attend_start || String(ap.start).slice(11, 16))}–${String(ap.bcba_attend_end || String(ap.end).slice(11, 16))}${ap.client ? ` · ${ap.client}` : ''})`;
+      }
+    }
+  }
+  return null;
+}
+
 function enrichScheduleAppointments(u, rawAppts) {
   const usersMap = Object.fromEntries(all('SELECT id,name,role FROM users').map((usr) => [Number(usr.id), usr]));
   const clientsMap = Object.fromEntries(all('SELECT id,name,school,guardian,emergency,address,meeting_point FROM clients').map((c) => [Number(c.id), c]));
@@ -6424,6 +6839,9 @@ function enrichScheduleAppointments(u, rawAppts) {
     const effAddress = String(x.address || cRec.address || '').trim();
     const effLocationDetail = String(x.location_detail || (settingStr === 'School' && cRec.school ? cRec.school : '')).trim();
     const effMeetingPoint = String(x.meeting_point || cRec.meeting_point || '').trim();
+    const isBcbaAttending = Number(x.bcba_attending) === 1 && Boolean(x.bcba_id);
+    const apStartHm = String(x.start || '').slice(11, 16) || '09:00';
+    const apEndHm = String(x.end || '').slice(11, 16) || '12:00';
     return {
       ...x,
       client: x.client || cRec.name || '',
@@ -6431,6 +6849,12 @@ function enrichScheduleAppointments(u, rawAppts) {
       derived_status: derivedStatus,
       bcba_id: x.bcba_id ? Number(x.bcba_id) : null,
       bcba_name: x.bcba_name || (bcbaUser ? bcbaUser.name : ''),
+      bcba_attending: isBcbaAttending,
+      bcba_attend_start: isBcbaAttending ? (String(x.bcba_attend_start || apStartHm).slice(0, 5)) : '',
+      bcba_attend_end: isBcbaAttending ? (String(x.bcba_attend_end || apEndHm).slice(0, 5)) : '',
+      bcba_attend_mode: isBcbaAttending ? (x.bcba_attend_mode || 'In-Person') : '',
+      bcba_attend_note: isBcbaAttending ? (x.bcba_attend_note || '') : '',
+      bcba_confirmed_at: isBcbaAttending ? (x.bcba_confirmed_at || '') : '',
       series_id: x.series_id || '',
       series_meta: parse(x.series_meta_json) || null,
       buffer_min: Number(x.buffer_min) || 0,
@@ -6502,7 +6926,8 @@ route('GET', '/api/schedule/bundle', (u, b, p, ctx) => {
     },
     notifications: myNotifications,
     authSummaryByClient,
-    canManageAgency
+    canManageAgency,
+    canViewDriveTime: canAccessDriveTime(u, getDriveTimeConfig(uClinic))
   };
 });
 
@@ -6601,7 +7026,7 @@ route('POST', '/api/appointments', (u, b) => {
     const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
     const authSum = computeClientAuthSummary(effClientId);
     safeguard = evaluateAppointmentSafeguards(
-      { client_id: effClientId, user_id: staff.id, date: startVal.slice(0, 10), start_time: startVal.slice(11, 16), end_time: endVal.slice(11, 16), setting: settingVal, buffer_min: bufferMin },
+      { client_id: effClientId, user_id: staff.id, date: startVal.slice(0, 10), start_time: startVal.slice(11, 16), end_time: endVal.slice(11, 16), setting: settingVal, buffer_min: bufferMin, supervision_overlap: Boolean(b.supervision_overlap || (staff.role === 'BCBA' && b.allow_rbt_overlap)) },
       existingAppts,
       cfg,
       { ...authSum, projectedUsedUnits: authSum.totalUsedUnits }
@@ -7006,6 +7431,218 @@ route('DELETE', '/api/appointments/:id', (u, b, p, ctx) => {
   return { deleted: true, scope, deleted_count: targets.length };
 });
 
+// BCBA Supervision Overlap Attendance on RBT Appointments (Single & Multi-Day Picker)
+route('PUT', '/api/appointments/:id/bcba-attendance', (u, b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const ex = get('SELECT * FROM appointments WHERE id=?', +p.id);
+  if (!ex) bad(404, 'Appointment not found');
+  clientOr403(u, ex.client_id);
+  const attending = b.attending !== undefined ? Boolean(b.attending) : true;
+  const nowIso = new Date().toISOString();
+  const clientRow = get('SELECT id,name FROM clients WHERE id=?', ex.client_id);
+  const clientName = (clientRow && clientRow.name) || 'Client';
+  const apDate = String(ex.start || '').slice(0, 10);
+  const apStart = String(ex.start || '').slice(11, 16) || '09:00';
+  const apEnd = String(ex.end || '').slice(11, 16) || '12:00';
+  const apStartMin = parseTimeToMin(apStart) ?? 540;
+  const apEndMin = parseTimeToMin(apEnd) ?? 720;
+
+  if (!attending) {
+    run(
+      'UPDATE appointments SET bcba_attending=0, bcba_attend_start=\'\', bcba_attend_end=\'\', bcba_attend_note=\'\', bcba_confirmed_at=\'\', updated_by=?, updated_at=? WHERE id=?',
+      u.name, nowIso, ex.id
+    );
+    logAudit(u, { client_id: ex.client_id, entity_type: 'appointment', entity_id: ex.id, action: 'BCBA_ATTENDANCE_REMOVED', details: `Removed BCBA supervision overlap on ${clientName} (${apDate})` });
+    pushScheduleNotification(u, {
+      recipient_user_ids: [ex.user_id].filter(Boolean),
+      recipient_roles: [],
+      type: 'BCBA_SUPERVISION_REMOVED',
+      message: `${u.name} cancelled supervision overlap for ${clientName} on ${apDate} (${apStart}–${apEnd})`,
+      appointment_id: ex.id,
+      series_id: ex.series_id || '',
+      client_id: ex.client_id
+    });
+    const refreshed = enrichScheduleAppointments(u, [get('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id WHERE a.id=?', ex.id)])[0];
+    return { ok: true, appointment: refreshed };
+  }
+
+  let bcbaId = b.bcba_id ? Number(b.bcba_id) : (u.role === 'BCBA' ? Number(u.id) : Number(ex.bcba_id || 0));
+  let bcbaUser = bcbaId ? get('SELECT id,name,role,clinic_id FROM users WHERE id=?', bcbaId) : null;
+  if (!bcbaUser) {
+    const uClinic = getUserClinicId(u);
+    bcbaUser = all('SELECT id,name,role,clinic_id FROM users WHERE role=\'BCBA\'')
+      .find((usr) => u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === uClinic) || u;
+  }
+  if (u.role !== 'SUPER_ADMIN' && bcbaUser.clinic_id && (Number(bcbaUser.clinic_id) || 1) !== getUserClinicId(u)) {
+    bad(403, 'Cannot assign a BCBA from another clinic');
+  }
+
+  const rawStart = String(b.start_time || b.bcba_attend_start || apStart).slice(0, 5);
+  const rawEnd = String(b.end_time || b.bcba_attend_end || apEnd).slice(0, 5);
+  let ovStartMin = parseTimeToMin(rawStart);
+  let ovEndMin = parseTimeToMin(rawEnd);
+  if (ovStartMin === null || ovEndMin === null) bad(400, 'Valid BCBA overlap start and end times are required');
+  ovStartMin = Math.max(apStartMin, ovStartMin);
+  ovEndMin = Math.min(apEndMin, ovEndMin);
+  if (ovEndMin <= ovStartMin) bad(400, `BCBA overlap window must fall inside the RBT session (${apStart}–${apEnd})`);
+  const effStart = minToHhmm(ovStartMin);
+  const effEnd = minToHhmm(ovEndMin);
+  const mode = ['In-Person', 'Telehealth'].includes(b.mode || b.bcba_attend_mode) ? (b.mode || b.bcba_attend_mode) : 'In-Person';
+  const note = String(b.note !== undefined ? b.note : (b.bcba_attend_note || '')).trim().slice(0, 300);
+
+  if (!b.force_overlap) {
+    const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+    const conflictMsg = findBcbaSelfConflict(bcbaUser.id, apDate, effStart, effEnd, ex.id, existingAppts);
+    if (conflictMsg) bad(409, `BCBA schedule conflict on ${apDate}: ${conflictMsg}`);
+  }
+
+  run(
+    'UPDATE appointments SET bcba_id=?, bcba_attending=1, bcba_attend_start=?, bcba_attend_end=?, bcba_attend_mode=?, bcba_attend_note=?, bcba_confirmed_at=?, updated_by=?, updated_at=? WHERE id=?',
+    bcbaUser.id, effStart, effEnd, mode, note, nowIso, u.name, nowIso, ex.id
+  );
+  logAudit(u, { client_id: ex.client_id, entity_type: 'appointment', entity_id: ex.id, action: 'BCBA_ATTENDANCE_CONFIRMED', details: `${bcbaUser.name} scheduled to overlap RBT session for ${clientName} on ${apDate} (${effStart}–${effEnd} · ${mode})` });
+  pushScheduleNotification(u, {
+    recipient_user_ids: [ex.user_id].filter(Boolean),
+    recipient_roles: [],
+    type: 'BCBA_SUPERVISION_ATTENDING',
+    message: `👩‍⚕️ ${bcbaUser.name} will attend & overlap your session with ${clientName} on ${apDate} (${effStart}–${effEnd} · ${mode})${note ? ` — "${note}"` : ''}`,
+    appointment_id: ex.id,
+    series_id: ex.series_id || '',
+    client_id: ex.client_id
+  });
+  const refreshed = enrichScheduleAppointments(u, [get('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id WHERE a.id=?', ex.id)])[0];
+  return { ok: true, appointment: refreshed };
+});
+
+route('POST', '/api/schedule/bcba-attendance/bulk', (u, b) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const selections = Array.isArray(b && b.selections) ? b.selections : [];
+  if (!selections.length) bad(400, 'At least one appointment selection is required');
+  const nowIso = new Date().toISOString();
+  const uClinic = getUserClinicId(u);
+  let bcbaId = b.bcba_id ? Number(b.bcba_id) : (u.role === 'BCBA' ? Number(u.id) : 0);
+  let bcbaUser = bcbaId ? get('SELECT id,name,role,clinic_id FROM users WHERE id=?', bcbaId) : null;
+  if (!bcbaUser) {
+    bcbaUser = all('SELECT id,name,role,clinic_id FROM users WHERE role=\'BCBA\'')
+      .find((usr) => u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === uClinic) || u;
+  }
+  if (u.role !== 'SUPER_ADMIN' && bcbaUser.clinic_id && (Number(bcbaUser.clinic_id) || 1) !== uClinic) {
+    bad(403, 'Cannot assign a BCBA from another clinic');
+  }
+
+  const defaultMode = ['In-Person', 'Telehealth'].includes(b.mode) ? b.mode : 'In-Person';
+  const defaultNote = String(b.note || '').trim().slice(0, 300);
+  const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+  const confirmed = [];
+  const removed = [];
+  const skipped = [];
+  const notifyByRbt = new Map();
+
+  for (const item of selections) {
+    const apptId = Number(item && item.appointment_id);
+    if (!apptId) continue;
+    const ex = get('SELECT * FROM appointments WHERE id=?', apptId);
+    if (!ex) continue;
+    clientOr403(u, ex.client_id);
+    const clientRow = get('SELECT id,name FROM clients WHERE id=?', ex.client_id);
+    const clientName = (clientRow && clientRow.name) || 'Client';
+    const apDate = String(ex.start || '').slice(0, 10);
+    const apStart = String(ex.start || '').slice(11, 16) || '09:00';
+    const apEnd = String(ex.end || '').slice(11, 16) || '12:00';
+    const apStartMin = parseTimeToMin(apStart) ?? 540;
+    const apEndMin = parseTimeToMin(apEnd) ?? 720;
+
+    if (!item.attending) {
+      if (Number(ex.bcba_attending) === 1) {
+        run(
+          'UPDATE appointments SET bcba_attending=0, bcba_attend_start=\'\', bcba_attend_end=\'\', bcba_attend_note=\'\', bcba_confirmed_at=\'\', updated_by=?, updated_at=? WHERE id=?',
+          u.name, nowIso, ex.id
+        );
+        const idx = existingAppts.findIndex((a) => Number(a.id) === Number(ex.id));
+        if (idx >= 0) existingAppts[idx].bcba_attending = 0;
+        removed.push({ id: ex.id, date: apDate, client: clientName });
+        const key = Number(ex.user_id);
+        if (!notifyByRbt.has(key)) notifyByRbt.set(key, { added: [], removed: [], sampleApptId: ex.id, clientId: ex.client_id });
+        notifyByRbt.get(key).removed.push(`${clientName} (${apDate})`);
+      }
+      continue;
+    }
+
+    const rawStart = String(item.start_time || apStart).slice(0, 5);
+    const rawEnd = String(item.end_time || apEnd).slice(0, 5);
+    let ovStartMin = Math.max(apStartMin, parseTimeToMin(rawStart) ?? apStartMin);
+    let ovEndMin = Math.min(apEndMin, parseTimeToMin(rawEnd) ?? apEndMin);
+    if (ovEndMin <= ovStartMin) {
+      ovStartMin = apStartMin;
+      ovEndMin = apEndMin;
+    }
+    const effStart = minToHhmm(ovStartMin);
+    const effEnd = minToHhmm(ovEndMin);
+    const mode = ['In-Person', 'Telehealth'].includes(item.mode) ? item.mode : defaultMode;
+    const note = item.note !== undefined ? String(item.note).trim().slice(0, 300) : defaultNote;
+
+    if (!b.force_overlap) {
+      const conflictMsg = findBcbaSelfConflict(bcbaUser.id, apDate, effStart, effEnd, ex.id, existingAppts);
+      if (conflictMsg) {
+        skipped.push({ id: ex.id, date: apDate, client: clientName, reason: conflictMsg });
+        continue;
+      }
+    }
+
+    run(
+      'UPDATE appointments SET bcba_id=?, bcba_attending=1, bcba_attend_start=?, bcba_attend_end=?, bcba_attend_mode=?, bcba_attend_note=?, bcba_confirmed_at=?, updated_by=?, updated_at=? WHERE id=?',
+      bcbaUser.id, effStart, effEnd, mode, note, nowIso, u.name, nowIso, ex.id
+    );
+    const idx = existingAppts.findIndex((a) => Number(a.id) === Number(ex.id));
+    if (idx >= 0) {
+      existingAppts[idx].bcba_id = bcbaUser.id;
+      existingAppts[idx].bcba_attending = 1;
+      existingAppts[idx].bcba_attend_start = effStart;
+      existingAppts[idx].bcba_attend_end = effEnd;
+    }
+    confirmed.push({ id: ex.id, date: apDate, client: clientName, start: effStart, end: effEnd, mode });
+    const key = Number(ex.user_id);
+    if (!notifyByRbt.has(key)) notifyByRbt.set(key, { added: [], removed: [], sampleApptId: ex.id, clientId: ex.client_id });
+    notifyByRbt.get(key).added.push(`${clientName} on ${apDate} (${effStart}–${effEnd})`);
+  }
+
+  notifyByRbt.forEach((info, rbtUserId) => {
+    if (info.added.length) {
+      pushScheduleNotification(u, {
+        recipient_user_ids: [rbtUserId],
+        recipient_roles: [],
+        type: 'BCBA_SUPERVISION_ATTENDING',
+        message: `👩‍⚕️ ${bcbaUser.name} scheduled supervision overlap on ${info.added.length} session${info.added.length === 1 ? '' : 's'}: ${info.added.slice(0, 3).join(', ')}${info.added.length > 3 ? ` +${info.added.length - 3} more` : ''}`,
+        appointment_id: info.sampleApptId,
+        client_id: info.clientId
+      });
+    }
+    if (info.removed.length) {
+      pushScheduleNotification(u, {
+        recipient_user_ids: [rbtUserId],
+        recipient_roles: [],
+        type: 'BCBA_SUPERVISION_REMOVED',
+        message: `${bcbaUser.name} removed supervision overlap on ${info.removed.length} session${info.removed.length === 1 ? '' : 's'}: ${info.removed.slice(0, 3).join(', ')}`,
+        appointment_id: info.sampleApptId,
+        client_id: info.clientId
+      });
+    }
+  });
+
+  logAudit(u, { entity_type: 'appointment_supervision', action: 'BCBA_ATTENDANCE_BULK', details: `${bcbaUser.name} updated supervision overlap schedule: ${confirmed.length} confirmed, ${removed.length} removed, ${skipped.length} conflicts skipped` });
+  return {
+    ok: true,
+    bcba_id: bcbaUser.id,
+    bcba_name: bcbaUser.name,
+    confirmed_count: confirmed.length,
+    removed_count: removed.length,
+    skipped_count: skipped.length,
+    confirmed,
+    removed,
+    skipped
+  };
+});
+
 route('POST', '/api/schedule/find-availability', (u, b) => {
   need(u, 'BCBA', 'OWNER', 'ADMIN');
   const uClinic = getUserClinicId(u);
@@ -7180,6 +7817,156 @@ route('POST', '/api/schedule/notifications/read', (u, b) => {
   });
   saveScheduleConfig(cfg);
   return { ok: true };
+});
+
+// Low-Visibility Automatic RBT Drive-Time Compensation Routes (Strictly Hidden from RBTs & Parents; BCBA-Only Default)
+route('GET', '/api/schedule/drive-time', (u, b, p, ctx) => {
+  const q = (ctx && ctx.query) || {};
+  return computeDriveTimeReport(u, {
+    start: q.start,
+    end: q.end,
+    user_id: q.user_id,
+    include_all_roles: q.include_all_roles
+  });
+});
+
+route('PUT', '/api/schedule/drive-time/settings', (u, b) => {
+  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const next = { ...cfg };
+  if (b.enabled !== undefined) next.enabled = Boolean(b.enabled);
+  if (b.hourly_rate !== undefined) {
+    const hr = Number(b.hourly_rate);
+    if (!Number.isFinite(hr) || hr < 0 || hr > 250) bad(400, 'Drive hourly rate must be between $0 and $250');
+    next.hourly_rate = Number(hr.toFixed(2));
+  }
+  if (b.mileage_rate !== undefined) {
+    const mr = Number(b.mileage_rate);
+    if (!Number.isFinite(mr) || mr < 0 || mr > 10) bad(400, 'Mileage rate must be between $0 and $10/mile');
+    next.mileage_rate = Number(mr.toFixed(3));
+  }
+  if (b.default_drive_min !== undefined) {
+    const dm = Number(b.default_drive_min);
+    if (!Number.isFinite(dm) || dm < 0 || dm > 180) bad(400, 'Default drive minutes must be between 0 and 180');
+    next.default_drive_min = Math.round(dm);
+  }
+  if (b.max_paid_drive_min !== undefined) {
+    const mp = Number(b.max_paid_drive_min);
+    if (!Number.isFinite(mp) || mp < 5 || mp > 240) bad(400, 'Max paid drive minutes must be between 5 and 240');
+    next.max_paid_drive_min = Math.round(mp);
+  }
+  if (b.max_auto_gap_min !== undefined) {
+    const mg = Number(b.max_auto_gap_min);
+    if (!Number.isFinite(mg) || mg < 15 || mg > 360) bad(400, 'Max continuous gap minutes must be between 15 and 360');
+    next.max_auto_gap_min = Math.round(mg);
+  }
+  if (b.include_split_shift_allowance !== undefined) {
+    next.include_split_shift_allowance = Boolean(b.include_split_shift_allowance);
+  }
+  if (Array.isArray(b.allowed_roles)) {
+    next.allowed_roles = sanitizeAllowedDriveRoles(b.allowed_roles);
+  }
+  if (b.staff_rates && typeof b.staff_rates === 'object') {
+    const cleanRates = {};
+    Object.entries(b.staff_rates).forEach(([uid, rate]) => {
+      if (rate === '' || rate === null || rate === undefined) return;
+      const num = Number(rate);
+      if (Number.isFinite(num) && num >= 0 && num <= 250) {
+        cleanRates[String(Number(uid))] = Number(num.toFixed(2));
+      }
+    });
+    next.staff_rates = cleanRates;
+  }
+  const saved = saveDriveTimeConfig(clinicId, next);
+  logAudit(u, { entity_type: 'drive_time_comp', action: 'UPDATE_DRIVE_TIME_SETTINGS', details: `Updated RBT drive-time rules: $${saved.hourly_rate}/hr, $${saved.mileage_rate}/mi, default ${saved.default_drive_min}m, max ${saved.max_paid_drive_min}m, visibility=[${saved.allowed_roles.join(',')}]` });
+  return { ok: true, settings: saved };
+});
+
+route('PUT', '/api/schedule/drive-time/override', (u, b) => {
+  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const segKey = String((b && b.segment_key) || '').trim();
+  if (!segKey || !/^\d+:\d+->\d+$/.test(segKey)) bad(400, 'Valid segment_key is required');
+  const nextOverrides = { ...(cfg.overrides || {}) };
+  const prev = nextOverrides[segKey] || {};
+  const nextEntry = {
+    minutes: b.minutes !== undefined
+      ? (b.minutes === '' || b.minutes === null ? null : Math.max(0, Math.min(240, Math.round(Number(b.minutes)))))
+      : (prev.minutes ?? null),
+    miles: b.miles !== undefined
+      ? Math.max(0, Math.min(500, Number(Number(b.miles || 0).toFixed(1))))
+      : (Number(prev.miles) || 0),
+    status: b.status && ['auto', 'approved', 'excluded'].includes(String(b.status))
+      ? String(b.status)
+      : (prev.status || 'auto'),
+    notes: b.notes !== undefined ? String(b.notes).slice(0, 300) : (prev.notes || ''),
+    reviewed_by: u.name,
+    reviewed_at: new Date().toISOString()
+  };
+  nextOverrides[segKey] = nextEntry;
+  saveDriveTimeConfig(clinicId, { ...cfg, overrides: nextOverrides });
+  logAudit(u, { entity_type: 'drive_time_comp', action: 'UPDATE_DRIVE_TIME_SEGMENT', details: `Updated drive segment ${segKey}: status=${nextEntry.status}, minutes=${nextEntry.minutes ?? 'auto'}, miles=${nextEntry.miles}` });
+  return { ok: true, segment_key: segKey, override: nextEntry };
+});
+
+route('POST', '/api/schedule/drive-time/approve-all', (u, b) => {
+  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const report = computeDriveTimeReport(u, {
+    start: b && b.start,
+    end: b && b.end,
+    user_id: b && b.user_id
+  });
+  const nextOverrides = { ...(cfg.overrides || {}) };
+  const nowIso = new Date().toISOString();
+  let approvedCount = 0;
+  report.segments.forEach((seg) => {
+    if (seg.status === 'auto') {
+      const prev = nextOverrides[seg.segment_key] || {};
+      nextOverrides[seg.segment_key] = {
+        minutes: prev.minutes ?? null,
+        miles: Number(prev.miles) || 0,
+        status: 'approved',
+        notes: prev.notes || '',
+        reviewed_by: u.name,
+        reviewed_at: nowIso
+      };
+      approvedCount++;
+    }
+  });
+  saveDriveTimeConfig(clinicId, { ...cfg, overrides: nextOverrides });
+  logAudit(u, { entity_type: 'drive_time_comp', action: 'APPROVE_ALL_DRIVE_TIME', details: `Bulk-approved ${approvedCount} RBT drive-time segment(s) (${report.period.start} to ${report.period.end})` });
+  return { ok: true, approved_count: approvedCount };
+});
+
+route('GET', '/api/schedule/drive-time/export-csv', (u, b, p, ctx) => {
+  const q = (ctx && ctx.query) || {};
+  const report = computeDriveTimeReport(u, {
+    start: q.start,
+    end: q.end,
+    user_id: q.user_id,
+    include_all_roles: q.include_all_roles
+  });
+  const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const header = [
+    'Date', 'RBT', 'From Client', 'From Setting', 'From Address', 'From End',
+    'To Client', 'To Setting', 'To Address', 'To Start', 'Schedule Gap (min)',
+    'Auto Drive (min)', 'Paid Drive (min)', 'Drive Hourly Rate ($)', 'Drive Wage Pay ($)',
+    'Miles', 'Mileage Rate ($/mi)', 'Mileage Reimbursement ($)', 'Total Compensation ($)',
+    'Status', 'Calculation Basis', 'Reviewed By', 'Notes'
+  ];
+  const rows = report.segments.map((s) => [
+    s.date, s.staff_name, s.from_client, s.from_setting, s.from_address, s.from_end,
+    s.to_client, s.to_setting, s.to_address, s.to_start, s.gap_min,
+    s.auto_minutes, s.paid_minutes, s.hourly_rate.toFixed(2), s.drive_pay.toFixed(2),
+    s.miles.toFixed(1), s.mileage_rate.toFixed(3), s.mileage_pay.toFixed(2), s.total_pay.toFixed(2),
+    s.status, s.calculation_basis, s.reviewed_by, s.notes
+  ]);
+  const csv = [header.map(csvEsc).join(','), ...rows.map((r) => r.map(csvEsc).join(','))].join('\n');
+  logAudit(u, { entity_type: 'drive_time_comp', action: 'EXPORT_DRIVE_TIME_CSV', details: `Exported RBT drive-time payroll CSV (${report.period.start} to ${report.period.end}, ${rows.length} legs, $${report.totals.totalCompensation.toFixed(2)})` });
+  return {
+    filename: `RBT_Drive_Time_Compensation_${report.period.start}_to_${report.period.end}.csv`,
+    rowCount: rows.length,
+    totalCompensation: report.totals.totalCompensation,
+    csv
+  };
 });
 route('GET', '/api/staff', (u) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');

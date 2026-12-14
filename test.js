@@ -2050,6 +2050,360 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      !escapedXss.includes("'") && !escapedXss.includes('"') && escapedXss.includes('\\x27'),
      'Security Audit Patch 5 (Inline onclick XSS): public/app.js defines escJs, eliminates single-quoted ${esc(...)} inside onclick attributes, and blocks apostrophe JS breakout');
 
+  // 12. RBT Primary Schedule Workspace, Appointment Location/Address/Meeting Point & Schedule Deletion
+  const rbtBundleRes = await r('GET', '/api/schedule/bundle');
+  const rbtAppts = (rbtBundleRes.j && rbtBundleRes.j.appointments) || [];
+  ok(rbtBundleRes.s === 200 &&
+     rbtAppts.length > 0 &&
+     rbtAppts.every((a) => Boolean(a.client) && Boolean(a.setting) && typeof a.address === 'string' && typeof a.location_detail === 'string' && typeof a.meeting_point === 'string') &&
+     rbtAppts.some((a) => a.address && a.address.length > 5 && a.meeting_point && a.meeting_point.length > 5),
+     'RBT Schedule Bundle returns client name, setting, address, location_detail, and meeting_point for assigned appointments');
+
+  // Appointment creation inherits client defaults when address/meeting_point are omitted
+  const inheritedAppt = await r('POST', '/api/appointments', {
+    client_id: 1,
+    user_id: 2,
+    start: '2027-08-10T09:00',
+    end: '2027-08-10T11:00',
+    setting: 'Home'
+  });
+  ok(inheritedAppt.s === 200 &&
+     inheritedAppt.j.client === 'Eleanor' &&
+     inheritedAppt.j.address.includes('Maple Grove') &&
+     inheritedAppt.j.meeting_point.length > 5,
+     'POST /api/appointments inherits client default address and meeting_point when omitted');
+
+  // Appointment creation with custom address, location_detail & meeting_point + RBT update + RBT deletion
+  const customAppt = await r('POST', '/api/appointments', {
+    client_id: 1,
+    user_id: 2,
+    start: '2027-08-11T13:00',
+    end: '2027-08-11T15:00',
+    setting: 'Community',
+    location_detail: 'Springfield Public Library — Children Wing',
+    address: '326 S 7th St, Springfield, IL 62701',
+    meeting_point: 'Meet caregiver by the west entrance benches'
+  });
+  const customDet = await r('GET', `/api/appointments/${customAppt.j.id}/details`);
+  ok(customAppt.s === 200 &&
+     customDet.s === 200 &&
+     customDet.j.appointment.client === 'Eleanor' &&
+     customDet.j.appointment.location_detail === 'Springfield Public Library — Children Wing' &&
+     customDet.j.appointment.address === '326 S 7th St, Springfield, IL 62701' &&
+     customDet.j.appointment.meeting_point === 'Meet caregiver by the west entrance benches',
+     'Custom appointment location_detail, address, and meeting_point persist and return in GET /api/appointments/:id/details');
+
+  const rbtLocPut = await r('PUT', `/api/appointments/${customAppt.j.id}`, {
+    setting: 'Community',
+    location_detail: 'Springfield Public Library — Study Room B',
+    address: '326 S 7th St, Springfield, IL 62701',
+    meeting_point: 'Check in at 2nd floor youth desk'
+  });
+  ok(rbtLocPut.s === 200 &&
+     rbtLocPut.j.location_detail === 'Springfield Public Library — Study Room B' &&
+     rbtLocPut.j.meeting_point === 'Check in at 2nd floor youth desk',
+     'RBT can update appointment location_detail, address, and meeting_point via PUT /api/appointments/:id');
+
+  // RBT can delete appointments directly from schedule
+  const rbtDelCustom = await r('DELETE', `/api/appointments/${customAppt.j.id}?scope=single`);
+  const rbtDelInherited = await r('DELETE', `/api/appointments/${inheritedAppt.j.id}?scope=single`);
+  const schedAfterDel = await r('GET', '/api/schedule');
+  ok(rbtDelCustom.s === 200 &&
+     rbtDelCustom.j.deleted === true &&
+     rbtDelCustom.j.deleted_count === 1 &&
+     rbtDelInherited.s === 200 &&
+     !(schedAfterDel.j || []).some((a) => Number(a.id) === Number(customAppt.j.id) || Number(a.id) === Number(inheritedAppt.j.id)),
+     'RBT can delete appointments on the schedule via DELETE /api/appointments/:id and deleted appointments are removed');
+
+  // Signed-session safeguard: deleting an appointment linked to a BCBA-signed billable session is blocked (HTTP 400)
+  const signedDelAttempt = await r('DELETE', `/api/appointments/${apptRes.j.id}?scope=single`);
+  ok(signedDelAttempt.s === 400,
+     'DELETE /api/appointments/:id protects BCBA-signed billable sessions from accidental deletion (HTTP 400)');
+
+  // Frontend checks: RBT default route is schedule, My Schedule is first in NAV.RBT, and schedule UI includes location/address/meeting point + delete controls
+  const rbtNavMatch = latestAppJsText.match(/RBT:\s*\[\s*\['([^']+)'/);
+  ok(latestAppJsText.includes("if (role === 'RBT') return 'schedule';") &&
+     rbtNavMatch && rbtNavMatch[1] === 'schedule' &&
+     latestAppJsText.includes('quickDeleteAppointment') &&
+     latestAppJsText.includes('saveRbtAppointmentDetails') &&
+     latestAppJsText.includes('Meeting Point:') &&
+     latestAppJsText.includes('Directions') &&
+     latestStyleCssText.includes('.cal-ev-del') &&
+     latestStyleCssText.includes('.cal-agenda-loc'),
+     'Frontend defaults RBT login to #schedule, puts My Schedule first in NAV.RBT, displays client/location/address/meeting point, and exposes schedule delete buttons');
+
+  // 13. Low-Visibility Automatic RBT Drive-Time Compensation (BCBA-Only Default, Auto-Calc, Overrides & Multi-Tenant Isolation)
+  const oDt = await login('owner@eba.test');
+  const aDt = await login('admin@eba.test');
+  const dtRbtBlocked = await r('GET', '/api/schedule/drive-time');
+  const dtParentBlocked = await p('GET', '/api/schedule/drive-time');
+  const dtOwnerBlockedDef = await oDt('GET', '/api/schedule/drive-time');
+  const dtAdminBlockedDef = await aDt('GET', '/api/schedule/drive-time');
+  const dtRbtSetBlocked = await r('PUT', '/api/schedule/drive-time/settings', { hourly_rate: 99 });
+  const dtRbtCsvBlocked = await r('GET', '/api/schedule/drive-time/export-csv');
+  const bcbaBundleDt = await b('GET', '/api/schedule/bundle');
+  ok(dtRbtBlocked.s === 403 &&
+     dtParentBlocked.s === 403 &&
+     dtOwnerBlockedDef.s === 403 &&
+     dtAdminBlockedDef.s === 403 &&
+     dtRbtSetBlocked.s === 403 &&
+     dtRbtCsvBlocked.s === 403 &&
+     rbtBundleRes.j.canViewDriveTime === false &&
+     bcbaBundleDt.j.canViewDriveTime === true,
+     'Drive-Time RBAC (Low Visibility): Strictly BCBA-only by default — RBTs, Parents, Owners & Admins blocked (403) and hidden from RBT schedule bundle');
+
+  // Schedule two same-day inter-client appointments for RBT (30m scheduled gap between Home A & Home B) + Clinic->Clinic + Telehealth controls
+  const rbtStaffId = ((bcbaBundleDt.j.staff || []).find((s) => s.role === 'RBT') || { id: 4 }).id;
+  const dtDate = '2027-09-14';
+  const dtLeg1 = await b('POST', '/api/appointments', {
+    client_id: 1,
+    user_id: rbtStaffId,
+    start: `${dtDate}T09:00`,
+    end: `${dtDate}T11:00`,
+    setting: 'Home',
+    address: '412 Maple Grove Ave, Springfield, IL 62704'
+  });
+  const dtLeg2 = await b('POST', '/api/appointments', {
+    client_id: 2,
+    user_id: rbtStaffId,
+    start: `${dtDate}T11:30`,
+    end: `${dtDate}T13:30`,
+    setting: 'Home',
+    address: '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704'
+  });
+  // Same-day same-clinic pair (should create ZERO drive legs) & Telehealth pair (should create ZERO drive legs)
+  const dtSameDate = '2027-09-15';
+  const dtClinic1 = await b('POST', '/api/appointments', {
+    client_id: 1,
+    user_id: rbtStaffId,
+    start: `${dtSameDate}T09:00`,
+    end: `${dtSameDate}T11:00`,
+    setting: 'Clinic',
+    address: '100 Clinic Plaza, Springfield, IL 62704'
+  });
+  const dtClinic2 = await b('POST', '/api/appointments', {
+    client_id: 2,
+    user_id: rbtStaffId,
+    start: `${dtSameDate}T11:20`,
+    end: `${dtSameDate}T13:20`,
+    setting: 'Clinic',
+    address: '100 Clinic Plaza, Springfield, IL 62704'
+  });
+  const dtTele = await b('POST', '/api/appointments', {
+    client_id: 1,
+    user_id: rbtStaffId,
+    start: `${dtSameDate}T14:00`,
+    end: `${dtSameDate}T15:00`,
+    setting: 'Telehealth',
+    address: '412 Maple Grove Ave, Springfield, IL 62704'
+  });
+
+  const dtRep = await b('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}`);
+  const dtSeg = (dtRep.j.segments || [])[0];
+  ok(dtRep.s === 200 &&
+     dtRep.j.segments.length === 1 &&
+     dtSeg.from_appointment_id === dtLeg1.j.id &&
+     dtSeg.to_appointment_id === dtLeg2.j.id &&
+     dtSeg.gap_min === 30 &&
+     dtSeg.auto_minutes === 30 &&
+     dtSeg.paid_minutes === 30 &&
+     dtSeg.hourly_rate === 20 &&
+     dtSeg.drive_pay === 10 &&
+     dtSeg.total_pay === 10 &&
+     dtRep.j.totals.totalCompensation === 10,
+     'Automatic Drive-Time Calc: Detects 30m inter-client transit ($10.00 @ $20/hr) and ignores same-clinic & telehealth transitions');
+
+  // BCBA adjusts drive minutes + logs miles + approves, verifies totals & CSV export
+  const dtOv = await b('PUT', '/api/schedule/drive-time/override', {
+    segment_key: dtSeg.segment_key,
+    minutes: 24,
+    miles: 10,
+    status: 'approved',
+    notes: 'Verified via Google Maps route'
+  });
+  const dtRepAfterOv = await b('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}`);
+  const dtSegAfterOv = (dtRepAfterOv.j.segments || [])[0];
+  const dtCsv = await b('GET', `/api/schedule/drive-time/export-csv?start=${dtDate}&end=${dtSameDate}`);
+  ok(dtOv.s === 200 &&
+     dtSegAfterOv.paid_minutes === 24 &&
+     dtSegAfterOv.drive_pay === 8 &&
+     dtSegAfterOv.miles === 10 &&
+     dtSegAfterOv.mileage_pay === 6.7 &&
+     dtSegAfterOv.total_pay === 14.7 &&
+     dtSegAfterOv.status === 'approved' &&
+     dtCsv.s === 200 &&
+     dtCsv.j.rowCount === 1 &&
+     dtCsv.j.csv.includes('14.70') &&
+     dtCsv.j.csv.includes('Verified via Google Maps route'),
+     'BCBA Drive-Time Override & CSV Export: Adjusts minutes (24m = $8.00) + mileage (10 mi = $6.70 -> $14.70 total), marks approved, and exports payroll CSV');
+
+  // Verify settings enforce permanent RBT/Parent block even if passed in allowed_roles, while allowing optional OWNER opt-in
+  const dtSetOpt = await b('PUT', '/api/schedule/drive-time/settings', {
+    hourly_rate: 22,
+    allowed_roles: ['BCBA', 'RBT', 'PARENT', 'OWNER']
+  });
+  const dtRbtStill403 = await r('GET', '/api/schedule/drive-time');
+  const dtOwnerAllowed = await oDt('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}`);
+  await b('PUT', '/api/schedule/drive-time/settings', { hourly_rate: 20, allowed_roles: ['BCBA'] });
+  const dtOwnerReblocked = await oDt('GET', '/api/schedule/drive-time');
+  // Multi-tenant isolation: Clinic #2 BCBA sees zero Clinic #1 drive segments
+  const dtClinic2Bcba = await bcba2('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}`);
+  ok(dtSetOpt.s === 200 &&
+     !dtSetOpt.j.settings.allowed_roles.includes('RBT') &&
+     !dtSetOpt.j.settings.allowed_roles.includes('PARENT') &&
+     dtRbtStill403.s === 403 &&
+     dtOwnerAllowed.s === 200 &&
+     dtOwnerReblocked.s === 403 &&
+     dtClinic2Bcba.s === 200 &&
+     dtClinic2Bcba.j.segments.length === 0,
+     'Drive-Time Privacy & Tenant Isolation: RBTs/Parents can never be granted access, Owner opt-in/out works cleanly, and Clinic #2 BCBA sees 0 Clinic #1 legs');
+
+  // Clean up test appointments & verify low-visibility frontend markers
+  await b('DELETE', `/api/appointments/${dtLeg1.j.id}`);
+  await b('DELETE', `/api/appointments/${dtLeg2.j.id}`);
+  await b('DELETE', `/api/appointments/${dtClinic1.j.id}`);
+  await b('DELETE', `/api/appointments/${dtClinic2.j.id}`);
+  await b('DELETE', `/api/appointments/${dtTele.j.id}`);
+  const dtAppJsFresh = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  const dtCssFresh = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+  const dtUnsafeOnclick = (dtAppJsFresh.match(/onclick="[^"]*'\$\{esc\((?!JSON\.stringify)[^)]+\)\}'[^"]*"/g) || []).length;
+  ok(dtAppJsFresh.includes('canViewDriveTime') &&
+     dtAppJsFresh.includes('cal-drive-quiet-btn') &&
+     dtAppJsFresh.includes('openDriveTimeModal') &&
+     dtAppJsFresh.includes('exportDriveTimeCsv') &&
+     dtCssFresh.includes('.cal-drive-quiet-btn') &&
+     dtUnsafeOnclick === 0,
+     'Low-Visibility Drive-Time UI: Quiet calendar legend trigger gated by canViewDriveTime, BCBA modal & CSV export present, and zero unsafe inline onclick');
+
+  // 14. BCBA View of RBT Schedules (Green), Supervision Overlap Attendance & Real-Time RBT Account Sync
+  const supBundleBcba = await b('GET', '/api/schedule/bundle');
+  const supRbt1 = (supBundleBcba.j.staff || []).find((s) => s.role === 'RBT' && s.email === 'rbt@eba.test') || { id: 4 };
+  const supRbt2 = (supBundleBcba.j.staff || []).find((s) => s.role === 'RBT' && s.id !== supRbt1.id) || { id: 5 };
+  const supBcba = (supBundleBcba.j.staff || []).find((s) => s.role === 'BCBA') || { id: 1 };
+  const seededOverlap = (supBundleBcba.j.appointments || []).find((a) => a.role === 'RBT' && a.bcba_attending === true);
+  ok(supBundleBcba.s === 200 &&
+     (supBundleBcba.j.appointments || []).some((a) => a.role === 'RBT') &&
+     Boolean(seededOverlap) &&
+     seededOverlap.bcba_attend_start === '09:30' &&
+     seededOverlap.bcba_attend_end === '11:00',
+     'BCBA Schedule Visibility: BCBA bundle includes RBT appointments and pre-seeded BCBA supervision overlap (09:30–11:00)');
+
+  // Create two future RBT sessions + a parallel RBT2 session to verify single overlap, RBT view sync, notification, and BCBA self-conflict guard
+  const supAppt1 = await b('POST', '/api/appointments', {
+    client_id: 1, user_id: supRbt1.id, start: '2027-10-05T09:00', end: '2027-10-05T12:00', setting: 'School'
+  });
+  const supAppt2 = await b('POST', '/api/appointments', {
+    client_id: 1, user_id: supRbt1.id, start: '2027-10-07T09:00', end: '2027-10-07T12:00', setting: 'Home'
+  });
+  const supApptParallel = await b('POST', '/api/appointments', {
+    client_id: 2, user_id: supRbt2.id, start: '2027-10-05T10:00', end: '2027-10-05T13:00', setting: 'Home'
+  });
+
+  // RBT is blocked from modifying BCBA attendance directly (403)
+  const rbtSupForbidden = await r('PUT', `/api/appointments/${supAppt1.j.id}/bcba-attendance`, { attending: true });
+  // BCBA confirms overlap on Day 1 (10:00–11:30)
+  const bcbaConfirm1 = await b('PUT', `/api/appointments/${supAppt1.j.id}/bcba-attendance`, {
+    attending: true,
+    bcba_id: supBcba.id,
+    start_time: '10:00',
+    end_time: '11:30',
+    mode: 'In-Person',
+    note: 'Observing FCT transition & running IOA'
+  });
+  // BCBA cannot double-book herself onto RBT2 at the exact same 10:00–11:30 window (409), but CAN overlap 11:30–12:30 (200)
+  const bcbaSelfConflict = await b('PUT', `/api/appointments/${supApptParallel.j.id}/bcba-attendance`, {
+    attending: true, bcba_id: supBcba.id, start_time: '10:30', end_time: '11:30', mode: 'In-Person'
+  });
+  const bcbaNonConflict = await b('PUT', `/api/appointments/${supApptParallel.j.id}/bcba-attendance`, {
+    attending: true, bcba_id: supBcba.id, start_time: '11:30', end_time: '12:30', mode: 'Telehealth'
+  });
+  // RBT account view immediately reflects BCBA overlap + receives notification
+  const rbtAfterSup = await r('GET', '/api/schedule/bundle');
+  const rbtSeenAppt1 = (rbtAfterSup.j.appointments || []).find((a) => Number(a.id) === Number(supAppt1.j.id));
+  const rbtHasSupNotif = (rbtAfterSup.j.notifications || []).some((n) => n.type === 'BCBA_SUPERVISION_ATTENDING' && Number(n.appointment_id) === Number(supAppt1.j.id));
+  ok(rbtSupForbidden.s === 403 &&
+     bcbaConfirm1.s === 200 &&
+     bcbaConfirm1.j.appointment.bcba_attending === true &&
+     bcbaSelfConflict.s === 409 &&
+     bcbaNonConflict.s === 200 &&
+     rbtSeenAppt1 &&
+     rbtSeenAppt1.bcba_attending === true &&
+     rbtSeenAppt1.bcba_attend_start === '10:00' &&
+     rbtSeenAppt1.bcba_attend_end === '11:30' &&
+     rbtSeenAppt1.bcba_attend_mode === 'In-Person' &&
+     rbtSeenAppt1.bcba_attend_note === 'Observing FCT transition & running IOA' &&
+     rbtHasSupNotif === true,
+     'BCBA Overlap & RBT Real-Time Sync: BCBA schedules overlap, self-conflict returns 409, RBT is read-only (403) and immediately sees BCBA attendance + notification');
+
+  // Multi-day BCBA supervision picker bulk endpoint: switch attendance from Day 1 to Day 2 (Telehealth 09:00–10:00)
+  const bulkSupRes = await b('POST', '/api/schedule/bcba-attendance/bulk', {
+    bcba_id: supBcba.id,
+    mode: 'Telehealth',
+    note: 'Bi-weekly supervision check-in',
+    selections: [
+      { appointment_id: supAppt1.j.id, attending: false },
+      { appointment_id: supAppt2.j.id, attending: true, start_time: '09:00', end_time: '10:00' }
+    ]
+  });
+  const rbtAfterBulk = await r('GET', '/api/schedule');
+  const rbtDay1After = (rbtAfterBulk.j || []).find((a) => Number(a.id) === Number(supAppt1.j.id));
+  const rbtDay2After = (rbtAfterBulk.j || []).find((a) => Number(a.id) === Number(supAppt2.j.id));
+  ok(bulkSupRes.s === 200 &&
+     bulkSupRes.j.confirmed_count === 1 &&
+     bulkSupRes.j.removed_count === 1 &&
+     rbtDay1After && rbtDay1After.bcba_attending === false &&
+     rbtDay2After && rbtDay2After.bcba_attending === true &&
+     rbtDay2After.bcba_attend_start === '09:00' &&
+     rbtDay2After.bcba_attend_end === '10:00' &&
+     rbtDay2After.bcba_attend_mode === 'Telehealth',
+     'Multi-Day BCBA Supervision Picker (Bulk): Picks Day 2 and unchecks Day 1 in one request, updating RBT schedule in real time');
+
+  // Clean up test appointments & verify green RBT + purple BCBA overlap frontend markers
+  await b('DELETE', `/api/appointments/${supAppt1.j.id}`);
+  await b('DELETE', `/api/appointments/${supAppt2.j.id}`);
+  await b('DELETE', `/api/appointments/${supApptParallel.j.id}`);
+  const supAppJsFresh = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  const supCssFresh = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+  const supUnsafeOnclick = (supAppJsFresh.match(/onclick="[^"]*'\$\{esc\((?!JSON\.stringify)[^)]+\)\}'[^"]*"/g) || []).length;
+  ok(supAppJsFresh.includes('calBuildBcbaOverlapBlock') &&
+     supAppJsFresh.includes('openBcbaSupervisionPickerModal') &&
+     supAppJsFresh.includes('saveBcbaAttendance') &&
+     supAppJsFresh.includes('saveBcbaSupervisionBulk') &&
+     supCssFresh.includes('.cal-role-rbt') &&
+     supCssFresh.includes('.cal-ev-bcba-overlap') &&
+     supCssFresh.includes('.cal-bcba-attend-banner') &&
+     supUnsafeOnclick === 0,
+     'Green RBT & Purple BCBA Overlap UI: Calendar displays green RBT sessions, purple BCBA overlap blocks, RBT attendance banner, multi-day picker, and zero unsafe inline onclick');
+
+  // Verify RBT Daily Dashboard includes compact weekly schedule with addresses, meeting points & BCBA overlap
+  const rbtDashRes = await r('GET', '/api/dashboard');
+  const rbtWk = (rbtDashRes.j && rbtDashRes.j.rbtKpi && rbtDashRes.j.rbtKpi.weekSchedule) || [];
+  ok(rbtDashRes.s === 200 &&
+     Array.isArray(rbtWk) &&
+     rbtWk.length >= 1 &&
+     rbtWk.some((t) => Boolean(t.address) && Boolean(t.meeting_point) && t.bcba_attending === true) &&
+     supAppJsFresh.includes('rbt-dash-sched') &&
+     supAppJsFresh.includes('setRbtDashDate') &&
+     supCssFresh.includes('.rbt-mini-week'),
+     'RBT Daily Dashboard Compact Schedule: GET /api/dashboard returns enriched weekSchedule (address, meeting_point, bcba_attending) rendered in compact top widget');
+
+  // Verify Signature Web Effects (#02 Before/After Hero, #01 Exploded View, #07 Pitch Deck Pillar Accordion)
+  const websiteHtmlFresh = fs.readFileSync(path.join(__dirname, 'public', 'website.html'), 'utf8');
+  ok(websiteHtmlFresh.includes('data-ba-hero') &&
+     websiteHtmlFresh.includes('class="ba-divider"') &&
+     websiteHtmlFresh.includes('role="slider"') &&
+     websiteHtmlFresh.includes('clip-path: inset(') &&
+     websiteHtmlFresh.includes('data-exploded-track') &&
+     websiteHtmlFresh.includes('class="exploded-callouts"') &&
+     websiteHtmlFresh.includes('pathLength="1"') &&
+     websiteHtmlFresh.includes('prefers-reduced-motion: reduce') &&
+     supAppJsFresh.includes('id="ebaPillarAccordion"') &&
+     supAppJsFresh.includes('setPitchAccordion') &&
+     supAppJsFresh.includes('pitchAccordionKey') &&
+     supCssFresh.includes('.eba-accordion') &&
+     supCssFresh.includes('.eba-acc-panel.is-active'),
+     'Signature Web Effects: Before/After Hero, scroll Exploded View with SVG callouts, reduced-motion fallbacks, and Pitch Deck Pillar Accordion verified');
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

@@ -3604,6 +3604,10 @@ html, body, #app, .layout {
   align-items: start;
 }
 
+.cal-day-layout.rbt-first {
+  grid-template-columns: minmax(330px, 1.15fr) minmax(0, 1.35fr);
+}
+
 /* Vertical Time Grid (Shared by Day, Week, Agency) */
 .cal-grid-card {
   background: #ffffff;
@@ -3865,6 +3869,236 @@ html, body, #app, .layout {
   text-decoration: line-through;
 }
 
+/* Role Color Coding: RBT Sessions in Crisp Green · BCBA & Supervision Overlap in Indigo/Purple */
+.cal-event-block.cal-role-rbt:not(.st-cancelled):not(.st-paused):not(.st-completed) {
+  background: #dcfce7;
+  border-left-color: #16a34a;
+  color: #14532d;
+  border-top-color: #86efac;
+  border-right-color: #86efac;
+  border-bottom-color: #86efac;
+}
+
+.cal-event-block.cal-role-rbt.st-active {
+  background: #bbf7d0;
+  border-left-color: #15803d;
+  border-color: #4ade80;
+}
+
+.cal-event-block.cal-role-bcba:not(.st-cancelled):not(.st-paused):not(.st-completed) {
+  background: #ede9fe;
+  border-left-color: #7c3aed;
+  color: #4c1d95;
+  border-top-color: #c4b5fd;
+  border-right-color: #c4b5fd;
+  border-bottom-color: #c4b5fd;
+}
+
+.cal-event-block.cal-ev-bcba-overlap {
+  background: linear-gradient(135deg, #ede9fe 0%, #f5f3ff 100%);
+  border-left: 4px solid #7c3aed;
+  border-top: 1.5px dashed #8b5cf6;
+  border-right: 1.5px dashed #8b5cf6;
+  border-bottom: 1.5px dashed #8b5cf6;
+  color: #4c1d95;
+  z-index: 5;
+}
+
+.cal-month-chip.cal-role-rbt:not(.st-cancelled):not(.st-paused):not(.st-completed) {
+  background: #dcfce7;
+  border-left-color: #16a34a;
+  color: #14532d;
+}
+
+.cal-month-chip.cal-role-bcba:not(.st-cancelled):not(.st-paused):not(.st-completed) {
+  background: #ede9fe;
+  border-left-color: #7c3aed;
+  color: #4c1d95;
+}
+
+.cal-agenda-card.cal-role-rbt:not(.st-cancelled):not(.st-paused):not(.st-completed) {
+  border-left-color: #16a34a;
+}
+
+.cal-agenda-card.cal-role-bcba:not(.st-cancelled):not(.st-paused):not(.st-completed) {
+  border-left-color: #7c3aed;
+}
+
+.cal-role-pill-rbt {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 0.69rem;
+  font-weight: 800;
+}
+
+.cal-role-pill-bcba {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: #ede9fe;
+  border: 1px solid #c4b5fd;
+  color: #5b21b6;
+  font-size: 0.69rem;
+  font-weight: 800;
+}
+
+.cal-bcba-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #ede9fe;
+  border: 1px solid #c4b5fd;
+  color: #5b21b6;
+  font-size: 0.64rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cal-bcba-attend-banner {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  border: 1.5px solid #c4b5fd;
+  color: #4c1d95;
+  font-size: 0.79rem;
+  line-height: 1.42;
+}
+
+.cal-sup-picker-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #f1f5f9;
+  background: #ffffff;
+}
+
+.cal-sup-picker-row.is-checked {
+  background: #f5f3ff;
+}
+
+.cal-sup-picker-row:last-child {
+  border-bottom: none;
+}
+
+/* Compact Main Schedule Widget inside RBT Daily Dashboard */
+.rbt-dash-sched {
+  background: #ffffff;
+  border: 1.5px solid #a7f3d0;
+  border-left: 5px solid #16a34a;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.rbt-mini-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 8px 0 10px;
+}
+
+.rbt-mini-day {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 8px !important;
+  padding: 4px 2px !important;
+  min-height: 40px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  color: var(--slate-700) !important;
+  box-shadow: none !important;
+  font-size: 0.68rem !important;
+  line-height: 1.15;
+}
+
+.rbt-mini-day:hover {
+  border-color: #16a34a !important;
+  background: #f0fdf4 !important;
+}
+
+.rbt-mini-day.active {
+  background: #0f766e !important;
+  border-color: #0f766e !important;
+  color: #ffffff !important;
+}
+
+.rbt-mini-day .day-cnt {
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.rbt-mini-day.active .day-cnt {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+.rbt-mini-sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.rbt-mini-sched-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #16a34a;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.rbt-mini-sched-row:hover {
+  border-color: #16a34a;
+  background: #f0fdf4;
+}
+
+.rbt-mini-sched-meta {
+  font-size: 0.75rem;
+  color: var(--slate-600);
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 700px) {
+  .rbt-mini-sched-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 .cal-ev-time {
   font-family: var(--font-mono);
   font-size: 0.68rem;
@@ -3967,6 +4201,76 @@ html, body, #app, .layout {
 .cal-map-link:hover {
   background: #0f766e;
   color: #ffffff;
+}
+
+/* Low-visibility BCBA-only Drive Time trigger tucked quietly into calendar legend */
+.cal-drive-quiet-btn {
+  margin-left: auto;
+  background: transparent !important;
+  color: var(--slate-500) !important;
+  border: 1px dashed #cbd5e1 !important;
+  border-radius: 7px !important;
+  padding: 2px 9px !important;
+  min-height: 24px !important;
+  font-size: 0.72rem !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.cal-drive-quiet-btn:hover {
+  color: var(--primary-dark) !important;
+  border-color: var(--primary) !important;
+  background: #f0fdfa !important;
+}
+
+.dt-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.dt-kpi-box {
+  background: #f8fafc;
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+
+.dt-kpi-lbl {
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--slate-500);
+}
+
+.dt-kpi-val {
+  font-family: var(--font-mono);
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--slate-900);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-leg-card {
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #ffffff;
+  margin-bottom: 8px;
+}
+
+.dt-leg-card.is-excluded {
+  opacity: 0.64;
+  background: #f8fafc;
+}
+
+@media (max-width: 700px) {
+  .dt-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* Month View Grid */
@@ -4396,5 +4700,187 @@ button:active:not(:disabled),
   }
   .sidebar-pulse-dot {
     animation: none !important;
+  }
+}
+
+/* ============================================================================
+   SIGNATURE EFFECT #07 — INTERACTIVE CLINICAL PILLAR ACCORDION (PITCH DECK)
+   ============================================================================ */
+.eba-accordion {
+  display: flex;
+  width: 100%;
+  height: 360px;
+  gap: 6px;
+  margin: 18px 0 20px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: #041d24;
+  padding: 6px;
+}
+
+.eba-acc-panel {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  border-radius: 11px;
+  overflow: hidden;
+  cursor: pointer;
+  color: #f0fdfa;
+  background: #0a343f;
+  border: 1px solid rgba(94, 234, 212, 0.22);
+  transition: flex-grow 520ms var(--ease-out), border-color 220ms ease, background-color 220ms ease;
+}
+
+.eba-acc-panel.tone-1 { background: linear-gradient(160deg, #062b35 0%, #0b4c53 100%); }
+.eba-acc-panel.tone-2 { background: linear-gradient(160deg, #05332b 0%, #095c4a 100%); }
+.eba-acc-panel.tone-3 { background: linear-gradient(160deg, #07293c 0%, #0d4f6e 100%); }
+.eba-acc-panel.tone-4 { background: linear-gradient(160deg, #0a313a 0%, #0f5f5e 100%); }
+.eba-acc-panel.tone-5 { background: linear-gradient(160deg, #05222c 0%, #10424c 100%); }
+
+.eba-acc-panel.is-active {
+  flex-grow: 4.8;
+  border-color: #5eead4;
+}
+
+.eba-acc-panel:focus-visible {
+  outline: 2px solid #5eead4;
+  outline-offset: -3px;
+  z-index: 3;
+}
+
+.eba-acc-vstat {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  writing-mode: vertical-rl;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #7ee7cf;
+  opacity: 0.92;
+  transition: opacity 200ms var(--ease-out);
+  pointer-events: none;
+}
+
+.eba-acc-panel.is-active .eba-acc-vstat {
+  opacity: 0;
+}
+
+.eba-acc-num {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  color: rgba(240, 253, 250, 0.24);
+  pointer-events: none;
+  transition: opacity 220ms var(--ease-out);
+}
+
+.eba-acc-panel.is-active .eba-acc-num {
+  left: auto;
+  right: 18px;
+  transform: none;
+  color: rgba(94, 234, 212, 0.22);
+}
+
+/* Fixed inner width prevents mid-squeeze text re-wrapping; asymmetric 140ms enter delay / 0ms exit */
+.eba-acc-details {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  width: min(360px, 54vw);
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out);
+  transition-delay: 0ms;
+}
+
+.eba-acc-panel.is-active .eba-acc-details {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  transition-delay: 140ms;
+}
+
+.eba-acc-metric {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #6ee7b7;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+.eba-acc-title {
+  margin: 0 0 8px;
+  font-size: 1.38rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.eba-acc-desc {
+  margin: 0 0 16px;
+  font-size: 0.88rem;
+  line-height: 1.52;
+  color: #cbece8;
+}
+
+@media (max-width: 767px) {
+  .eba-accordion {
+    flex-direction: column;
+    height: auto;
+  }
+  .eba-acc-panel {
+    flex: none;
+    height: 68px;
+    transition: height 400ms var(--ease-out), border-color 200ms ease;
+  }
+  .eba-acc-panel.is-active {
+    height: 320px;
+  }
+  .eba-acc-vstat {
+    writing-mode: horizontal-tb;
+    top: 50%;
+    left: auto;
+    right: 16px;
+    transform: translateY(-50%);
+  }
+  .eba-acc-num {
+    bottom: auto;
+    top: 50%;
+    left: 16px;
+    transform: translateY(-50%);
+    font-size: 1.5rem;
+  }
+  .eba-acc-panel.is-active .eba-acc-num {
+    top: 14px;
+    right: 16px;
+    left: auto;
+    transform: none;
+  }
+  .eba-acc-details {
+    top: 18px;
+    left: 16px;
+    width: calc(100% - 32px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eba-acc-panel,
+  .eba-acc-details,
+  .eba-acc-vstat {
+    transition-duration: 100ms !important;
+    transition-delay: 0ms !important;
   }
 }

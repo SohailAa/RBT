@@ -1662,7 +1662,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261210_2';
+const EBA_CLIENT_BUILD = '20261213_1';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -2178,7 +2178,7 @@ function loginView(err, notice = '') {
             <span class="role-emblem">SL</span>
             <div>
               <div style="font-weight:700;color:var(--slate-900)">RBT Therapist (Sam Lee)</div>
-              <div style="font-size:0.76rem;color:var(--slate-500)">See assigned tasks, data collection requirements & training</div>
+              <div style="font-size:0.76rem;color:var(--slate-500)">Opens straight to My Schedule — addresses, meeting points & BCBA overlap</div>
             </div>
           </div>
           <span class="badge tan">RBT</span>
@@ -2871,21 +2871,99 @@ function renderBcbaKpi(d) {
   `;
 }
 
+let rbtDashSchedDate = '';
+
 function renderRbtKpi(d) {
   const rbt = d.rbtKpi || {};
   const tasks = rbt.todayTasks || [];
+  const weekSched = Array.isArray(rbt.weekSchedule) && rbt.weekSchedule.length ? rbt.weekSchedule : tasks;
   const reqs = rbt.dataRequirements || {};
   const train = rbt.trainingAndSupervision || {};
+  const todayIso = rbt.todayDate || calTodayIso();
+  const weekStart = rbt.weekStart || calStartOfWeek(todayIso);
+  const weekDates = Array.from({ length: 7 }, (_, i) => calAddDays(weekStart, i));
+  const activeDay = (rbtDashSchedDate && weekDates.includes(rbtDashSchedDate)) ? rbtDashSchedDate : todayIso;
+  const activeDayLabel = activeDay === todayIso
+    ? `Today · ${new Date(activeDay + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}`
+    : new Date(activeDay + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  const dayItems = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || todayIso) === activeDay);
+  const targetRbtId = rbt.rbtId || (me && me.id) || null;
 
   return `
   <!-- Clear Role Focus Bar -->
-  <div style="padding:16px 20px;margin-bottom:16px;background:#dff1f3;border:2px solid #7fb7be;border-radius:16px">
-    <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+  <div style="padding:12px 16px;margin-bottom:14px;background:#dff1f3;border:1.5px solid #7fb7be;border-radius:14px">
+    <div class="flex-between" style="flex-wrap:wrap;gap:8px">
       <div>
-        <div style="font-size:1.25rem;font-weight:900;color:#0f4c5c;letter-spacing:0.01em">RBT SEPIA | DASHBOARD</div>
-        <div style="font-size:0.92rem;font-weight:600;color:#334155;margin-top:2px">Same visual style • fewer decisions • faster data entry — Click "▶ Start Session" below to open the Simplified RBT Session Screen</div>
+        <div style="font-size:1.12rem;font-weight:900;color:#0f4c5c;letter-spacing:0.01em">RBT SEPIA | DAILY DASHBOARD</div>
+        <div style="font-size:0.84rem;font-weight:600;color:#334155;margin-top:1px">Your schedule, client locations, BCBA supervision overlap, and 1-tap session start.</div>
       </div>
-      <button class="ok" style="padding:8px 14px;font-size:0.82rem;background:#0d7a68" onclick="go('schedule')">Open Full Schedule →</button>
+      <button class="ok" style="padding:6px 12px;font-size:0.8rem;background:#0d7a68;min-height:34px" onclick="go('schedule')">Full Calendar →</button>
+    </div>
+  </div>
+
+  <!-- Compact Main Schedule Widget (First & Scannable — Not Too Big) -->
+  <div class="rbt-dash-sched">
+    <div class="flex-between" style="gap:8px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0;font-size:1rem">📅 My Schedule</h3>
+        <span class="badge p" style="font-size:0.72rem">${esc(activeDayLabel)}</span>
+        <span style="font-size:0.76rem;color:var(--slate-500);font-weight:600">${dayItems.length} session${dayItems.length === 1 ? '' : 's'}</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px;border-color:#16a34a;color:#166534;font-weight:700" onclick="act.openSlotQuickBook('${escJs(activeDay)}','09:00','12:00',${targetRbtId || 'null'})">+ Book</button>
+        <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.setCalDate('${escJs(activeDay)}','day');go('schedule')">Expand →</button>
+      </div>
+    </div>
+
+    <div class="rbt-mini-week">
+      ${weekDates.map((dStr) => {
+        const cnt = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || todayIso) === dStr).length;
+        const hasBcba = weekSched.some((x) => (x.date || String(x.start || '').slice(0, 10) || todayIso) === dStr && x.bcba_attending);
+        return `
+          <button type="button" class="rbt-mini-day ${dStr === activeDay ? 'active' : ''}" onclick="act.setRbtDashDate('${escJs(dStr)}')" title="${dStr === todayIso ? 'Today' : dStr} (${cnt} sessions)">
+            <span>${CAL_DOW_SHORT[calWeekday(dStr)]}</span>
+            <strong style="font-size:0.8rem">${Number(dStr.slice(8, 10))}</strong>
+            ${cnt > 0 ? `<span class="day-cnt">${cnt}${hasBcba ? ' 👩‍⚕️' : ''}</span>` : '<span style="font-size:0.6rem;opacity:0.45">—</span>'}
+          </button>`;
+      }).join('')}
+    </div>
+
+    <div class="rbt-mini-sched-list">
+      ${dayItems.length ? dayItems.map((t) => {
+        const sHm = String(t.start || '').slice(11, 16);
+        const eHm = String(t.end || '').slice(11, 16);
+        const timeTxt = (sHm && eHm) ? `${calFmt12(sHm)} – ${calFmt12(eHm)}` : (t.timeWindow || '');
+        const locTxt = t.location_detail ? `${t.setting || 'Clinic'} — ${t.location_detail}` : (t.setting || 'Clinic');
+        const mapHref = t.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.address)}` : '';
+        const canDel = t.note_status !== 'signed';
+        return `
+          <div class="rbt-mini-sched-row" onclick="act.openAppointmentDetailModal(${t.appointmentId})">
+            <div style="min-width:0;flex:1">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:#166534">${esc(timeTxt)}</span>
+                <strong style="font-size:0.9rem;color:var(--slate-900)">${esc(t.clientName)}</strong>
+                <span class="badge" style="font-size:0.68rem;padding:1px 6px">${esc(locTxt)}</span>
+                <span class="tag ${t.status === 'Completed' ? 'approved' : t.status === 'In Session' ? 'att' : 'draft'}" style="font-size:0.66rem;padding:1px 6px">${esc(t.status)}</span>
+                ${t.bcba_attending ? `<span class="cal-role-pill-bcba" style="font-size:0.66rem" title="${esc(t.bcba_attend_note || 'BCBA supervising this session')}">👩‍⚕️ BCBA: ${esc(t.bcba_name || 'Attending')} (${calFmtShortTime(t.bcba_attend_start)}–${calFmtShortTime(t.bcba_attend_end)})</span>` : ''}
+              </div>
+              <div class="rbt-mini-sched-meta">
+                ${t.address ? `<span>📍 ${esc(t.address)}</span> <a class="cal-map-link" href="${mapHref}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">🗺️ Maps</a>` : ''}
+                ${t.meeting_point ? `<span>🤝 ${esc(t.meeting_point)}</span>` : ''}
+                ${t.bcba_attending && t.bcba_attend_note ? `<span style="color:#5b21b6">📝 ${esc(t.bcba_attend_note)}</span>` : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:5px;flex-shrink:0;align-items:center" onclick="event.stopPropagation()">
+              <button class="${t.status === 'Completed' ? 'sec' : 'ok'}" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.start(${t.appointmentId}, ${t.clientId || 'null'}, '${escJs(t.clientName || '')}', '${escJs(t.setting || 'Clinic')}', '${escJs(t.start || '')}', '${escJs(t.end || '')}', ${t.userId || targetRbtId || 'null'})">
+                ${t.status === 'In Session' ? '⚡ Resume' : t.status === 'Completed' ? '📝 Note' : '▶ Start'}
+              </button>
+              <button class="sec" style="padding:4px 7px;font-size:0.74rem;min-height:30px" title="Appointment Details & Edit" onclick="act.openAppointmentDetailModal(${t.appointmentId})">📋</button>
+              ${canDel ? `<button class="bad" style="padding:4px 7px;font-size:0.74rem;min-height:30px" title="Delete appointment" onclick="act.quickDeleteAppointment(${t.appointmentId}, '${escJs(t.clientName || 'Client')}', '${escJs(t.start || '')}', '${escJs(t.series_id || '')}')">🗑️</button>` : ''}
+            </div>
+          </div>`;
+      }).join('') : `
+        <div style="text-align:center;padding:12px;color:var(--slate-500);font-size:0.8rem">
+          No sessions scheduled for ${esc(activeDayLabel)}. Tap <b>+ Book</b> or switch days above.
+        </div>`}
     </div>
   </div>
 
@@ -2911,49 +2989,6 @@ function renderRbtKpi(d) {
       <div class="stat" style="color:var(--ok)">${train.latestFidelityScore || 100}%</div>
       <div class="stat-sub">Latest BCBA observation score</div>
     </div>
-  </div>
-
-  <!-- 1. Assigned Tasks Today -->
-  <div class="card">
-    <div class="flex-between" style="margin-bottom:8px">
-      <div>
-        <h3 style="margin:0 0 2px">1. Assigned Tasks & Sessions Today</h3>
-        <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Click "Start Session" to open the live data collection screen.</p>
-      </div>
-      <span class="badge p">${tasks.length} Scheduled</span>
-    </div>
-    ${tasks.length ? `
-      <table>
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Client</th>
-            <th>Setting</th>
-            <th>Status</th>
-            <th style="text-align:right">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${tasks.map(t => `
-            <tr>
-              <td><b>${esc(t.timeWindow)}</b></td>
-              <td><b>${esc(t.clientName)}</b></td>
-              <td><span class="badge">${esc(t.setting)}</span></td>
-              <td>
-                <span class="tag ${t.status === 'Completed' ? 'approved' : t.status === 'In Session' ? 'att' : 'draft'}">
-                  ${t.status}
-                </span>
-              </td>
-              <td style="text-align:right">
-                <button class="${t.status === 'Completed' ? 'sec' : 'ok'}" onclick="act.start(${t.appointmentId}, ${t.clientId || 'null'}, '${escJs(t.clientName || '')}', '${escJs(t.setting || 'Clinic')}')">
-                  ${t.status === 'In Session' ? 'Resume Session →' : t.status === 'Completed' ? 'Review Note' : '▶ Start Session'}
-                </button>
-              </td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    ` : '<p style="color:var(--slate-500);text-align:center;padding:18px">No sessions assigned for today.</p>'}
   </div>
 
   <!-- 2. Data Requirements & 3. Training Progress -->
@@ -4992,7 +5027,26 @@ function calGetHolidaysFor(holidays, dateStr, staffId = null) {
   });
 }
 
-function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true }) {
+function calBuildBcbaOverlapBlock(ev) {
+  const datePart = String(ev.start || '').slice(0, 10);
+  const ovStart = String(ev.bcba_attend_start || String(ev.start || '').slice(11, 16) || '09:00').slice(0, 5);
+  const ovEnd = String(ev.bcba_attend_end || String(ev.end || '').slice(11, 16) || '12:00').slice(0, 5);
+  return {
+    ...ev,
+    id: ev.id,
+    parent_appt_id: ev.id,
+    is_bcba_overlap: true,
+    role: 'BCBA',
+    start: `${datePart}T${ovStart}`,
+    end: `${datePart}T${ovEnd}`,
+    overlap_bcba_name: ev.bcba_name || 'Supervising BCBA',
+    overlap_rbt_name: ev.staff || 'RBT',
+    overlap_mode: ev.bcba_attend_mode || 'In-Person',
+    overlap_note: ev.bcba_attend_note || ''
+  };
+}
+
+function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true, expandBcbaOverlaps = true }) {
   const dow = String(calWeekday(dateStr));
   const wh = staffAvail && staffAvail.workingHours ? staffAvail.workingHours[dow] : null;
   const whStartMin = wh && wh.enabled ? calParseMin(wh.start) : null;
@@ -5032,7 +5086,15 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
     }
   }
 
-  const laid = calLayoutOverlaps(events);
+  const expandedEvents = [];
+  (events || []).forEach((ev) => {
+    expandedEvents.push(ev);
+    if (expandBcbaOverlaps && !ev.is_bcba_overlap && ev.bcba_attending && !['cancelled', 'paused'].includes(ev.derived_status || ev.status)) {
+      expandedEvents.push(calBuildBcbaOverlapBlock(ev));
+    }
+  });
+
+  const laid = calLayoutOverlaps(expandedEvents);
   const eventsHtml = laid.map(({ ev, sMin, eMin, col, maxCols }) => {
     const clampedStart = Math.max(CAL_START_HOUR * 60, sMin);
     const clampedEnd = Math.min(CAL_END_HOUR * 60, Math.max(clampedStart + 30, eMin));
@@ -5040,30 +5102,52 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
     const htPx = Math.max(36, ((clampedEnd - clampedStart) / 60) * CAL_HOUR_PX - 4);
     const widthPct = 100 / maxCols;
     const leftPct = col * widthPct;
-    const stClass = `st-${ev.derived_status || ev.status || 'scheduled'}`;
     const sTxt = calFmtShortTime(String(ev.start || '').slice(11, 16));
     const eTxt = calFmtShortTime(String(ev.end || '').slice(11, 16));
+
+    if (ev.is_bcba_overlap) {
+      const targetId = ev.parent_appt_id || ev.id;
+      const tip = `BCBA Supervision Overlap: ${ev.overlap_bcba_name} attending ${ev.client} with ${ev.overlap_rbt_name} (${sTxt}–${eTxt} · ${ev.overlap_mode})${ev.overlap_note ? ` · Note: ${ev.overlap_note}` : ''}`;
+      return `
+        <div class="cal-event-block cal-ev-bcba-overlap"
+             style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 3px);width:calc(${widthPct}% - 6px)"
+             onclick="event.stopPropagation();act.openAppointmentDetailModal(${targetId})"
+             title="${esc(tip)}">
+          <div class="cal-ev-time">
+            <span>👩‍⚕️ ${sTxt}–${eTxt}</span>
+            <span style="font-size:0.62rem;font-weight:800;opacity:0.9">${ev.overlap_mode === 'Telehealth' ? '📹' : '🛡️'} SUP</span>
+          </div>
+          <div class="cal-ev-client">BCBA: ${esc(ev.overlap_bcba_name)}</div>
+          ${htPx >= 52 ? `<div class="cal-ev-sub">Overlap · ${esc(ev.client)} (${esc(ev.overlap_rbt_name)})</div>` : ''}
+          ${htPx >= 72 && ev.overlap_note ? `<div class="cal-ev-loc">📝 ${esc(ev.overlap_note)}</div>` : ''}
+        </div>`;
+    }
+
+    const stClass = `st-${ev.derived_status || ev.status || 'scheduled'}`;
+    const roleClass = ev.role === 'RBT' ? 'cal-role-rbt' : (ev.role === 'BCBA' ? 'cal-role-bcba' : '');
     const recurBadge = ev.series_id ? '<span title="Recurring Series">🔁</span>' : '';
     const bufBadge = Number(ev.buffer_min) > 0 ? `<span style="opacity:0.8">+${Number(ev.buffer_min)}m</span>` : '';
     const liveDot = ev.derived_status === 'active' ? '<span style="color:#059669;font-weight:900">● LIVE</span>' : '';
+    const bcbaTag = ev.bcba_attending ? `<span class="cal-bcba-badge" title="BCBA attending overlap: ${esc(ev.bcba_name || 'BCBA')} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})">👩‍⚕️</span>` : '';
     const isSigned = Boolean(ev.session && ev.session.note_status === 'signed');
     const canDel = canBook && !isSigned;
     const locLine = ev.location_detail || ev.address || ev.meeting_point || '';
     const tooltipParts = [
       `${ev.client} (${sTxt}–${eTxt})`,
-      ev.staff,
+      `${ev.staff} (${ev.role})`,
       ev.location_detail ? `${ev.setting} — ${ev.location_detail}` : ev.setting,
       ev.address ? `Address: ${ev.address}` : '',
-      ev.meeting_point ? `Meeting Point: ${ev.meeting_point}` : ''
+      ev.meeting_point ? `Meeting Point: ${ev.meeting_point}` : '',
+      ev.bcba_attending ? `BCBA Attending: ${ev.bcba_name} (${ev.bcba_attend_start}–${ev.bcba_attend_end} · ${ev.bcba_attend_mode || 'In-Person'})` : ''
     ].filter(Boolean).join(' · ');
     return `
-      <div class="cal-event-block ${stClass}"
+      <div class="cal-event-block ${stClass} ${roleClass}"
            style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 3px);width:calc(${widthPct}% - 6px)"
            onclick="event.stopPropagation();act.openAppointmentDetailModal(${ev.id})"
-           title="${esc(tooltipParts)} — Click for full location, client profile & session details">
+           title="${esc(tooltipParts)} — Click for full location, BCBA overlap & session details">
         <div class="cal-ev-time">
           <span>${sTxt}–${eTxt}</span>
-          <span style="display:inline-flex;align-items:center;gap:2px">${liveDot}${recurBadge}${bufBadge}${canDel ? `<button type="button" class="cal-ev-del" title="Delete appointment" onclick="event.stopPropagation();act.quickDeleteAppointment(${ev.id}, '${escJs(ev.client)}', '${escJs(ev.start)}', '${escJs(ev.series_id || '')}')">✕</button>` : ''}</span>
+          <span style="display:inline-flex;align-items:center;gap:2px">${liveDot}${bcbaTag}${recurBadge}${bufBadge}${canDel ? `<button type="button" class="cal-ev-del" title="Delete appointment" onclick="event.stopPropagation();act.quickDeleteAppointment(${ev.id}, '${escJs(ev.client)}', '${escJs(ev.start)}', '${escJs(ev.series_id || '')}')">✕</button>` : ''}</span>
         </div>
         <div class="cal-ev-client">${esc(ev.client)}</div>
         ${htPx >= 52 ? `<div class="cal-ev-sub">${showStaffName ? `${esc(ev.staff)} · ` : ''}${esc(ev.setting)}${ev.location_detail ? ` · ${esc(ev.location_detail)}` : ''}</div>` : ''}
@@ -5082,10 +5166,23 @@ function calRenderAgendaCard(x) {
   const isPaused = st === 'paused';
   const isSigned = Boolean(x.session && x.session.note_status === 'signed');
   const canDelete = me && ['BCBA', 'RBT', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && !isSigned;
+  const canSupervise = me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && x.role === 'RBT' && !isCancelled;
+  const roleClass = x.role === 'RBT' ? 'cal-role-rbt' : (x.role === 'BCBA' ? 'cal-role-bcba' : '');
+  const rolePill = x.role === 'RBT'
+    ? '<span class="cal-role-pill-rbt">👨‍⚕️ RBT</span>'
+    : `<span class="cal-role-pill-bcba">👩‍⚕️ ${esc(x.role || 'BCBA')}</span>`;
   const locationLabel = x.location_detail ? `${x.setting || 'Clinic'} — ${x.location_detail}` : (x.setting || 'Clinic');
   const mapHref = x.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.address)}` : '';
+  const supBannerHtml = x.bcba_attending ? `
+    <div class="cal-bcba-attend-banner">
+      <div class="flex-between" style="gap:6px;flex-wrap:wrap">
+        <strong>👩‍⚕️ BCBA Attending Overlap: ${esc(x.bcba_name || 'Supervising BCBA')}</strong>
+        <span style="font-family:var(--font-mono);font-weight:700;font-size:0.74rem">${calFmt12(x.bcba_attend_start || String(x.start || '').slice(11, 16))} – ${calFmt12(x.bcba_attend_end || String(x.end || '').slice(11, 16))} · ${esc(x.bcba_attend_mode || 'In-Person')}</span>
+      </div>
+      ${x.bcba_attend_note ? `<div style="margin-top:3px;font-size:0.76rem"><b>📝 Supervisor Note:</b> ${esc(x.bcba_attend_note)}</div>` : ''}
+    </div>` : '';
   return `
-    <div class="cal-agenda-card st-${st}" onclick="act.openAppointmentDetailModal(${x.id})">
+    <div class="cal-agenda-card st-${st} ${roleClass}" onclick="act.openAppointmentDetailModal(${x.id})">
       <div class="flex-between" style="gap:8px;align-items:flex-start">
         <div style="min-width:0">
           <div style="font-family:var(--font-mono);font-size:0.78rem;font-weight:700;color:var(--primary-dark)">
@@ -5093,16 +5190,18 @@ function calRenderAgendaCard(x) {
             ${x.series_id ? ' <span title="Part of a recurring schedule">🔁 Recurring</span>' : ''}
             ${Number(x.buffer_min) > 0 ? ` <span style="color:var(--slate-500);font-weight:600">· +${Number(x.buffer_min)}m buffer</span>` : ''}
           </div>
-          <div style="font-weight:800;font-size:1.02rem;color:var(--slate-900);margin-top:2px">
-            ${esc(x.client)}
+          <div style="font-weight:800;font-size:1.02rem;color:var(--slate-900);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span>${esc(x.client)}</span>
+            ${rolePill}
           </div>
           <div style="font-size:0.8rem;color:var(--slate-600);margin-top:2px">
-            <b>${esc(x.staff)}</b> (${esc(x.role)})
-            ${x.bcba_name ? ` · Sup: ${esc(x.bcba_name)}` : ''}
+            <b>${esc(x.staff)}</b>
+            ${x.bcba_name && !x.bcba_attending ? ` · Sup: ${esc(x.bcba_name)}` : ''}
           </div>
         </div>
         <div style="flex-shrink:0">${calStatusBadge(st)}</div>
       </div>
+      ${supBannerHtml}
       <div class="cal-agenda-loc">
         <div class="cal-agenda-loc-row">
           <span><b>🏥 Location:</b> ${esc(locationLabel)}</span>
@@ -5126,6 +5225,11 @@ function calRenderAgendaCard(x) {
             ${x.session ? (x.session.end ? '📝 Session Note' : '⚡ Resume Session') : '▶ Start Session'}
           </button>
         ` : ''}
+        ${canSupervise ? (x.bcba_attending
+          ? `<button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px;border-color:#7c3aed;color:#5b21b6;font-weight:700" onclick="act.openAppointmentDetailModal(${x.id})">👩‍⚕️ Edit Overlap</button>
+             <button class="sec" style="padding:5px 9px;font-size:0.74rem;min-height:34px;color:#7c3aed" onclick="act.saveBcbaAttendance(${x.id}, false)">✕ Cancel Overlap</button>`
+          : `<button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px;border-color:#7c3aed;color:#5b21b6;background:#f5f3ff;font-weight:700" onclick="act.openAppointmentDetailModal(${x.id})">👩‍⚕️ Attend / Overlap</button>`)
+        : ''}
         <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.openAppointmentDetailModal(${x.id})">📋 Details & Edit</button>
         <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="go('client', ${x.client_id})">👧 Profile →</button>
         ${canDelete ? `<button class="bad" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.quickDeleteAppointment(${x.id}, '${escJs(x.client)}', '${escJs(x.start)}', '${escJs(x.series_id || '')}')">🗑️ Delete</button>` : ''}
@@ -5142,6 +5246,7 @@ async function scheduleView() {
   const cfg = bundle.config || { staffAvailability: {}, holidays: [], defaultBuffers: {} };
   const notifications = bundle.notifications || [];
   const canManage = Boolean(bundle.canManageAgency);
+  const canViewDriveTime = Boolean(bundle.canViewDriveTime);
   const canBook = ['BCBA', 'RBT', 'OWNER', 'ADMIN'].includes(me.role);
   const todayIso = calTodayIso();
 
@@ -5294,8 +5399,7 @@ async function scheduleView() {
     }, 0);
     const bookedHrs = (totalBookedMin / 60).toFixed(1);
 
-    calendarBodyHtml = `
-      <div class="cal-day-layout">
+    const dayGridCardHtml = `
         <div class="cal-grid-card">
           ${dayHolidays.length ? `<div class="cal-holiday-strip">📅 ${dayHolidays.map((h) => esc(h.label)).join(' · ')}</div>` : ''}
           <div class="cal-grid-header" style="grid-template-columns:64px minmax(0,1fr)">
@@ -5319,12 +5423,13 @@ async function scheduleView() {
               showStaffName: me.role !== 'RBT'
             })}
           </div>
-        </div>
+        </div>`;
 
+    const dayAgendaCardHtml = `
         <div class="card" style="margin-bottom:0">
           <div class="flex-between" style="margin-bottom:10px">
             <div>
-              <h3 style="margin:0">📋 Daily Agenda</h3>
+              <h3 style="margin:0">${me.role === 'RBT' ? '🗓️ Today\'s Appointments & Locations' : '📋 Daily Agenda'}</h3>
               <div style="font-size:0.78rem;color:var(--slate-500)">${focusDateObj.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${dayAppts.length} appointment${dayAppts.length === 1 ? '' : 's'}</div>
             </div>
             ${canBook ? `<button type="button" class="ok" style="padding:6px 10px;font-size:0.76rem;min-height:34px" onclick="act.openSlotQuickBook('${focusDate}','09:00','12:00',${focusStaffId || 'null'})">+ Book</button>` : ''}
@@ -5335,10 +5440,14 @@ async function scheduleView() {
             : `<div style="text-align:center;padding:24px 12px;color:var(--slate-500);font-size:0.88rem">
                 <div style="font-size:1.8rem;margin-bottom:6px">🗓️</div>
                 <b>Open Day — No appointments booked</b>
-                <p style="margin:4px 0 12px;font-size:0.8rem">Click any open hour on the calendar grid or schedule a single or recurring series.</p>
+                <p style="margin:4px 0 12px;font-size:0.8rem">Click any open hour on the calendar grid or tap <b>+ Book</b> to add a session.</p>
                 ${canManage ? `<button type="button" class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.openRecurringScheduleModal()">🔁 Build Recurring Schedule</button>` : ''}
               </div>`}
-        </div>
+        </div>`;
+
+    calendarBodyHtml = `
+      <div class="cal-day-layout ${me.role === 'RBT' ? 'rbt-first' : ''}">
+        ${me.role === 'RBT' ? `${dayAgendaCardHtml}${dayGridCardHtml}` : `${dayGridCardHtml}${dayAgendaCardHtml}`}
       </div>`;
   }
 
@@ -5442,10 +5551,10 @@ async function scheduleView() {
                 </div>
                 ${hols.length ? `<div style="font-size:0.67rem;font-weight:700;color:#b91c1c;background:#fef2f2;padding:2px 4px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">⚠️ ${esc(hols[0].label)}</div>` : ''}
                 ${dayEvents.slice(0, 3).map((ev) => `
-                  <div class="cal-month-chip st-${ev.derived_status || ev.status || 'scheduled'}"
+                  <div class="cal-month-chip st-${ev.derived_status || ev.status || 'scheduled'} ${ev.role === 'RBT' ? 'cal-role-rbt' : (ev.role === 'BCBA' ? 'cal-role-bcba' : '')}"
                        onclick="event.stopPropagation();act.openAppointmentDetailModal(${ev.id})"
-                       title="${esc(ev.client)} · ${calFmtShortTime(String(ev.start).slice(11, 16))} · ${esc(ev.staff)}">
-                    ${ev.series_id ? '🔁 ' : ''}${calFmtShortTime(String(ev.start).slice(11, 16))} ${esc(ev.client)}
+                       title="${esc(ev.client)} · ${calFmtShortTime(String(ev.start).slice(11, 16))} · ${esc(ev.staff)} (${esc(ev.role)})${ev.bcba_attending ? ` · BCBA Overlap: ${esc(ev.bcba_name)} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})` : ''}">
+                    ${ev.bcba_attending ? '👩‍⚕️ ' : ''}${ev.series_id ? '🔁 ' : ''}${calFmtShortTime(String(ev.start).slice(11, 16))} ${esc(ev.client)}
                   </div>
                 `).join('')}
                 ${dayEvents.length > 3 ? `<div style="font-size:0.7rem;font-weight:700;color:var(--primary);padding-left:4px">+${dayEvents.length - 3} more</div>` : ''}
@@ -5511,16 +5620,25 @@ async function scheduleView() {
             </div>
             <div class="cal-grid-body" style="grid-template-columns:64px repeat(${agencyCols.length}, minmax(170px,1fr))">
               ${timeGutter}
-              ${agencyCols.map((st) => calRenderTimeColumn({
-                dateStr: focusDate,
-                events: filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === focusDate && Number(x.user_id) === Number(st.id)),
-                staffAvail: cfg.staffAvailability[String(st.id)],
-                holidays: cfg.holidays,
-                slotStaffId: st.id,
-                canBook: true,
-                isToday: focusDate === todayIso,
-                showStaffName: false
-              })).join('')}
+              ${agencyCols.map((st) => {
+                const ownEvs = filteredAppts.filter((x) => String(x.start || '').slice(0, 10) === focusDate && Number(x.user_id) === Number(st.id));
+                const supOverlapEvs = st.role === 'BCBA'
+                  ? filteredAppts
+                    .filter((x) => String(x.start || '').slice(0, 10) === focusDate && x.bcba_attending && Number(x.bcba_id) === Number(st.id) && Number(x.user_id) !== Number(st.id) && !['cancelled', 'paused'].includes(x.derived_status || x.status))
+                    .map((x) => calBuildBcbaOverlapBlock(x))
+                  : [];
+                return calRenderTimeColumn({
+                  dateStr: focusDate,
+                  events: [...ownEvs, ...supOverlapEvs],
+                  staffAvail: cfg.staffAvailability[String(st.id)],
+                  holidays: cfg.holidays,
+                  slotStaffId: st.id,
+                  canBook: true,
+                  isToday: focusDate === todayIso,
+                  showStaffName: false,
+                  expandBcbaOverlaps: false
+                });
+              }).join('')}
             </div>
           </div>
         </div>
@@ -5564,6 +5682,7 @@ async function scheduleView() {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${canManage ? `
+          <button type="button" class="sec" style="border-color:#7c3aed;color:#5b21b6;background:#f5f3ff;font-weight:700" onclick="act.openBcbaSupervisionPickerModal()">👩‍⚕️ Pick Supervision Days</button>
           <button type="button" class="ok" onclick="act.openRecurringScheduleModal()">🔁 + Recurring Schedule</button>
           <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openFindAvailabilityModal()">🔍 Find Availability</button>
           <button type="button" class="sec" onclick="act.openScheduleAvailabilityModal()">🕒 Hours & Holidays</button>
@@ -5613,13 +5732,13 @@ async function scheduleView() {
       </div>
 
       <div class="cal-legend-row">
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#0f766e"></span>Scheduled</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#16a34a"></span>RBT Session</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#7c3aed"></span>BCBA Supervision / Overlap</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Live Session</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#334155"></span>Completed</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#d97706"></span>Paused / Unavailable</span>
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#ffffff;border:1px solid #cbd5e1"></span>Open Working Hours</span>
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#e2e8f0"></span>Off Hours</span>
-        <span class="cal-legend-item">🔁 Recurring Series</span>
+        <span class="cal-legend-item">🔁 Recurring</span>
+        ${canViewDriveTime ? `<button type="button" class="cal-drive-quiet-btn" onclick="act.openDriveTimeModal()" title="Private BCBA view — automatically calculates RBT inter-client drive-time compensation from the schedule (hidden from RBTs & parents)">🔒 Drive Time Comp</button>` : ''}
       </div>
     </div>
 
@@ -11793,6 +11912,16 @@ function renderModal() {
         </div>
 
         <!-- Clinical & Appointment Snapshot Grid -->
+        ${ap.bcba_attending ? `
+          <div class="cal-bcba-attend-banner" style="margin-top:0;margin-bottom:12px;padding:11px 13px">
+            <div class="flex-between" style="gap:8px;flex-wrap:wrap">
+              <strong style="font-size:0.9rem">👩‍⚕️ BCBA Supervision Overlap Scheduled: ${esc(ap.bcba_name || (d.supervisingBcba && d.supervisingBcba.name) || 'Supervising BCBA')}</strong>
+              <span class="cal-role-pill-bcba" style="font-family:var(--font-mono)">🕒 ${calFmt12(ap.bcba_attend_start || apStartTime)} – ${calFmt12(ap.bcba_attend_end || apEndTime)} · ${esc(ap.bcba_attend_mode || 'In-Person')}</span>
+            </div>
+            ${ap.bcba_attend_note ? `<div style="margin-top:4px;font-size:0.82rem"><b>📝 Supervisor Focus / Note for RBT:</b> ${esc(ap.bcba_attend_note)}</div>` : ''}
+            <div style="font-size:0.74rem;opacity:0.85;margin-top:3px">Visible in real time on both the BCBA and RBT schedules (CPT 97155 overlapping CPT 97153).</div>
+          </div>` : ''}
+
         <div class="row" style="margin-bottom:12px">
           <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px">
             <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Appointment Location & Details</div>
@@ -11806,7 +11935,7 @@ function renderModal() {
               </div>
               <div><b>🤝 Meeting Point:</b> ${ap.meeting_point ? esc(ap.meeting_point) : '<span style="color:var(--slate-500)">Not specified</span>'}</div>
               <div><b>Assigned Clinician:</b> ${esc((d.assignedStaff && d.assignedStaff.name) || ap.staff || 'Unassigned')} (${esc(ap.role || 'RBT')})</div>
-              <div><b>Supervising BCBA:</b> ${esc((d.supervisingBcba && d.supervisingBcba.name) || 'Not assigned')}</div>
+              <div><b>Supervising BCBA:</b> ${esc((d.supervisingBcba && d.supervisingBcba.name) || ap.bcba_name || 'Not assigned')}</div>
               ${c.guardian || c.emergency ? `<div><b>Caregiver / Contact:</b> ${esc(c.guardian || '')}${c.emergency ? ` · ${esc(c.emergency)}` : ''}</div>` : ''}
               ${ap.notes ? `<div><b>Notes:</b> ${esc(ap.notes)}</div>` : ''}
               <div style="font-size:0.74rem;color:var(--slate-500);margin-top:4px">Audit: ${ap.created_by ? `Created by ${esc(ap.created_by)}` : 'System'}${ap.updated_by ? ` · Updated by ${esc(ap.updated_by)}` : ''}</div>
@@ -11827,6 +11956,63 @@ function renderModal() {
             </div>
           </div>
         </div>
+
+        ${canManage && ap.role === 'RBT' && st !== 'cancelled' ? (() => {
+          const defaultSupBcbaId = ap.bcba_id || (me.role === 'BCBA' ? me.id : (bcbas[0] ? bcbas[0].id : me.id));
+          const supStart = ap.bcba_attending && ap.bcba_attend_start ? ap.bcba_attend_start : apStartTime;
+          const supEnd = ap.bcba_attending && ap.bcba_attend_end ? ap.bcba_attend_end : apEndTime;
+          const sMin = calParseMin(apStartTime);
+          const eMin = calParseMin(apEndTime);
+          const fmtMinHm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+          const firstHrEnd = fmtMinHm(Math.min(eMin, sMin + 60));
+          const lastHrStart = fmtMinHm(Math.max(sMin, eMin - 60));
+          return `
+          <div style="background:#f5f3ff;border:1.5px solid #c4b5fd;border-radius:12px;padding:12px;margin-bottom:12px">
+            <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <div>
+                <h4 style="margin:0;color:#4c1d95">👩‍⚕️ BCBA Supervision Overlap (Attend RBT Session)</h4>
+                <div style="font-size:0.78rem;color:#6d28d9">Select your overlap window during ${esc(ap.staff || 'RBT')}'s session — updates the RBT's schedule & notifies them immediately.</div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.setModalSupWindow('${escJs(apStartTime)}','${escJs(apEndTime)}')">Full Session</button>
+                <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.setModalSupWindow('${escJs(apStartTime)}','${escJs(firstHrEnd)}')">First 60m</button>
+                <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.setModalSupWindow('${escJs(lastHrStart)}','${escJs(apEndTime)}')">Last 60m</button>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label>Attending BCBA</label>
+                <select id="m_sup_bcba">
+                  ${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(defaultSupBcbaId) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label>Overlap Start</label>
+                <input id="m_sup_start" type="time" value="${esc(supStart)}">
+              </div>
+              <div>
+                <label>Overlap End</label>
+                <input id="m_sup_end" type="time" value="${esc(supEnd)}">
+              </div>
+              <div>
+                <label>Modality</label>
+                <select id="m_sup_mode">
+                  <option value="In-Person" ${(ap.bcba_attend_mode || 'In-Person') === 'In-Person' ? 'selected' : ''}>In-Person Overlap</option>
+                  <option value="Telehealth" ${ap.bcba_attend_mode === 'Telehealth' ? 'selected' : ''}>Telehealth / Live Video</option>
+                </select>
+              </div>
+            </div>
+            <label>Note Shown to RBT (Optional)</label>
+            <input id="m_sup_note" type="text" value="${esc(ap.bcba_attend_note || '')}" placeholder="e.g., Observing FCT transition, running IOA & parent check-in">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px">
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="ok" style="background:#7c3aed;border-color:#6d28d9;padding:6px 12px;font-size:0.8rem" onclick="act.saveBcbaAttendance(${ap.id}, true)">${ap.bcba_attending ? '💾 Update BCBA Overlap' : '✓ Confirm BCBA Overlap'}</button>
+                ${ap.bcba_attending ? `<button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem;color:#b91c1c" onclick="act.saveBcbaAttendance(${ap.id}, false)">✕ Remove Attendance</button>` : ''}
+              </div>
+              <button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem;border-color:#7c3aed;color:#5b21b6" onclick="act.openBcbaSupervisionPickerModal({ rbtId: ${ap.user_id}, clientId: ${ap.client_id} })">📅 Pick Multiple Days →</button>
+            </div>
+          </div>`;
+        })() : ''}
 
         ${canManage ? `
         <div style="border-top:1.5px solid var(--slate-200);padding-top:12px;margin-top:8px">
@@ -12406,6 +12592,414 @@ function renderModal() {
       </div>
     </div>`;
   }
+
+  if (activeModal.type === 'drive_time_comp') {
+    const rep = activeModal.report || {};
+    const cfg = rep.settings || {};
+    const period = rep.period || { start: calTodayIso(), end: calTodayIso() };
+    const totals = rep.totals || { totalLegs: 0, activeLegs: 0, approvedLegs: 0, excludedLegs: 0, totalMinutes: 0, totalHours: 0, totalMiles: 0, totalDrivePay: 0, totalMileagePay: 0, totalCompensation: 0 };
+    const byStaff = rep.byStaff || [];
+    const segments = rep.segments || [];
+    const rbtStaff = rep.rbtStaff || [];
+    const subTab = activeModal.subTab || 'ledger';
+    const filterUid = activeModal.filterUserId ? String(activeModal.filterUserId) : 'ALL';
+    const allowedRoles = Array.isArray(cfg.allowed_roles) ? cfg.allowed_roles : ['BCBA'];
+    const fmtMoney = (n) => `$${Number(n || 0).toFixed(2)}`;
+    const pendingCount = segments.filter((s) => s.status === 'auto').length;
+
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:860px;width:96%">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:12px;gap:10px">
+          <div>
+            <span class="badge" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1">🔒 Private Supervisor View · Hidden from RBTs & Parents</span>
+            <h3 style="margin:4px 0 0">🚗 Automatic RBT Drive-Time Compensation</h3>
+            <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">Automatically computed from consecutive in-person client transitions on the schedule.</div>
+          </div>
+          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+          <button type="button" class="${subTab === 'ledger' ? 'ok' : 'sec'}" onclick="activeModal.subTab='ledger';render()">📋 Automatic Drive Ledger (${segments.length})</button>
+          <button type="button" class="${subTab === 'settings' ? 'ok' : 'sec'}" onclick="activeModal.subTab='settings';render()">⚙️ Compensation Rates & Visibility</button>
+        </div>
+
+        ${subTab === 'ledger' ? `
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px;margin-bottom:12px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;justify-content:space-between">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">
+                <div>
+                  <label style="margin-top:0;font-size:0.72rem">From</label>
+                  <input id="dt_start" type="date" value="${esc(period.start)}" style="margin:0;min-height:34px;padding:4px 8px;width:auto" onchange="act.refreshDriveTimeModal()">
+                </div>
+                <div>
+                  <label style="margin-top:0;font-size:0.72rem">To</label>
+                  <input id="dt_end" type="date" value="${esc(period.end)}" style="margin:0;min-height:34px;padding:4px 8px;width:auto" onchange="act.refreshDriveTimeModal()">
+                </div>
+                <div>
+                  <label style="margin-top:0;font-size:0.72rem">RBT</label>
+                  <select id="dt_staff" style="margin:0;min-height:34px;padding:4px 8px;width:auto;min-width:155px;background:#fff" onchange="act.refreshDriveTimeModal()">
+                    <option value="ALL" ${filterUid === 'ALL' ? 'selected' : ''}>All RBTs</option>
+                    ${rbtStaff.map((s) => `<option value="${s.id}" ${filterUid === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('today')">Today</button>
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('week')">This Week</button>
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('pay14')">14d Pay Period</button>
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('month')">This Month</button>
+              </div>
+            </div>
+          </div>
+
+          ${!cfg.enabled ? `
+            <div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;padding:8px 12px;border-radius:8px;font-size:0.82rem;margin-bottom:10px">
+              ⚠️ Automatic drive-time compensation is currently <b>paused</b> in Settings. Enable it under <b>Rates & Visibility</b> to calculate pay.
+            </div>` : ''}
+
+          <div class="dt-kpi-grid">
+            <div class="dt-kpi-box">
+              <div class="dt-kpi-lbl">Paid Drive Time</div>
+              <div class="dt-kpi-val">${totals.totalMinutes}m <span style="font-size:0.74rem;font-weight:600;color:var(--slate-500)">(${totals.totalHours}h)</span></div>
+            </div>
+            <div class="dt-kpi-box">
+              <div class="dt-kpi-lbl">Drive Wage Pay</div>
+              <div class="dt-kpi-val">${fmtMoney(totals.totalDrivePay)}</div>
+            </div>
+            <div class="dt-kpi-box">
+              <div class="dt-kpi-lbl">Mileage Reimb.</div>
+              <div class="dt-kpi-val">${fmtMoney(totals.totalMileagePay)} <span style="font-size:0.74rem;font-weight:600;color:var(--slate-500)">(${totals.totalMiles} mi)</span></div>
+            </div>
+            <div class="dt-kpi-box" style="background:#f0fdfa;border-color:#5eead4">
+              <div class="dt-kpi-lbl" style="color:#0f766e">Total RBT Comp</div>
+              <div class="dt-kpi-val" style="color:#064e3b">${fmtMoney(totals.totalCompensation)}</div>
+            </div>
+          </div>
+
+          ${byStaff.length ? `
+            <div style="margin-bottom:12px">
+              <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Per-RBT Payroll Summary (${esc(period.start)} → ${esc(period.end)})</div>
+              <div class="table-responsive">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>RBT</th>
+                      <th>Drive Legs</th>
+                      <th>Paid Time</th>
+                      <th>Rate</th>
+                      <th>Drive Pay</th>
+                      <th>Mileage</th>
+                      <th>Total Comp</th>
+                      <th>Approved</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${byStaff.map((s) => `
+                      <tr>
+                        <td><b>${esc(s.staff_name)}</b></td>
+                        <td>${s.active_legs}${s.excluded_legs ? ` <span style="color:var(--slate-400);font-size:0.75rem">(${s.excluded_legs} excl)</span>` : ''}</td>
+                        <td style="font-family:var(--font-mono)">${s.total_minutes}m (${s.total_hours}h)</td>
+                        <td style="font-family:var(--font-mono)">${fmtMoney(s.hourly_rate)}/hr</td>
+                        <td style="font-family:var(--font-mono)">${fmtMoney(s.drive_pay)}</td>
+                        <td style="font-family:var(--font-mono)">${fmtMoney(s.mileage_pay)}${s.total_miles ? ` (${s.total_miles} mi)` : ''}</td>
+                        <td style="font-family:var(--font-mono);font-weight:800;color:#065f46">${fmtMoney(s.total_compensation)}</td>
+                        <td>${s.approved_legs}/${s.active_legs}</td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ` : ''}
+
+          <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Detected Inter-Client Drive Legs (${segments.length})</div>
+          <div style="max-height:310px;overflow-y:auto;padding-right:2px">
+            ${segments.length ? segments.map((seg, idx) => {
+              const isExcl = seg.status === 'excluded';
+              const isApp = seg.status === 'approved';
+              const routeHref = (seg.from_address && seg.to_address)
+                ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(seg.from_address)}&destination=${encodeURIComponent(seg.to_address)}`
+                : '';
+              const statusTag = isApp
+                ? '<span class="tag approved">✓ Approved</span>'
+                : (isExcl ? '<span class="tag" style="background:#f1f5f9;color:#64748b;border-color:#cbd5e1">Excluded</span>' : '<span class="tag draft">Auto-Calculated</span>');
+              return `
+                <div class="dt-leg-card ${isExcl ? 'is-excluded' : ''}">
+                  <div class="flex-between" style="gap:8px;align-items:flex-start;flex-wrap:wrap">
+                    <div style="min-width:0">
+                      <div style="font-size:0.84rem;font-weight:800;color:var(--slate-900)">
+                        ${esc(seg.date)} · ${esc(seg.staff_name)}
+                        <span style="font-family:var(--font-mono);font-size:0.76rem;font-weight:600;color:var(--slate-500);margin-left:6px">${calFmt12(seg.from_end)} → ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</span>
+                      </div>
+                      <div style="font-size:0.8rem;color:var(--slate-700);margin-top:3px">
+                        <b>From:</b> ${esc(seg.from_client)} (${esc(seg.from_location)})${seg.from_address ? ` · <span style="color:var(--slate-500)">${esc(seg.from_address)}</span>` : ''}
+                      </div>
+                      <div style="font-size:0.8rem;color:var(--slate-700);margin-top:1px">
+                        <b>To:</b> ${esc(seg.to_client)} (${esc(seg.to_location)})${seg.to_address ? ` · <span style="color:var(--slate-500)">${esc(seg.to_address)}</span>` : ''}
+                        ${routeHref ? ` <a class="cal-map-link" href="${routeHref}" target="_blank" rel="noopener noreferrer" style="margin-left:4px">🗺️ Verify Route</a>` : ''}
+                      </div>
+                      <div style="font-size:0.74rem;color:var(--slate-500);margin-top:3px">
+                        ${esc(seg.calculation_basis)} · Rate: ${fmtMoney(seg.hourly_rate)}/hr${seg.reviewed_by ? ` · Reviewed by ${esc(seg.reviewed_by)}` : ''}
+                      </div>
+                    </div>
+                    <div style="text-align:right;flex-shrink:0">
+                      ${statusTag}
+                      <div style="font-family:var(--font-mono);font-size:0.96rem;font-weight:800;color:${isExcl ? 'var(--slate-400)' : '#065f46'};margin-top:4px">${fmtMoney(seg.total_pay)}</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #f1f5f9">
+                    <label style="margin:0;font-size:0.74rem;display:inline-flex;align-items:center;gap:4px">
+                      Drive min:
+                      <input id="dt_min_${idx}" type="number" min="0" max="240" step="1" value="${seg.override_minutes !== null ? seg.override_minutes : seg.auto_minutes}" style="width:66px;margin:0;min-height:30px;padding:3px 6px;font-size:0.78rem">
+                    </label>
+                    <label style="margin:0;font-size:0.74rem;display:inline-flex;align-items:center;gap:4px">
+                      Miles:
+                      <input id="dt_mi_${idx}" type="number" min="0" max="500" step="0.1" value="${seg.miles || 0}" style="width:68px;margin:0;min-height:30px;padding:3px 6px;font-size:0.78rem">
+                    </label>
+                    <input id="dt_note_${idx}" type="text" value="${esc(seg.notes || '')}" placeholder="Optional supervisor note" style="flex:1;min-width:130px;margin:0;min-height:30px;padding:3px 8px;font-size:0.76rem">
+                    <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, null)">💾 Save</button>
+                    ${!isApp ? `<button type="button" class="ok" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'approved')">✓ Approve</button>` : ''}
+                    ${!isExcl
+                      ? `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px;color:#b91c1c" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'excluded')">✕ Exclude</button>`
+                      : `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'auto')">↩ Restore</button>`}
+                  </div>
+                </div>`;
+            }).join('') : `
+              <div style="text-align:center;padding:24px 12px;background:#f8fafc;border:1px solid var(--slate-200);border-radius:10px;color:var(--slate-500);font-size:0.84rem">
+                No inter-client RBT driving transitions found in <b>${esc(period.start)} → ${esc(period.end)}</b>.<br>
+                Drive segments appear automatically whenever an RBT has consecutive same-day in-person sessions at different client locations.
+              </div>`}
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${pendingCount > 0 ? `<button type="button" class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.approveAllDriveTime()">✓ Approve All (${pendingCount})</button>` : ''}
+              <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.exportDriveTimeCsv()">📥 Export Payroll CSV</button>
+            </div>
+            <button type="button" class="sec" onclick="act.closeModal()">Close</button>
+          </div>
+        ` : `
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px">
+            <label style="display:inline-flex;align-items:center;gap:8px;margin:0 0 10px;cursor:pointer;font-weight:700;color:var(--slate-900)">
+              <input id="dt_cfg_enabled" type="checkbox" style="width:auto;margin:0" ${cfg.enabled !== false ? 'checked' : ''}>
+              Enable automatic RBT drive-time compensation from scheduled inter-client transitions
+            </label>
+            <div class="row">
+              <div>
+                <label>Default RBT Drive Rate ($/hr)</label>
+                <input id="dt_cfg_hr" type="number" min="0" max="250" step="0.25" value="${Number(cfg.hourly_rate ?? 20)}">
+              </div>
+              <div>
+                <label>Mileage Reimbursement ($/mile)</label>
+                <input id="dt_cfg_mi" type="number" min="0" max="10" step="0.01" value="${Number(cfg.mileage_rate ?? 0.67)}">
+              </div>
+              <div>
+                <label>Default Transit Buffer (min)</label>
+                <input id="dt_cfg_defmin" type="number" min="0" max="180" step="1" value="${Number(cfg.default_drive_min ?? 15)}">
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label>Max Auto-Paid Drive / Leg (min)</label>
+                <input id="dt_cfg_maxpaid" type="number" min="5" max="240" step="5" value="${Number(cfg.max_paid_drive_min ?? 45)}">
+              </div>
+              <div>
+                <label>Max Continuous Schedule Gap (min)</label>
+                <input id="dt_cfg_maxgap" type="number" min="15" max="360" step="5" value="${Number(cfg.max_auto_gap_min ?? 90)}">
+              </div>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:8px;margin:6px 0 0;cursor:pointer;font-size:0.82rem;color:var(--slate-700)">
+              <input id="dt_cfg_split" type="checkbox" style="width:auto;margin:0" ${cfg.include_split_shift_allowance !== false ? 'checked' : ''}>
+              Award capped transit allowance (default/buffer min) when same-day clients have a longer midday break (> max continuous gap)
+            </label>
+          </div>
+
+          ${rbtStaff.length ? `
+            <div style="background:#ffffff;border:1px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px">
+              <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Optional Per-RBT Drive Hourly Rates (leave blank for clinic default ${fmtMoney(cfg.hourly_rate ?? 20)}/hr)</div>
+              <div class="row">
+                ${rbtStaff.map((s) => `
+                  <div>
+                    <label>${esc(s.name)} ($/hr)</label>
+                    <input id="dt_rate_${s.id}" type="number" min="0" max="250" step="0.25" value="${s.custom_rate !== null && s.custom_rate !== undefined ? s.custom_rate : ''}" placeholder="Default (${Number(cfg.hourly_rate ?? 20).toFixed(2)})">
+                  </div>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div style="background:#f8fafc;border:1px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px">
+            <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">🔒 Low-Visibility Access Controls</div>
+            <div style="display:flex;flex-direction:column;gap:6px;font-size:0.84rem">
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;color:var(--slate-900);font-weight:600">
+                <input type="checkbox" checked disabled style="width:auto;margin:0"> BCBA Supervisors (Always enabled)
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--slate-700)">
+                <input id="dt_vis_owner" type="checkbox" style="width:auto;margin:0" ${allowedRoles.includes('OWNER') ? 'checked' : ''}> Also allow Practice Owner (OWNER) for payroll review
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--slate-700)">
+                <input id="dt_vis_admin" type="checkbox" style="width:auto;margin:0" ${allowedRoles.includes('ADMIN') ? 'checked' : ''}> Also allow Billing / Operations Admin (ADMIN) for payroll export
+              </label>
+              <div style="font-size:0.76rem;color:var(--slate-500);margin-top:2px">
+                🛡️ <b>RBTs and Parents</b> are permanently blocked at both the UI and API level (HTTP 403) and never see drive-time pay rules or amounts.
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--slate-200)">
+            <button type="button" class="sec" onclick="activeModal.subTab='ledger';render()">Back to Ledger</button>
+            <button type="button" class="ok" onclick="act.saveDriveTimeSettings()">💾 Save Drive-Time Rules</button>
+          </div>
+        `}
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'bcba_supervision_picker') {
+    const staffList = activeModal.staffList || [];
+    const clientList = activeModal.clientList || [];
+    const allAppts = activeModal.appointments || [];
+    const rbts = staffList.filter((s) => s.role === 'RBT');
+    const bcbas = staffList.filter((s) => s.role === 'BCBA');
+    const filterRbt = activeModal.filterRbt || 'ALL';
+    const filterClient = activeModal.filterClient || 'ALL';
+    const filterRange = activeModal.filterRange || '30d';
+    const selectedBcbaId = activeModal.bcbaId || (me.role === 'BCBA' ? me.id : (bcbas[0] ? bcbas[0].id : me.id));
+    const defMode = activeModal.mode || 'In-Person';
+    const defNote = activeModal.note || '';
+    const drafts = activeModal.drafts || {};
+    const todayIso = calTodayIso();
+    const maxDate = filterRange === '7d' ? calAddDays(todayIso, 7) : (filterRange === '14d' ? calAddDays(todayIso, 14) : (filterRange === '30d' ? calAddDays(todayIso, 30) : '9999-12-31'));
+
+    const visibleRbtAppts = allAppts.filter((a) => {
+      if (a.role !== 'RBT') return false;
+      const st = a.derived_status || a.status || 'scheduled';
+      if (st === 'cancelled' || st === 'paused') return false;
+      const d = String(a.start || '').slice(0, 10);
+      if (filterRange !== 'all' && (d < todayIso || d > maxDate)) return false;
+      if (filterRbt !== 'ALL' && String(a.user_id) !== String(filterRbt)) return false;
+      if (filterClient !== 'ALL' && String(a.client_id) !== String(filterClient)) return false;
+      return true;
+    }).sort((a, z) => String(a.start || '').localeCompare(String(z.start || '')));
+
+    const selectedCount = visibleRbtAppts.filter((a) => {
+      const dr = drafts[String(a.id)];
+      return dr ? Boolean(dr.attending) : Boolean(a.bcba_attending);
+    }).length;
+
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:840px;width:96%">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:12px;gap:10px">
+          <div>
+            <span class="cal-role-pill-bcba">👩‍⚕️ BCBA Supervision Overlap Scheduler (CPT 97155 over 97153)</span>
+            <h3 style="margin:4px 0 0">Pick Which RBT Days & Sessions to Attend</h3>
+            <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">Check the green RBT sessions you want to overlap. Selected days appear in purple on your calendar and update the RBT's schedule immediately.</div>
+          </div>
+          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div style="background:#f5f3ff;border:1px solid #c4b5fd;border-radius:10px;padding:10px 12px;margin-bottom:12px">
+          <div class="row">
+            <div>
+              <label style="margin-top:0">Attending BCBA</label>
+              <select id="bp_bcba" style="margin:0;background:#fff" onchange="activeModal.bcbaId=+this.value">
+                ${bcbas.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(selectedBcbaId) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label style="margin-top:0">Filter by RBT</label>
+              <select id="bp_rbt" style="margin:0;background:#fff" onchange="act.setBcbaPickerFilter({ filterRbt: this.value })">
+                <option value="ALL" ${filterRbt === 'ALL' ? 'selected' : ''}>👨‍⚕️ All RBTs</option>
+                ${rbts.map((s) => `<option value="${s.id}" ${String(filterRbt) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label style="margin-top:0">Filter by Client</label>
+              <select id="bp_client" style="margin:0;background:#fff" onchange="act.setBcbaPickerFilter({ filterClient: this.value })">
+                <option value="ALL" ${filterClient === 'ALL' ? 'selected' : ''}>👧 All Clients</option>
+                ${clientList.map((c) => `<option value="${c.id}" ${String(filterClient) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label style="margin-top:0">Date Window</label>
+              <select id="bp_range" style="margin:0;background:#fff" onchange="act.setBcbaPickerFilter({ filterRange: this.value })">
+                <option value="7d" ${filterRange === '7d' ? 'selected' : ''}>Next 7 Days</option>
+                <option value="14d" ${filterRange === '14d' ? 'selected' : ''}>Next 14 Days</option>
+                <option value="30d" ${filterRange === '30d' ? 'selected' : ''}>Next 30 Days</option>
+                <option value="all" ${filterRange === 'all' ? 'selected' : ''}>All Scheduled</option>
+              </select>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <div>
+              <label style="margin-top:0">Default Supervision Modality</label>
+              <select id="bp_mode" style="margin:0;background:#fff" onchange="activeModal.mode=this.value">
+                <option value="In-Person" ${defMode === 'In-Person' ? 'selected' : ''}>In-Person Overlap</option>
+                <option value="Telehealth" ${defMode === 'Telehealth' ? 'selected' : ''}>Telehealth / Live Video</option>
+              </select>
+            </div>
+            <div style="grid-column:span 2">
+              <label style="margin-top:0">Default Supervisor Note for RBT (Optional)</label>
+              <input id="bp_note" type="text" style="margin:0;background:#fff" value="${esc(defNote)}" placeholder="e.g., Observing FCT targets & running IOA" oninput="activeModal.note=this.value">
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px">
+            <span style="font-size:0.74rem;font-weight:700;color:#5b21b6">Batch Overlap Window:</span>
+            <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:26px" onclick="act.applyBcbaPickerPreset('full')">Full RBT Session</button>
+            <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:26px" onclick="act.applyBcbaPickerPreset('first60')">First 60 min</button>
+            <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:26px" onclick="act.applyBcbaPickerPreset('last60')">Last 60 min</button>
+            <span style="margin-left:auto;font-size:0.76rem;font-weight:700;color:#4c1d95">${selectedCount} of ${visibleRbtAppts.length} session${visibleRbtAppts.length === 1 ? '' : 's'} selected</span>
+          </div>
+        </div>
+
+        <div class="cal-preview-list" style="max-height:340px">
+          ${visibleRbtAppts.length ? visibleRbtAppts.map((a) => {
+            const dr = drafts[String(a.id)] || {
+              attending: Boolean(a.bcba_attending),
+              start_time: (a.bcba_attending && a.bcba_attend_start) ? a.bcba_attend_start : String(a.start || '').slice(11, 16),
+              end_time: (a.bcba_attending && a.bcba_attend_end) ? a.bcba_attend_end : String(a.end || '').slice(11, 16),
+              mode: a.bcba_attend_mode || defMode
+            };
+            const d = String(a.start || '').slice(0, 10);
+            const dLbl = new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+            const rbtStart = String(a.start || '').slice(11, 16);
+            const rbtEnd = String(a.end || '').slice(11, 16);
+            return `
+              <div class="cal-sup-picker-row ${dr.attending ? 'is-checked' : ''}">
+                <label style="display:flex;align-items:flex-start;gap:10px;margin:0;cursor:pointer;flex:1;min-width:0">
+                  <input type="checkbox" style="width:18px;height:18px;margin-top:2px;accent-color:#7c3aed" ${dr.attending ? 'checked' : ''} onchange="act.toggleBcbaPickerRow(${a.id}, this.checked)">
+                  <div style="min-width:0">
+                    <div style="font-weight:800;font-size:0.88rem;color:var(--slate-900);display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <span>${esc(dLbl)}</span>
+                      <span class="cal-role-pill-rbt">👨‍⚕️ ${esc(a.staff)}</span>
+                      <span>→ ${esc(a.client)}</span>
+                    </div>
+                    <div style="font-size:0.78rem;color:var(--slate-600);margin-top:2px">
+                      RBT Session: <b style="font-family:var(--font-mono)">${calFmt12(rbtStart)} – ${calFmt12(rbtEnd)}</b> · ${esc(a.setting)}${a.location_detail ? ` (${esc(a.location_detail)})` : ''}
+                      ${a.address ? ` · 📍 ${esc(a.address)}` : ''}
+                    </div>
+                  </div>
+                </label>
+                <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;flex-shrink:0">
+                  <input id="bp_s_${a.id}" type="time" value="${esc(dr.start_time)}" ${dr.attending ? '' : 'disabled'} style="width:auto;margin:0;min-height:30px;padding:2px 6px;font-size:0.76rem" onchange="act.updateBcbaPickerTime(${a.id})">
+                  <span style="font-size:0.74rem;color:var(--slate-500)">to</span>
+                  <input id="bp_e_${a.id}" type="time" value="${esc(dr.end_time)}" ${dr.attending ? '' : 'disabled'} style="width:auto;margin:0;min-height:30px;padding:2px 6px;font-size:0.76rem" onchange="act.updateBcbaPickerTime(${a.id})">
+                </div>
+              </div>`;
+          }).join('') : `
+            <div style="padding:24px 12px;text-align:center;color:var(--slate-500);font-size:0.84rem">
+              No active RBT sessions match the selected filters in this date window.<br>
+              Switch Date Window to <b>All Scheduled</b> or clear the RBT/Client filters above.
+            </div>`}
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Cancel</button>
+          <button type="button" class="ok" style="background:#7c3aed;border-color:#6d28d9;font-weight:700" onclick="act.saveBcbaSupervisionBulk()">✓ Save BCBA Supervision Days (${selectedCount} Attending)</button>
+        </div>
+      </div>
+    </div>`;
+  }
   return '';
 }
 
@@ -12422,6 +13016,10 @@ const act = {
   setCalDate: (isoDate, switchMode = null) => {
     if (isoDate) scheduleSelectedDate = String(isoDate).slice(0, 10);
     if (switchMode) scheduleViewMode = switchMode;
+    render();
+  },
+  setRbtDashDate: (isoDate) => {
+    if (isoDate) rbtDashSchedDate = String(isoDate).slice(0, 10);
     render();
   },
   shiftCalPeriod: (dir) => {
@@ -12870,6 +13468,286 @@ const act = {
     await api('POST', '/api/schedule/notifications/read', id ? { id } : {});
     render();
   }),
+  openDriveTimeModal: safe(async (subTab = 'ledger', opts = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.start) qs.set('start', opts.start);
+    if (opts.end) qs.set('end', opts.end);
+    if (opts.user_id && opts.user_id !== 'ALL') qs.set('user_id', opts.user_id);
+    const url = `/api/schedule/drive-time${qs.toString() ? `?${qs.toString()}` : ''}`;
+    const report = await api('GET', url);
+    activeModal = {
+      type: 'drive_time_comp',
+      subTab,
+      filterUserId: opts.user_id && opts.user_id !== 'ALL' ? opts.user_id : 'ALL',
+      report
+    };
+    render();
+  }),
+  refreshDriveTimeModal: safe(async (overrides = {}) => {
+    const curPeriod = (activeModal && activeModal.report && activeModal.report.period) || {};
+    const start = overrides.start || (document.getElementById('dt_start') ? val('dt_start') : curPeriod.start);
+    const end = overrides.end || (document.getElementById('dt_end') ? val('dt_end') : curPeriod.end);
+    const user_id = overrides.user_id !== undefined
+      ? overrides.user_id
+      : (document.getElementById('dt_staff') ? val('dt_staff') : ((activeModal && activeModal.filterUserId) || 'ALL'));
+    const subTab = overrides.subTab || (activeModal && activeModal.subTab) || 'ledger';
+    await act.openDriveTimeModal(subTab, { start, end, user_id });
+  }),
+  setDriveTimePreset: safe(async (preset) => {
+    const today = calTodayIso();
+    let start = today;
+    let end = today;
+    if (preset === 'week') {
+      start = calStartOfWeek(today);
+      end = calAddDays(start, 6);
+    } else if (preset === 'pay14') {
+      start = calAddDays(today, -13);
+      end = today;
+    } else if (preset === 'month') {
+      const [y, m] = today.slice(0, 7).split('-').map(Number);
+      start = `${today.slice(0, 7)}-01`;
+      end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    }
+    await act.refreshDriveTimeModal({ start, end });
+  }),
+  saveDriveTimeSegment: safe(async (segKey, rowIdx, statusOverride = null) => {
+    const minEl = document.getElementById(`dt_min_${rowIdx}`);
+    const miEl = document.getElementById(`dt_mi_${rowIdx}`);
+    const noteEl = document.getElementById(`dt_note_${rowIdx}`);
+    const payload = {
+      segment_key: segKey,
+      minutes: minEl ? minEl.value : null,
+      miles: miEl ? miEl.value : 0,
+      notes: noteEl ? noteEl.value : ''
+    };
+    if (statusOverride) payload.status = statusOverride;
+    await api('PUT', '/api/schedule/drive-time/override', payload);
+    await act.refreshDriveTimeModal();
+  }),
+  approveAllDriveTime: safe(async () => {
+    const curPeriod = (activeModal && activeModal.report && activeModal.report.period) || {};
+    const start = document.getElementById('dt_start') ? val('dt_start') : curPeriod.start;
+    const end = document.getElementById('dt_end') ? val('dt_end') : curPeriod.end;
+    const staffVal = document.getElementById('dt_staff') ? val('dt_staff') : ((activeModal && activeModal.filterUserId) || 'ALL');
+    const res = await api('POST', '/api/schedule/drive-time/approve-all', {
+      start,
+      end,
+      user_id: staffVal !== 'ALL' ? +staffVal : null
+    });
+    alert(`✓ Approved ${res.approved_count || 0} RBT drive-time segment(s).`);
+    await act.refreshDriveTimeModal({ start, end, user_id: staffVal });
+  }),
+  saveDriveTimeSettings: safe(async () => {
+    const rep = (activeModal && activeModal.report) || {};
+    const rbtStaff = rep.rbtStaff || [];
+    const allowed_roles = ['BCBA'];
+    const ownerEl = document.getElementById('dt_vis_owner');
+    const adminEl = document.getElementById('dt_vis_admin');
+    if (ownerEl && ownerEl.checked) allowed_roles.push('OWNER');
+    if (adminEl && adminEl.checked) allowed_roles.push('ADMIN');
+    const staff_rates = {};
+    rbtStaff.forEach((s) => {
+      const inp = document.getElementById(`dt_rate_${s.id}`);
+      if (inp && String(inp.value).trim() !== '') staff_rates[String(s.id)] = Number(inp.value);
+    });
+    const enabledEl = document.getElementById('dt_cfg_enabled');
+    const splitEl = document.getElementById('dt_cfg_split');
+    await api('PUT', '/api/schedule/drive-time/settings', {
+      enabled: enabledEl ? enabledEl.checked : true,
+      hourly_rate: Number(val('dt_cfg_hr')),
+      mileage_rate: Number(val('dt_cfg_mi')),
+      default_drive_min: Number(val('dt_cfg_defmin')),
+      max_paid_drive_min: Number(val('dt_cfg_maxpaid')),
+      max_auto_gap_min: Number(val('dt_cfg_maxgap')),
+      include_split_shift_allowance: splitEl ? splitEl.checked : true,
+      allowed_roles,
+      staff_rates
+    });
+    alert('✓ Saved RBT drive-time compensation rules & visibility settings.');
+    await act.refreshDriveTimeModal({ subTab: 'ledger' });
+  }),
+  exportDriveTimeCsv: safe(async () => {
+    const curPeriod = (activeModal && activeModal.report && activeModal.report.period) || {};
+    const start = document.getElementById('dt_start') ? val('dt_start') : curPeriod.start;
+    const end = document.getElementById('dt_end') ? val('dt_end') : curPeriod.end;
+    const staffVal = document.getElementById('dt_staff') ? val('dt_staff') : ((activeModal && activeModal.filterUserId) || 'ALL');
+    const qs = new URLSearchParams();
+    if (start) qs.set('start', start);
+    if (end) qs.set('end', end);
+    if (staffVal && staffVal !== 'ALL') qs.set('user_id', staffVal);
+    const res = await api('GET', `/api/schedule/drive-time/export-csv?${qs.toString()}`);
+    const blob = new Blob([res.csv || ''], { type: 'text/csv;charset=utf-8' });
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = res.filename || 'RBT_Drive_Time_Compensation.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
+  }),
+  setModalSupWindow: (startHm, endHm) => {
+    const sEl = document.getElementById('m_sup_start');
+    const eEl = document.getElementById('m_sup_end');
+    if (sEl) sEl.value = startHm;
+    if (eEl) eEl.value = endHm;
+  },
+  saveBcbaAttendance: safe(async (apptId, attending = true) => {
+    const payload = { attending: Boolean(attending) };
+    if (attending) {
+      if (document.getElementById('m_sup_bcba') && val('m_sup_bcba')) payload.bcba_id = +val('m_sup_bcba');
+      if (document.getElementById('m_sup_start')) payload.start_time = val('m_sup_start');
+      if (document.getElementById('m_sup_end')) payload.end_time = val('m_sup_end');
+      if (document.getElementById('m_sup_mode')) payload.mode = val('m_sup_mode');
+      if (document.getElementById('m_sup_note')) payload.note = val('m_sup_note');
+    }
+    try {
+      const res = await api('PUT', `/api/appointments/${apptId}/bcba-attendance`, payload);
+      const ap = res && res.appointment;
+      if (activeModal && activeModal.type === 'appt_detail') {
+        activeModal = null;
+      }
+      if (attending && ap) {
+        alert(`✓ Confirmed BCBA supervision overlap (${ap.bcba_name || 'BCBA'} · ${ap.bcba_attend_start}–${ap.bcba_attend_end} · ${ap.bcba_attend_mode}). The RBT's schedule has been updated & notified!`);
+      } else {
+        alert('✓ Removed BCBA supervision overlap. The RBT has been notified.');
+      }
+      render();
+    } catch (err) {
+      if (attending && String(err.message || '').includes('conflict')) {
+        if (confirm(`${err.message}\n\nClick OK to confirm overlap anyway, or Cancel to choose a different overlap window.`)) {
+          await api('PUT', `/api/appointments/${apptId}/bcba-attendance`, { ...payload, force_overlap: true });
+          activeModal = null;
+          alert('✓ Confirmed BCBA supervision overlap (conflict override). RBT notified.');
+          render();
+        }
+      } else {
+        throw err;
+      }
+    }
+  }),
+  openBcbaSupervisionPickerModal: safe(async (opts = {}) => {
+    const bundle = await api('GET', '/api/schedule/bundle');
+    lastScheduleBundle = bundle;
+    const bcbas = (bundle.staff || []).filter((s) => s.role === 'BCBA');
+    const defaultBcbaId = me.role === 'BCBA' ? me.id : (bcbas[0] ? bcbas[0].id : me.id);
+    const drafts = {};
+    (bundle.appointments || []).forEach((a) => {
+      if (a.role === 'RBT') {
+        drafts[String(a.id)] = {
+          attending: Boolean(a.bcba_attending),
+          start_time: (a.bcba_attending && a.bcba_attend_start) ? a.bcba_attend_start : String(a.start || '').slice(11, 16),
+          end_time: (a.bcba_attending && a.bcba_attend_end) ? a.bcba_attend_end : String(a.end || '').slice(11, 16),
+          mode: a.bcba_attend_mode || 'In-Person'
+        };
+      }
+    });
+    activeModal = {
+      type: 'bcba_supervision_picker',
+      appointments: bundle.appointments || [],
+      staffList: bundle.staff || [],
+      clientList: bundle.clients || [],
+      bcbaId: defaultBcbaId,
+      filterRbt: opts.rbtId ? String(opts.rbtId) : 'ALL',
+      filterClient: opts.clientId ? String(opts.clientId) : 'ALL',
+      filterRange: opts.range || '30d',
+      mode: 'In-Person',
+      note: '',
+      drafts
+    };
+    render();
+  }),
+  setBcbaPickerFilter: (partial = {}) => {
+    if (!activeModal || activeModal.type !== 'bcba_supervision_picker') return;
+    Object.assign(activeModal, partial);
+    render();
+  },
+  toggleBcbaPickerRow: (apptId, checked) => {
+    if (!activeModal || activeModal.type !== 'bcba_supervision_picker') return;
+    const ap = (activeModal.appointments || []).find((a) => Number(a.id) === Number(apptId));
+    if (!ap) return;
+    const prev = (activeModal.drafts && activeModal.drafts[String(apptId)]) || {};
+    activeModal.drafts[String(apptId)] = {
+      attending: Boolean(checked),
+      start_time: prev.start_time || String(ap.start || '').slice(11, 16),
+      end_time: prev.end_time || String(ap.end || '').slice(11, 16),
+      mode: prev.mode || activeModal.mode || 'In-Person'
+    };
+    render();
+  },
+  updateBcbaPickerTime: (apptId) => {
+    if (!activeModal || activeModal.type !== 'bcba_supervision_picker') return;
+    const sEl = document.getElementById(`bp_s_${apptId}`);
+    const eEl = document.getElementById(`bp_e_${apptId}`);
+    const prev = (activeModal.drafts && activeModal.drafts[String(apptId)]) || { attending: true };
+    activeModal.drafts[String(apptId)] = {
+      ...prev,
+      start_time: sEl ? sEl.value : prev.start_time,
+      end_time: eEl ? eEl.value : prev.end_time
+    };
+  },
+  applyBcbaPickerPreset: (preset = 'full') => {
+    if (!activeModal || activeModal.type !== 'bcba_supervision_picker') return;
+    const fmtMinHm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    (activeModal.appointments || []).forEach((ap) => {
+      const dr = activeModal.drafts && activeModal.drafts[String(ap.id)];
+      if (!dr || !dr.attending) return;
+      const sMin = calParseMin(String(ap.start || '').slice(11, 16));
+      const eMin = calParseMin(String(ap.end || '').slice(11, 16));
+      if (preset === 'first60') {
+        dr.start_time = fmtMinHm(sMin);
+        dr.end_time = fmtMinHm(Math.min(eMin, sMin + 60));
+      } else if (preset === 'last60') {
+        dr.start_time = fmtMinHm(Math.max(sMin, eMin - 60));
+        dr.end_time = fmtMinHm(eMin);
+      } else {
+        dr.start_time = fmtMinHm(sMin);
+        dr.end_time = fmtMinHm(eMin);
+      }
+    });
+    render();
+  },
+  saveBcbaSupervisionBulk: safe(async () => {
+    if (!activeModal || activeModal.type !== 'bcba_supervision_picker') return;
+    const bcbaId = document.getElementById('bp_bcba') ? +val('bp_bcba') : activeModal.bcbaId;
+    const mode = document.getElementById('bp_mode') ? val('bp_mode') : (activeModal.mode || 'In-Person');
+    const note = document.getElementById('bp_note') ? val('bp_note') : (activeModal.note || '');
+    const drafts = activeModal.drafts || {};
+    const selections = [];
+    (activeModal.appointments || []).forEach((ap) => {
+      if (ap.role !== 'RBT') return;
+      const dr = drafts[String(ap.id)];
+      if (!dr) return;
+      const origAtt = Boolean(ap.bcba_attending);
+      const changed = (Boolean(dr.attending) !== origAtt) ||
+        (dr.attending && (dr.start_time !== ap.bcba_attend_start || dr.end_time !== ap.bcba_attend_end || note !== (ap.bcba_attend_note || '') || mode !== (ap.bcba_attend_mode || 'In-Person')));
+      if (changed || dr.attending) {
+        selections.push({
+          appointment_id: ap.id,
+          attending: Boolean(dr.attending),
+          start_time: dr.start_time,
+          end_time: dr.end_time,
+          mode,
+          note
+        });
+      }
+    });
+    if (!selections.length) {
+      activeModal = null;
+      render();
+      return;
+    }
+    const res = await api('POST', '/api/schedule/bcba-attendance/bulk', {
+      bcba_id: bcbaId,
+      mode,
+      note,
+      selections
+    });
+    activeModal = null;
+    const skipTxt = res.skipped_count ? `\n⚠️ ${res.skipped_count} skipped due to BCBA schedule conflict.` : '';
+    alert(`✓ Saved BCBA Supervision Overlap Schedule!\n• ${res.confirmed_count} session(s) confirmed\n• ${res.removed_count} removed${skipTxt}\n\nAffected RBT schedule(s) have been updated and notified.`);
+    render();
+  }),
   syncScheduleDateInputs: () => {
     const dEl = document.getElementById('adate');
     const stEl = document.getElementById('astart_time');
@@ -13005,6 +13883,8 @@ const act = {
       const password = val('reg_pw');
       const role = val('reg_role') || 'BCBA';
       me = await api('POST', '/api/auth/register', { name, email, password, role });
+      scheduleViewMode = '';
+      scheduleSelectedDate = calTodayIso();
       location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) {
@@ -13027,6 +13907,7 @@ const act = {
       me = res;
       touchUserActivity();
       scheduleViewMode = '';
+      scheduleSelectedDate = calTodayIso();
       location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
@@ -13040,6 +13921,7 @@ const act = {
       me = res;
       touchUserActivity();
       scheduleViewMode = '';
+      scheduleSelectedDate = calTodayIso();
       location.hash = getDefaultRouteForRole(me.role);
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
@@ -13060,6 +13942,7 @@ const act = {
       touchUserActivity();
       kpiPersona = null;
       scheduleViewMode = '';
+      scheduleSelectedDate = calTodayIso();
       scheduleStaffFilter = 'ALL';
       scheduleClientFilter = 'ALL';
       mobileNavOpen = false;
@@ -14763,6 +15646,39 @@ const act = {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     render();
   },
+  setPitchAccordion: (idx) => {
+    const panels = Array.from(document.querySelectorAll('#ebaPillarAccordion .eba-acc-panel'));
+    if (!panels.length) return;
+    const clamped = Math.max(0, Math.min(panels.length - 1, Number(idx) || 0));
+    window.__pitchAccIdx = clamped;
+    panels.forEach((p, i) => {
+      const active = i === clamped;
+      p.classList.toggle('is-active', active);
+      p.setAttribute('aria-expanded', String(active));
+    });
+  },
+  hoverPitchAccordion: (idx) => {
+    if (window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      act.setPitchAccordion(idx);
+    }
+  },
+  pitchAccordionKey: (e, idx) => {
+    const panels = Array.from(document.querySelectorAll('#ebaPillarAccordion .eba-acc-panel'));
+    if (!panels.length) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = (idx + 1) % panels.length;
+      act.setPitchAccordion(next);
+      panels[next].focus();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const prev = (idx - 1 + panels.length) % panels.length;
+      act.setPitchAccordion(prev);
+      panels[prev].focus();
+    }
+  },
   endPitchTour: () => {
     pitchTourActive = false;
     render();
@@ -14788,6 +15704,10 @@ const act = {
       tab = 'overview';
       showCrisis = true;
       location.hash = 'client/1';
+      render();
+    } else if (target === 'recurring_calendar') {
+      await ensureRole('BCBA', 'bcba@eba.test');
+      location.hash = 'schedule';
       render();
     } else if (target === 'session_kidmode') {
       await ensureRole('RBT', 'rbt@eba.test');
@@ -14980,23 +15900,32 @@ function presentationView() {
         <div style="font-size:0.8rem;color:#38bdf8;margin-top:6px;font-weight:700">— Core Clinical Design Principle behind EBA</div>
       </div>
 
-      <div class="pitch-grid-3">
-        <div class="pitch-box highlight">
-          <div class="pitch-emblem">⚡</div>
-          <h3 style="margin:0 0 6px;font-size:1.08rem">Zero Context Switching</h3>
-          <p style="margin:0;font-size:0.88rem;color:var(--slate-600)">Vitals, Crisis De-escalation, DTT/NET Trials, ABC Logs, Token Boards, SOAP Notes, and BACB Supervision live in one cohesive record.</p>
-        </div>
-        <div class="pitch-box highlight">
-          <div class="pitch-emblem">📱</div>
-          <h3 style="margin:0 0 6px;font-size:1.08rem">One-Handed Field Ergonomics</h3>
-          <p style="margin:0;font-size:0.88rem;color:var(--slate-600)">60px+ thumb-friendly prompt buttons, instant 1-tap undo, embedded Kid Mode token economy, and zero-lag architecture for school hallways.</p>
-        </div>
-        <div class="pitch-box highlight">
-          <div class="pitch-emblem">🛡️</div>
-          <h3 style="margin:0 0 6px;font-size:1.08rem">Clinical Guardrails Built In</h3>
-          <p style="margin:0;font-size:0.88rem;color:var(--slate-600)">AI drafts BIPs, Social Stories, and 6-month Re-Auth packets in seconds—but nothing reaches a parent or payer without BCBA co-signature.</p>
-        </div>
-      </div>
+      <section id="ebaPillarAccordion" class="eba-accordion" aria-label="Interactive five-pillar clinical overview">
+        ${[
+          { num: '01', tone: 'tone-1', vstat: '8 Pillars', metric: 'Unified Record · Vitals & Crisis', title: 'Client 360° Unified Record', desc: 'Communication modalities (PECS, AAC, vocal), sensory triggers, reinforcers, and 1-tap crisis de-escalation protocols stay visible at all times.', cta: 'Open Client 360 →', demo: 'client360_crisis' },
+          { num: '02', tone: 'tone-2', vstat: '< 50ms', metric: 'One-Handed Field Ergonomics', title: 'Live Cockpit & Kid Mode', desc: '60px+ thumb-friendly DTT/NET prompt buttons, instant undo, pause-aware CMS 8-minute unit math, and built-in visual token boards.', cta: 'Launch Live Cockpit →', demo: 'session_kidmode' },
+          { num: '03', tone: 'tone-3', vstat: '4 Views', metric: 'Google-Calendar Agency Ops', title: 'Recurring Agency Calendar', desc: 'Day, Week, Month, and multi-clinician Agency schedules booked months ahead with conflict, travel-buffer, holiday, and auth-unit previews.', cta: 'Open Agency Calendar →', demo: 'recurring_calendar' },
+          { num: '04', tone: 'tone-4', vstat: '1-Click', metric: 'Automated Clinical Synthesis', title: 'FBA Scatterplot & Re-Auth', desc: '8 AM–5 PM hourly disruption heatmaps and 1-click 5-section CPT 97151–97156 insurance re-authorization packets generated directly from live data.', cta: 'Inspect FBA & Re-Auth →', demo: 'reauth_report' },
+          { num: '05', tone: 'tone-5', vstat: 'HIPAA', metric: '21 CFR Part 11 · Zero-Leak RBAC', title: 'BCBA Guardrails & Security', desc: 'Every AI draft locks behind BCBA co-signature, multi-tenant clinic_id isolation blocks cross-clinic access, and parents see only approved milestones.', cta: 'Preview Parent Portal →', demo: 'parent_portal' }
+        ].map((item, idx) => {
+          const isAct = idx === (Number(window.__pitchAccIdx) || 0);
+          return `
+            <article class="eba-acc-panel ${item.tone} ${isAct ? 'is-active' : ''}" tabindex="0" role="button" aria-expanded="${isAct}"
+              onpointerenter="act.hoverPitchAccordion(${idx})"
+              onclick="act.setPitchAccordion(${idx})"
+              onfocus="act.setPitchAccordion(${idx})"
+              onkeydown="act.pitchAccordionKey(event, ${idx})">
+              <span class="eba-acc-vstat" aria-hidden="true">${esc(item.vstat)}</span>
+              <div class="eba-acc-details">
+                <div class="eba-acc-metric">${esc(item.metric)}</div>
+                <h3 class="eba-acc-title">${esc(item.title)}</h3>
+                <p class="eba-acc-desc">${esc(item.desc)}</p>
+                <button type="button" class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="event.stopPropagation();act.pitchDemo('${escJs(item.demo)}', 0)">${esc(item.cta)}</button>
+              </div>
+              <span class="eba-acc-num" aria-hidden="true">${esc(item.num)}</span>
+            </article>`;
+        }).join('')}
+      </section>
 
       <div class="card" style="background:var(--slate-100);margin-bottom:0">
         <div class="flex-between" style="flex-wrap:wrap;gap:12px">
@@ -15689,7 +16618,12 @@ async function render() {
     } catch {}
   }
   const defaultRoute = getDefaultRouteForRole(me.role);
-  const [route, id] = (location.hash.slice(1) || defaultRoute).split('/');
+  const rawHash = location.hash.slice(1);
+  if (!rawHash && me.role === 'RBT') {
+    try { window.history.replaceState({}, '', '#schedule'); } catch {}
+  }
+  const [parsedRoute, id] = (rawHash || defaultRoute).split('/');
+  const route = (me.role === 'RBT' && ['licensing', 'leads', 'facility'].includes(parsedRoute)) ? 'schedule' : parsedRoute;
   try {
     let html;
     if (route === 'dashboard') html = await dashboardView();

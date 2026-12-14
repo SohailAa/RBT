@@ -345,20 +345,45 @@ p {
   animation: heroRise 460ms var(--ease-out) 160ms both;
 }
 
-/* Screen 1: Split Hero + Live Interactive App Frame */
-.hero-section {
-  padding: 56px 0 64px;
+/* Screen 1: Signature Effect #02 — Before and After Hero (GPU clip-path: inset()) */
+.ba-hero {
+  position: relative;
+  overflow: clip;
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, #eff7f6 0%, #f6faf9 100%);
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.ba-layer {
+  width: 100%;
+  padding: 52px 0 68px;
 }
 
 @media (min-width: 1025px) {
-  .hero-section {
-    min-height: calc(100vh - 68px);
+  .ba-layer {
+    min-height: calc(100svh - 68px);
     display: flex;
     align-items: center;
-    padding: 48px 0 56px;
+    padding: 48px 0 64px;
   }
+}
+
+.ba-layer--after {
+  position: relative;
+  z-index: 1;
+  background: #05222a;
+  color: #f0fdfa;
+}
+
+.ba-layer--before {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #f2ece1;
+  color: #1c1b18;
+  clip-path: inset(0 0 0 68%);
+  will-change: clip-path;
+  pointer-events: none;
 }
 
 .hero-grid {
@@ -368,24 +393,74 @@ p {
   align-items: center;
 }
 
-.hero-title {
+.ba-corner-tag {
+  position: absolute;
+  bottom: 16px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 5px 11px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.ba-layer--after .ba-corner-tag {
+  left: 24px;
+  color: #6ee7b7;
+  background: rgba(6, 37, 46, 0.88);
+  border: 1px solid rgba(110, 231, 183, 0.35);
+}
+
+.ba-layer--before .ba-corner-tag {
+  right: 24px;
+  color: #7a2e1d;
+  background: rgba(251, 248, 242, 0.92);
+  border: 1px solid #c9bba5;
+}
+
+.hero-title,
+.ba-heading-mirror {
+  font-family: var(--font-display);
   font-size: clamp(2.35rem, 4.4vw, 3.55rem);
   font-weight: 600;
   line-height: 1.08;
   letter-spacing: -0.03em;
-  margin-bottom: 20px;
+  margin: 0 0 20px;
+  text-wrap: balance;
 }
 
-.hero-title .accent-word {
-  color: var(--primary);
+.ba-layer--after .hero-title {
+  color: #f6fdfc;
+}
+
+.ba-layer--after .hero-title .accent-word {
+  color: #5eead4;
+}
+
+.ba-layer--before .ba-heading-mirror {
+  color: #1c1b18;
+}
+
+.ba-layer--before .ba-heading-mirror .accent-word {
+  color: #8c3b2b;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
 }
 
 .hero-sub {
   font-size: 1.06rem;
-  color: var(--ink-2);
   max-width: 52ch;
   line-height: 1.6;
   margin-bottom: 28px;
+}
+
+.ba-layer--after .hero-sub {
+  color: #b7e2dd;
+}
+
+.ba-layer--before .hero-sub {
+  color: #4a453c;
 }
 
 .hero-ctas {
@@ -395,32 +470,432 @@ p {
   margin-bottom: 28px;
 }
 
+.ba-layer--after .btn-primary {
+  background: #14b8a6;
+  border-color: #14b8a6;
+  color: #031c22;
+}
+
+.ba-layer--after .btn-secondary {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(155, 214, 207, 0.36);
+  color: #f0fdfa;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ba-layer--after .btn-primary:hover:not(:disabled) {
+    background: #2dd4bf;
+    border-color: #2dd4bf;
+    color: #031c22;
+  }
+  .ba-layer--after .btn-secondary:hover:not(:disabled) {
+    background: rgba(94, 234, 212, 0.16);
+    border-color: #5eead4;
+    color: #f0fdfa;
+  }
+}
+
+.ba-layer--before .btn-primary {
+  background: #2b2722;
+  border-color: #2b2722;
+  color: #f5f0e6;
+}
+
+.ba-layer--before .btn-secondary {
+  background: #fbf8f2;
+  border-color: #bfb5a4;
+  color: #2b2722;
+}
+
 .hero-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   padding-top: 22px;
-  border-top: 1px solid var(--line);
+}
+
+.ba-layer--after .hero-facts {
+  border-top: 1px solid rgba(155, 214, 207, 0.22);
+}
+
+.ba-layer--before .hero-facts {
+  border-top: 1px solid #cfc6b6;
 }
 
 .hero-fact-val {
   font-family: var(--font-mono);
   font-size: 1.02rem;
   font-weight: 700;
-  color: var(--ink);
   font-variant-numeric: tabular-nums;
+}
+
+.ba-layer--after .hero-fact-val {
+  color: #f6fdfc;
+}
+
+.ba-layer--before .hero-fact-val {
+  color: #1c1b18;
 }
 
 .hero-fact-lbl {
   font-size: 0.78rem;
-  color: var(--ink-muted);
   margin-top: 2px;
   line-height: 1.35;
+}
+
+.ba-layer--after .hero-fact-lbl {
+  color: #9bd6cf;
+}
+
+.ba-layer--before .hero-fact-lbl {
+  color: #5c5549;
+}
+
+/* Legacy Before Panel (Spatially registered to .app-frame) */
+.legacy-frame {
+  background: #fbf8f2;
+  border: 1px solid #c9bfb0;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  color: #1c1b18;
+}
+
+.legacy-frame-bar {
+  background: #2b2722;
+  color: #ebe4d7;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 58px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+
+.legacy-frame-body {
+  padding: 18px;
+  min-height: 356px;
+  background: #faf6ee;
+}
+
+.legacy-kpi {
+  background: #ffffff;
+  border: 1px solid #d8cfc0;
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+
+.legacy-card {
+  background: #ffffff;
+  border: 1px solid #d8cfc0;
+  border-radius: 12px;
+  padding: 13px;
+  margin-bottom: 12px;
+}
+
+.legacy-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #efe6d7;
+  border: 1px solid #c9bba5;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #5c2a1f;
+}
+
+/* Draggable Divider & Accessible Slider Handle */
+.ba-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  width: 48px;
+  margin-left: -24px;
+  cursor: ew-resize;
+  display: grid;
+  place-items: center;
+  will-change: transform;
+  transform: translate3d(68vw, 0, 0);
+}
+
+.ba-divider:focus-visible {
+  outline: none;
+}
+
+.ba-divider:focus-visible .ba-knob {
+  outline: 2px solid #5eead4;
+  outline-offset: 3px;
+}
+
+.ba-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.35);
+}
+
+.ba-knob {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: #062128;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  display: grid;
+  place-items: center;
+  transition: transform 160ms var(--ease-out);
+}
+
+.ba-divider:active .ba-knob {
+  transform: scale(0.94);
+}
+
+/* Signature Effect #01 — Scroll-Driven Exploded View of the Unified Clinical Record */
+.exploded-track {
+  position: relative;
+  height: 290vh;
+  background: #f0f7f6;
+  border-bottom: 1px solid var(--line);
+  padding: 0 20px;
+}
+
+.exploded-stage {
+  position: sticky;
+  top: 68px;
+  height: calc(100svh - 68px);
+  min-height: 580px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: clip;
+  padding: 28px 16px;
+}
+
+.exploded-head {
+  text-align: center;
+  max-width: 64ch;
+  margin: 0 auto 20px;
+  padding: 0 20px;
+}
+
+.exploded-head h2 {
+  font-size: clamp(1.65rem, 3vw, 2.35rem);
+  font-weight: 600;
+  line-height: 1.15;
+  margin-bottom: 8px;
+}
+
+.exploded-head p {
+  font-size: 0.96rem;
+  color: var(--ink-2);
+}
+
+.exploded-phase-pill {
+  display: inline-block;
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-tint);
+  border: 1px solid #9ad3cd;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exploded-assembly {
+  position: relative;
+  width: min(94vw, 1080px);
+  height: min(56svh, 450px);
+  margin: 0 auto;
+}
+
+.exploded-part {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(264px, 64vw);
+  margin-left: calc(min(264px, 64vw) / -2);
+  margin-top: -54px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 13px 15px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.exploded-part.is-core {
+  background: #06252e;
+  color: #f0fdfa;
+  border-color: #2dd4bf;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+}
+
+.exploded-part-tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary);
+  margin-bottom: 3px;
+}
+
+.exploded-part.is-core .exploded-part-tag {
+  color: #6ee7b7;
+}
+
+.exploded-part-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.exploded-part-meta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+
+.exploded-part.is-core .exploded-part-meta {
+  color: #b7e2dd;
+}
+
+.exploded-callouts {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.callout-line path {
+  fill: none;
+  stroke: #0b5d5e;
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.callout-line circle {
+  fill: #0b5d5e;
+  opacity: 0;
+}
+
+.exploded-labels {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.exploded-label {
+  position: absolute;
+  top: var(--y);
+  transform: translateY(-50%);
+  opacity: 0;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  padding: 5px 10px;
+  border-radius: 7px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.exploded-label.is-left {
+  left: 0;
+}
+
+.exploded-label.is-right {
+  right: 0;
+}
+
+.exploded-mobile-legend {
+  display: none;
+  max-width: 560px;
+  margin: 14px auto 0;
+  padding: 0 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.exploded-mobile-legend div {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 1024px) {
+  .exploded-callouts,
+  .exploded-labels {
+    display: none;
+  }
+  .exploded-mobile-legend {
+    display: grid;
+  }
+}
+
+@media (max-width: 767px) {
+  .exploded-track {
+    height: 220vh;
+  }
+  .exploded-assembly {
+    height: 340px;
+    margin-bottom: 24px;
+  }
+  .exploded-part {
+    width: min(214px, 60vw);
+    margin-left: calc(min(214px, 60vw) / -2);
+    padding: 9px 11px;
+  }
+  .exploded-part-title {
+    font-size: 0.86rem;
+  }
+  .exploded-part-meta {
+    font-size: 0.7rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exploded-track {
+    height: auto !important;
+  }
+  .exploded-stage {
+    position: relative !important;
+    top: auto !important;
+    height: auto !important;
+    padding: 52px 0 !important;
+  }
 }
 
 /* Interactive Product App Frame (Live HTML UI on Screen 1) */
 .app-frame {
   background: var(--surface);
+  color: var(--ink);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -1565,180 +2040,283 @@ p {
 </header>
 
 <main id="main">
-  <!-- Screen 1: Hero + Interactive Live Product Frame -->
-  <section class="hero-section">
-    <div class="wrap hero-grid">
-      <div>
-        <h1 class="hero-title hero-lead">Pediatric ABA software on <span class="accent-word">one</span> clinical record.</h1>
-        <p class="hero-sub hero-support-1">
-          Log DTT and NET trials in one tap, schedule recurring staff sessions months ahead with conflict checks, and compile 5-section CPT 97151–97156 re-authorization packets in seconds.
-        </p>
-        <div class="hero-ctas hero-support-2">
-          <button type="button" class="btn btn-primary" onclick="openLeadModal()">Book a practice demo</button>
-          <a class="btn btn-secondary" href="#sandbox">Try live sandbox</a>
+  <!-- Screen 1: Signature Effect #02 — Before and After Hero (Drag or Arrow Keys) -->
+  <section class="ba-hero" data-ba-hero data-initial="68" aria-label="Before and after comparison of unified Effective Behavioral Approach clinical record versus legacy ABA tools">
+    <!-- AFTER LAYER (Base, real semantic h1, clickable CTAs, and live interactive clinical app-frame) -->
+    <div class="ba-layer ba-layer--after">
+      <div class="wrap hero-grid">
+        <div>
+          <h1 class="hero-title hero-lead">Pediatric ABA software on <span class="accent-word">one</span> clinical record.</h1>
+          <p class="hero-sub hero-support-1">
+            Log DTT and NET trials in one tap, schedule recurring staff sessions months ahead with conflict checks, and compile 5-section CPT 97151–97156 re-authorization packets in seconds.
+          </p>
+          <div class="hero-ctas hero-support-2">
+            <button type="button" class="btn btn-primary" onclick="openLeadModal()">Book a practice demo</button>
+            <a class="btn btn-secondary" href="#sandbox">Try live sandbox</a>
+          </div>
+          <div class="hero-facts hero-support-2">
+            <div>
+              <div class="hero-fact-val">8-min CMS</div>
+              <div class="hero-fact-lbl">Automated 15-min unit timer &amp; pause tracking</div>
+            </div>
+            <div>
+              <div class="hero-fact-val">5% BACB</div>
+              <div class="hero-fact-lbl">Live RBT supervision compliance radar</div>
+            </div>
+            <div>
+              <div class="hero-fact-val">1-Click</div>
+              <div class="hero-fact-lbl">6-month insurance re-authorization packet</div>
+            </div>
+          </div>
         </div>
-        <div class="hero-facts hero-support-2">
-          <div>
-            <div class="hero-fact-val">8-min CMS</div>
-            <div class="hero-fact-lbl">Automated 15-min unit timer &amp; pause tracking</div>
+
+        <!-- Real Live Interactive Product Preview -->
+        <div class="app-frame hero-stage" aria-label="Interactive EBA clinical software preview">
+          <div class="app-frame-bar">
+            <div class="app-frame-tabs" role="tablist" aria-label="Preview product views">
+              <button type="button" role="tab" aria-selected="true" class="app-tab active" onclick="switchPreviewTab('cockpit', this)">Session Cockpit</button>
+              <button type="button" role="tab" aria-selected="false" class="app-tab" onclick="switchPreviewTab('calendar', this)">Recurring Calendar</button>
+              <button type="button" role="tab" aria-selected="false" class="app-tab" onclick="switchPreviewTab('reauth', this)">Re-Auth Packet</button>
+            </div>
+            <div class="app-frame-status">
+              <svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#34d399"/></svg>
+              <span>Live UI Preview</span>
+            </div>
           </div>
-          <div>
-            <div class="hero-fact-val">5% BACB</div>
-            <div class="hero-fact-lbl">Live RBT supervision compliance radar</div>
-          </div>
-          <div>
-            <div class="hero-fact-val">1-Click</div>
-            <div class="hero-fact-lbl">6-month insurance re-authorization packet</div>
+
+          <div class="app-frame-body">
+            <!-- Tab 1: Interactive Session Cockpit -->
+            <div id="pane-cockpit" class="app-pane active" role="tabpanel">
+              <div class="mock-top-row">
+                <div>
+                  <div style="font-weight:700;font-size:0.95rem">Active Session · Clinic Room 2</div>
+                  <div style="font-size:0.76rem;color:var(--ink-muted)">CPT 97153 · Tap a prompt level below to score a live trial</div>
+                </div>
+                <div style="font-family:var(--font-mono);font-size:0.86rem;font-weight:700;background:var(--emerald-tint);color:#064e3b;padding:4px 10px;border-radius:7px" class="tabular">01:42:18 · 7u</div>
+              </div>
+
+              <div class="mock-kpis">
+                <div class="mock-kpi">
+                  <div id="demoBehCount" class="mock-kpi-num">2</div>
+                  <div class="mock-kpi-lbl">Behaviors</div>
+                </div>
+                <div class="mock-kpi">
+                  <div id="demoTrialCount" class="mock-kpi-num">12</div>
+                  <div class="mock-kpi-lbl">Scored Trials</div>
+                </div>
+                <div class="mock-kpi">
+                  <div id="demoIndPct" class="mock-kpi-num" style="color:var(--emerald)">67%</div>
+                  <div class="mock-kpi-lbl">Independent</div>
+                </div>
+                <div class="mock-kpi">
+                  <div class="mock-kpi-num">1</div>
+                  <div class="mock-kpi-lbl">Pauses</div>
+                </div>
+              </div>
+
+              <div class="mock-goal-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <strong style="font-size:0.88rem">Functional Manding: Request Break / Help</strong>
+                  <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--primary);font-weight:700">Mastery: 80% × 3</span>
+                </div>
+                <div class="prompt-row">
+                  <button type="button" class="prompt-btn is-ind" onclick="scoreDemoTrial('I')">I · Independent</button>
+                  <button type="button" class="prompt-btn is-verb" onclick="scoreDemoTrial('V')">V · Verbal</button>
+                  <button type="button" class="prompt-btn is-gest" onclick="scoreDemoTrial('G')">G · Gestural</button>
+                </div>
+              </div>
+
+              <div class="token-strip">
+                <span id="demoTokenText">Kid Mode Token Board · 3 of 5 earned</span>
+                <div class="token-dots" id="demoTokenDots" aria-label="Token board progress">
+                  <span class="token-dot filled">★</span>
+                  <span class="token-dot filled">★</span>
+                  <span class="token-dot filled">★</span>
+                  <span class="token-dot"></span>
+                  <span class="token-dot"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Recurring Agency Calendar -->
+            <div id="pane-calendar" class="app-pane" role="tabpanel">
+              <div class="mock-top-row">
+                <div>
+                  <div style="font-weight:700;font-size:0.95rem">Agency Calendar · Day / Week / Month / Staff</div>
+                  <div style="font-size:0.76rem;color:var(--ink-muted)">Conflict, holiday, travel-buffer &amp; auth unit preview before publish</div>
+                </div>
+                <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:var(--primary);background:var(--primary-tint);padding:4px 9px;border-radius:7px">0 conflicts</span>
+              </div>
+
+              <div class="mock-cal-grid">
+                <div class="mock-cal-col">
+                  <div style="font-weight:700;font-size:0.82rem">Mon · Sam Lee, RBT</div>
+                  <div class="mock-cal-slot mock-cal-booked">
+                    <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">09:00–12:00 · Clinic</div>
+                    <strong>Client A · Recurring</strong>
+                  </div>
+                  <div class="mock-cal-slot mock-cal-booked">
+                    <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">13:00–15:30 · Home +15m</div>
+                    <strong>Client B · Recurring</strong>
+                  </div>
+                </div>
+                <div class="mock-cal-col">
+                  <div style="font-weight:700;font-size:0.82rem">Wed · Sam Lee, RBT</div>
+                  <div class="mock-cal-slot mock-cal-booked">
+                    <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">09:00–12:00 · Clinic</div>
+                    <strong>Client A · Recurring</strong>
+                  </div>
+                  <div class="mock-cal-slot mock-cal-open">
+                    <div style="font-family:var(--font-mono);font-size:0.72rem">13:00–16:00</div>
+                    Open working slot (+ Book)
+                  </div>
+                </div>
+                <div class="mock-cal-col">
+                  <div style="font-weight:700;font-size:0.82rem">Fri · Dr. Rachel Cho, BCBA</div>
+                  <div class="mock-cal-slot mock-cal-booked">
+                    <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">10:00–11:30 · 97155</div>
+                    <strong>Supervision &amp; IOA</strong>
+                  </div>
+                  <div class="mock-cal-slot mock-cal-open">
+                    <div style="font-family:var(--font-mono);font-size:0.72rem">13:00–17:00</div>
+                    Open supervision window
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Re-Auth Packet & FBA -->
+            <div id="pane-reauth" class="app-pane" role="tabpanel">
+              <div class="mock-top-row">
+                <div>
+                  <div style="font-weight:700;font-size:0.95rem">6-Month Payer Re-Authorization Packet</div>
+                  <div style="font-size:0.76rem;color:var(--ink-muted)">Auto-compiled from live skill acquisition &amp; longitudinal ABC logs</div>
+                </div>
+                <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:#064e3b;background:var(--emerald-tint);padding:4px 9px;border-radius:7px">5/5 Sections Ready</span>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:8px;font-size:0.83rem">
+                <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                  <span><strong>1. Clinical History &amp; Assessment</strong> · VB-MAPP / ABLLS findings linked to SMART goals</span>
+                  <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
+                </div>
+                <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                  <span><strong>2. Skill Acquisition Mastery</strong> · Prompt fading &amp; independent % trends</span>
+                  <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
+                </div>
+                <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                  <span><strong>3. Longitudinal FBA &amp; 8 AM–5 PM Scatterplot</strong> · Baseline vs post-BIP reduction</span>
+                  <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
+                </div>
+                <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
+                  <span><strong>4. Medical Necessity &amp; CPT Justification</strong> · 97151, 97153, 97155, 97156 units</span>
+                  <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">BCBA Lock</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+      <div class="ba-corner-tag" aria-hidden="true">After · Unified EBA Record</div>
+    </div>
 
-      <!-- Real Live Interactive Product Preview -->
-      <div class="app-frame hero-stage" aria-label="Interactive EBA clinical software preview">
-        <div class="app-frame-bar">
-          <div class="app-frame-tabs" role="tablist" aria-label="Preview product views">
-            <button type="button" role="tab" aria-selected="true" class="app-tab active" onclick="switchPreviewTab('cockpit', this)">Session Cockpit</button>
-            <button type="button" role="tab" aria-selected="false" class="app-tab" onclick="switchPreviewTab('calendar', this)">Recurring Calendar</button>
-            <button type="button" role="tab" aria-selected="false" class="app-tab" onclick="switchPreviewTab('reauth', this)">Re-Auth Packet</button>
+    <!-- BEFORE LAYER (Spatially aligned warm paper legacy workflow clipped via GPU inset()) -->
+    <div class="ba-layer ba-layer--before" aria-hidden="true">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="ba-heading-mirror">Pediatric ABA software on <span class="accent-word">one</span> clinical record.</div>
+          <p class="hero-sub">
+            Log DTT and NET trials in one tap, schedule recurring staff sessions months ahead with conflict checks, and compile 5-section CPT 97151–97156 re-authorization packets in seconds.
+          </p>
+          <div class="hero-ctas">
+            <span class="btn btn-primary">Book a practice demo</span>
+            <span class="btn btn-secondary">Try live sandbox</span>
           </div>
-          <div class="app-frame-status">
-            <svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#34d399"/></svg>
-            <span>Live UI Preview</span>
+          <div class="hero-facts">
+            <div>
+              <div class="hero-fact-val">8-min CMS</div>
+              <div class="hero-fact-lbl">Automated 15-min unit timer &amp; pause tracking</div>
+            </div>
+            <div>
+              <div class="hero-fact-val">5% BACB</div>
+              <div class="hero-fact-lbl">Live RBT supervision compliance radar</div>
+            </div>
+            <div>
+              <div class="hero-fact-val">1-Click</div>
+              <div class="hero-fact-lbl">6-month insurance re-authorization packet</div>
+            </div>
           </div>
         </div>
 
-        <div class="app-frame-body">
-          <!-- Tab 1: Interactive Session Cockpit -->
-          <div id="pane-cockpit" class="app-pane active" role="tabpanel">
-            <div class="mock-top-row">
+        <div class="legacy-frame">
+          <div class="legacy-frame-bar">
+            <span>Legacy Binder · Paper ABC + Excel + Word</span>
+            <span style="color:#f4b393">3 Unsynced Tabs</span>
+          </div>
+          <div class="legacy-frame-body">
+            <div class="mock-top-row" style="border-bottom-color:#d8cfc0">
               <div>
-                <div style="font-weight:700;font-size:0.95rem">Active Session · Clinic Room 2</div>
-                <div style="font-size:0.76rem;color:var(--ink-muted)">CPT 97153 · Tap a prompt level below to score a live trial</div>
+                <div style="font-weight:700;font-size:0.95rem">Unlinked Session · Paper Tally Sheet</div>
+                <div style="font-size:0.76rem;color:#6b6254">Re-enter trial totals into billing portal at 8:00 PM</div>
               </div>
-              <div style="font-family:var(--font-mono);font-size:0.86rem;font-weight:700;background:var(--emerald-tint);color:#064e3b;padding:4px 10px;border-radius:7px" class="tabular">01:42:18 · 7u</div>
+              <div style="font-family:var(--font-mono);font-size:0.84rem;font-weight:700;background:#efe3cf;color:#7a2e1d;padding:4px 10px;border-radius:7px">Manual Clock</div>
             </div>
 
             <div class="mock-kpis">
-              <div class="mock-kpi">
-                <div id="demoBehCount" class="mock-kpi-num">2</div>
-                <div class="mock-kpi-lbl">Behaviors</div>
+              <div class="legacy-kpi">
+                <div class="mock-kpi-num" style="color:#7a2e1d">Paper</div>
+                <div class="mock-kpi-lbl" style="color:#6b6254">ABC Log</div>
               </div>
-              <div class="mock-kpi">
-                <div id="demoTrialCount" class="mock-kpi-num">12</div>
-                <div class="mock-kpi-lbl">Scored Trials</div>
+              <div class="legacy-kpi">
+                <div class="mock-kpi-num" style="color:#7a2e1d">Excel</div>
+                <div class="mock-kpi-lbl" style="color:#6b6254">Staff Grid</div>
               </div>
-              <div class="mock-kpi">
-                <div id="demoIndPct" class="mock-kpi-num" style="color:var(--emerald)">67%</div>
-                <div class="mock-kpi-lbl">Independent</div>
+              <div class="legacy-kpi">
+                <div class="mock-kpi-num" style="color:#7a2e1d">Word</div>
+                <div class="mock-kpi-lbl" style="color:#6b6254">Re-Auth Doc</div>
               </div>
-              <div class="mock-kpi">
-                <div class="mock-kpi-num">1</div>
-                <div class="mock-kpi-lbl">Pauses</div>
-              </div>
-            </div>
-
-            <div class="mock-goal-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                <strong style="font-size:0.88rem">Functional Manding: Request Break / Help</strong>
-                <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--primary);font-weight:700">Mastery: 80% × 3</span>
-              </div>
-              <div class="prompt-row">
-                <button type="button" class="prompt-btn is-ind" onclick="scoreDemoTrial('I')">I · Independent</button>
-                <button type="button" class="prompt-btn is-verb" onclick="scoreDemoTrial('V')">V · Verbal</button>
-                <button type="button" class="prompt-btn is-gest" onclick="scoreDemoTrial('G')">G · Gestural</button>
+              <div class="legacy-kpi">
+                <div class="mock-kpi-num" style="color:#7a2e1d">Sync</div>
+                <div class="mock-kpi-lbl" style="color:#6b6254">Lag Risk</div>
               </div>
             </div>
 
-            <div class="token-strip">
-              <span id="demoTokenText">Kid Mode Token Board · 3 of 5 earned</span>
-              <div class="token-dots" id="demoTokenDots" aria-label="Token board progress">
-                <span class="token-dot filled">★</span>
-                <span class="token-dot filled">★</span>
-                <span class="token-dot filled">★</span>
-                <span class="token-dot"></span>
-                <span class="token-dot"></span>
+            <div class="legacy-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+                <strong style="font-size:0.88rem">After-Hours Clinical Documentation Backlog</strong>
+                <span style="font-family:var(--font-mono);font-size:0.72rem;color:#8c3b2b;font-weight:700">5.5 hrs/wk</span>
+              </div>
+              <div style="font-size:0.8rem;color:#5c5549;line-height:1.5">
+                Drag the divider left or right to compare fragmented ABA tools against the unified EBA record.
               </div>
             </div>
-          </div>
 
-          <!-- Tab 2: Recurring Agency Calendar -->
-          <div id="pane-calendar" class="app-pane" role="tabpanel">
-            <div class="mock-top-row">
-              <div>
-                <div style="font-weight:700;font-size:0.95rem">Agency Calendar · Day / Week / Month / Staff</div>
-                <div style="font-size:0.76rem;color:var(--ink-muted)">Conflict, holiday, travel-buffer &amp; auth unit preview before publish</div>
-              </div>
-              <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:var(--primary);background:var(--primary-tint);padding:4px 9px;border-radius:7px">0 conflicts</span>
-            </div>
-
-            <div class="mock-cal-grid">
-              <div class="mock-cal-col">
-                <div style="font-weight:700;font-size:0.82rem">Mon · Sam Lee, RBT</div>
-                <div class="mock-cal-slot mock-cal-booked">
-                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">09:00–12:00 · Clinic</div>
-                  <strong>Client A · Recurring</strong>
-                </div>
-                <div class="mock-cal-slot mock-cal-booked">
-                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">13:00–15:30 · Home +15m</div>
-                  <strong>Client B · Recurring</strong>
-                </div>
-              </div>
-              <div class="mock-cal-col">
-                <div style="font-weight:700;font-size:0.82rem">Wed · Sam Lee, RBT</div>
-                <div class="mock-cal-slot mock-cal-booked">
-                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">09:00–12:00 · Clinic</div>
-                  <strong>Client A · Recurring</strong>
-                </div>
-                <div class="mock-cal-slot mock-cal-open">
-                  <div style="font-family:var(--font-mono);font-size:0.72rem">13:00–16:00</div>
-                  Open working slot (+ Book)
-                </div>
-              </div>
-              <div class="mock-cal-col">
-                <div style="font-weight:700;font-size:0.82rem">Fri · Dr. Rachel Cho, BCBA</div>
-                <div class="mock-cal-slot mock-cal-booked">
-                  <div style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">10:00–11:30 · 97155</div>
-                  <strong>Supervision &amp; IOA</strong>
-                </div>
-                <div class="mock-cal-slot mock-cal-open">
-                  <div style="font-family:var(--font-mono);font-size:0.72rem">13:00–17:00</div>
-                  Open supervision window
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Tab 3: Re-Auth Packet & FBA -->
-          <div id="pane-reauth" class="app-pane" role="tabpanel">
-            <div class="mock-top-row">
-              <div>
-                <div style="font-weight:700;font-size:0.95rem">6-Month Payer Re-Authorization Packet</div>
-                <div style="font-size:0.76rem;color:var(--ink-muted)">Auto-compiled from live skill acquisition &amp; longitudinal ABC logs</div>
-              </div>
-              <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:#064e3b;background:var(--emerald-tint);padding:4px 9px;border-radius:7px">5/5 Sections Ready</span>
-            </div>
-
-            <div style="display:flex;flex-direction:column;gap:8px;font-size:0.83rem">
-              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
-                <span><strong>1. Clinical History &amp; Assessment</strong> · VB-MAPP / ABLLS findings linked to SMART goals</span>
-                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
-              </div>
-              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
-                <span><strong>2. Skill Acquisition Mastery</strong> · Prompt fading &amp; independent % trends</span>
-                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
-              </div>
-              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
-                <span><strong>3. Longitudinal FBA &amp; 8 AM–5 PM Scatterplot</strong> · Baseline vs post-BIP reduction</span>
-                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">Synced</span>
-              </div>
-              <div style="background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">
-                <span><strong>4. Medical Necessity &amp; CPT Justification</strong> · 97151, 97153, 97155, 97156 units</span>
-                <span style="font-family:var(--font-mono);color:var(--emerald);font-weight:700">BCBA Lock</span>
-              </div>
+            <div class="legacy-strip">
+              <span>Physical velcro token board required in session</span>
+              <span style="font-family:var(--font-mono);font-size:0.74rem">No Kid Mode</span>
             </div>
           </div>
         </div>
       </div>
+      <div class="ba-corner-tag">Before · Legacy Paper &amp; Spreadsheets</div>
+    </div>
+
+    <!-- Accessible Draggable Divider Handle -->
+    <div
+      class="ba-divider"
+      role="slider"
+      tabindex="0"
+      aria-label="Drag or use arrow keys to compare unified EBA clinical record and legacy ABA tools"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="68"
+    >
+      <span class="ba-rail" aria-hidden="true"></span>
+      <span class="ba-knob" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+          <path d="M7 6L3 10L7 14M13 6L17 10L13 14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
     </div>
   </section>
 
@@ -1971,6 +2549,85 @@ p {
             <div class="roi-sub">Modeled at $115/hr BCBA, $35/hr RBT</div>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Signature Effect #01: Scroll-Driven Exploded View of the Unified Clinical Record -->
+  <section id="record-anatomy" class="exploded-track" data-exploded-track aria-label="Scroll-driven exploded anatomy of the Unified Behavioral Health Record">
+    <div class="exploded-stage">
+      <div class="exploded-head">
+        <h2>Inside one unified behavioral health record</h2>
+        <p>Scroll to pull the record apart into its five interconnected clinical layers, then watch them lock back into one source of truth.</p>
+        <span id="explodedPhasePill" class="exploded-phase-pill">Unified Record · Scroll to inspect layers</span>
+      </div>
+
+      <div class="exploded-assembly" aria-label="Five layers of the unified clinical record">
+        <!-- Back to front clinical layers (z-ordered) -->
+        <div class="exploded-part" data-dx="-74" data-dy="98" data-rot="-4" data-scale="0.96" style="z-index:1">
+          <div class="exploded-part-tag">Layer 05 · HIPAA Security &amp; Audit</div>
+          <div class="exploded-part-title">Multi-Tenant Vault &amp; Audit Trail</div>
+          <div class="exploded-part-meta">PostgreSQL TLS · clinic_id isolation · RFC 6238 MFA</div>
+        </div>
+
+        <div class="exploded-part" data-dx="74" data-dy="96" data-rot="4" data-scale="0.97" style="z-index:2">
+          <div class="exploded-part-tag">Layer 04 · Billing &amp; Payer Ops</div>
+          <div class="exploded-part-title">CPT 97151–97156 &amp; Re-Auth</div>
+          <div class="exploded-part-meta">8-min unit rule · 5-section packet · 409 lock</div>
+        </div>
+
+        <div class="exploded-part" data-dx="-74" data-dy="-96" data-rot="-3" data-scale="0.98" style="z-index:3">
+          <div class="exploded-part-tag">Layer 02 · Clinical Profile</div>
+          <div class="exploded-part-title">Client 360 &amp; 8–5 Scatterplot</div>
+          <div class="exploded-part-meta">PECS/AAC · Crisis plan · Longitudinal ABC data</div>
+        </div>
+
+        <div class="exploded-part" data-dx="74" data-dy="-98" data-rot="3" data-scale="0.98" style="z-index:4">
+          <div class="exploded-part-tag">Layer 03 · Operations</div>
+          <div class="exploded-part-title">Recurring Agency Calendar</div>
+          <div class="exploded-part-meta">Day/Week/Month/Staff · Buffers &amp; holidays</div>
+        </div>
+
+        <div class="exploded-part is-core" data-dx="0" data-dy="0" data-rot="0" data-scale="1.05" style="z-index:5">
+          <div class="exploded-part-tag">Layer 01 · Live Session Core</div>
+          <div class="exploded-part-title">1-Tap Cockpit &amp; Kid Mode</div>
+          <div class="exploded-part-meta">DTT + NET play grid · Instant undo · Token board</div>
+        </div>
+
+        <!-- Shared coordinate SVG leader-line callouts (pathLength="1", 1:1 with 1080x450 stage) -->
+        <svg class="exploded-callouts" viewBox="0 0 1080 450" aria-hidden="true">
+          <g class="callout-line" data-delay="0">
+            <path d="M 206 118 L 166 84 L 130 84" pathLength="1"/>
+            <circle cx="206" cy="118" r="4"/>
+          </g>
+          <g class="callout-line" data-delay="0.06">
+            <path d="M 874 118 L 912 84 L 930 84" pathLength="1"/>
+            <circle cx="874" cy="118" r="4"/>
+          </g>
+          <g class="callout-line" data-delay="0.12">
+            <path d="M 206 332 L 168 366 L 146 366" pathLength="1"/>
+            <circle cx="206" cy="332" r="4"/>
+          </g>
+          <g class="callout-line" data-delay="0.18">
+            <path d="M 874 332 L 912 366 L 932 366" pathLength="1"/>
+            <circle cx="874" cy="332" r="4"/>
+          </g>
+        </svg>
+
+        <!-- Semantic HTML callout badges anchored cleanly in outer left/right margins -->
+        <ul class="exploded-labels">
+          <li class="exploded-label is-left" style="--y: 18.7%;" data-delay="0">Vitals &amp; FBA</li>
+          <li class="exploded-label is-right" style="--y: 18.7%;" data-delay="0.06">Open-Slot Calendar</li>
+          <li class="exploded-label is-left" style="--y: 81.3%;" data-delay="0.12">HIPAA Audit Vault</li>
+          <li class="exploded-label is-right" style="--y: 81.3%;" data-delay="0.18">CPT Re-Auth Engine</li>
+        </ul>
+      </div>
+
+      <div class="exploded-mobile-legend" aria-label="Five layers summary">
+        <div><strong>01 Cockpit:</strong> 1-tap DTT, NET &amp; Kid Mode</div>
+        <div><strong>02 Profile:</strong> Vitals, BIP &amp; 8–5 FBA</div>
+        <div><strong>03 Calendar:</strong> Recurring series &amp; buffers</div>
+        <div><strong>04 Billing:</strong> 8-min units &amp; re-auth</div>
       </div>
     </div>
   </section>
@@ -2327,6 +2984,7 @@ p {
   let demoTokens = 3;
 
   function switchPreviewTab(id, btn) {
+    if (typeof window.__revealAfterHero === 'function') window.__revealAfterHero();
     document.querySelectorAll('.app-tab').forEach((el) => {
       el.classList.remove('active');
       el.setAttribute('aria-selected', 'false');
@@ -2339,6 +2997,7 @@ p {
   }
 
   function scoreDemoTrial(level) {
+    if (typeof window.__revealAfterHero === 'function') window.__revealAfterHero();
     demoTrials++;
     if (level === 'I') {
       demoInd++;
@@ -2516,6 +3175,209 @@ p {
       window.location.href = '/';
     }
   }
+
+  // Signature Effect #02: Before and After Hero (Pointer Capture + Keyboard + Zero Reflow)
+  (function initBeforeAfterHero() {
+    const heroEl = document.querySelector('[data-ba-hero]');
+    if (!heroEl) return;
+    const beforeLayer = heroEl.querySelector('.ba-layer--before');
+    const divider = heroEl.querySelector('.ba-divider');
+    if (!beforeLayer || !divider) return;
+
+    let split = Number(heroEl.dataset.initial || 68);
+    let dragging = false;
+    let activePointerId = null;
+
+    function renderSplit(pct) {
+      split = Math.min(96, Math.max(4, pct));
+      const px = (split / 100) * heroEl.clientWidth;
+      beforeLayer.style.clipPath = `inset(0 0 0 ${split.toFixed(3)}%)`;
+      divider.style.transform = `translate3d(${px.toFixed(1)}px, 0, 0)`;
+      divider.setAttribute('aria-valuenow', String(Math.round(split)));
+    }
+
+    function clientXToPct(clientX) {
+      const rect = heroEl.getBoundingClientRect();
+      return rect.width > 0 ? ((clientX - rect.left) / rect.width) * 100 : split;
+    }
+
+    heroEl.addEventListener('pointerdown', (e) => {
+      if (dragging) return;
+      if (e.target.closest('a, button, [role="tab"], input, select')) return;
+      dragging = true;
+      activePointerId = e.pointerId;
+      try { divider.setPointerCapture(e.pointerId); } catch {}
+      renderSplit(clientXToPct(e.clientX));
+    });
+
+    divider.addEventListener('pointermove', (e) => {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      renderSplit(clientXToPct(e.clientX));
+    });
+
+    const stopDrag = (e) => {
+      if (e.pointerId !== activePointerId) return;
+      dragging = false;
+      activePointerId = null;
+    };
+    divider.addEventListener('pointerup', stopDrag);
+    divider.addEventListener('pointercancel', stopDrag);
+
+    divider.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 10 : 2;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); renderSplit(split - step); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); renderSplit(split + step); }
+      else if (e.key === 'Home') { e.preventDefault(); renderSplit(5); }
+      else if (e.key === 'End') { e.preventDefault(); renderSplit(95); }
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => renderSplit(split));
+      ro.observe(heroEl);
+    } else {
+      window.addEventListener('resize', () => renderSplit(split));
+    }
+
+    window.__setBaSplit = renderSplit;
+    window.__revealAfterHero = () => {
+      if (split >= 92) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        renderSplit(96);
+        return;
+      }
+      const start = split;
+      const target = 96;
+      const t0 = performance.now();
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / 280);
+        const eased = 1 - Math.pow(1 - k, 3);
+        renderSplit(start + (target - start) * eased);
+        if (k < 1 && !dragging) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+    renderSplit(split);
+  })();
+
+  // Signature Effect #01: Scroll-Driven Exploded View of the Unified Clinical Record
+  (function initExplodedView() {
+    const trackEl = document.querySelector('[data-exploded-track]');
+    if (!trackEl) return;
+    const parts = Array.from(trackEl.querySelectorAll('.exploded-part'));
+    const lines = Array.from(trackEl.querySelectorAll('.callout-line'));
+    const labels = Array.from(trackEl.querySelectorAll('.exploded-label'));
+    const pillEl = document.getElementById('explodedPhasePill');
+
+    const clamp = (v, min = 0, max = 1) => Math.min(max, Math.max(min, v));
+    const smoothstep = (e0, e1, x) => {
+      const t = clamp((x - e0) / (e1 - e0));
+      return t * t * (3 - 2 * t);
+    };
+
+    function applyFrame(p) {
+      const expand = smoothstep(0.02, 0.36, p) * (1 - smoothstep(0.68, 0.98, p));
+      const isNarrow = window.innerWidth < 768;
+      const dxScale = isNarrow ? 0.24 : 1;
+      const dyScale = isNarrow ? 0.78 : 1;
+      const drift = Math.sin(p * Math.PI * 2) * 1.4 * expand;
+
+      for (const part of parts) {
+        const dx = Number(part.dataset.dx || 0) * dxScale * expand;
+        const dy = Number(part.dataset.dy || 0) * dyScale * expand + drift;
+        const rot = Number(part.dataset.rot || 0) * expand;
+        const s = 1 + (Number(part.dataset.scale || 1) - 1) * expand;
+        part.style.transform = `translate3d(${dx.toFixed(2)}%, ${dy.toFixed(2)}%, 0) rotate(${rot.toFixed(2)}deg) scale(${s.toFixed(3)})`;
+      }
+
+      const calloutWindow = smoothstep(0.28, 0.44, p) * (1 - smoothstep(0.64, 0.74, p));
+      for (const line of lines) {
+        const d = Number(line.dataset.delay || 0);
+        const local = clamp((calloutWindow - d) / (1 - d));
+        const path = line.querySelector('path');
+        const dot = line.querySelector('circle');
+        if (path) path.style.strokeDashoffset = String((1 - local).toFixed(4));
+        if (dot) dot.style.opacity = String(local.toFixed(3));
+      }
+      for (const label of labels) {
+        const d = Number(label.dataset.delay || 0);
+        const local = clamp((calloutWindow - d) / (1 - d));
+        label.style.opacity = String(local.toFixed(3));
+        label.style.transform = `translateY(calc(-50% + ${((1 - local) * 8).toFixed(2)}px))`;
+      }
+
+      if (pillEl) {
+        if (expand < 0.08 && p > 0.7) pillEl.textContent = 'Reassembled · 1 Consolidated Source of Truth';
+        else if (calloutWindow > 0.4) pillEl.textContent = '5 Interconnected Layers · Zero Disconnected Silos';
+        else if (expand > 0.08) pillEl.textContent = 'Inspecting Clinical Record Layers';
+        else pillEl.textContent = 'Unified Record · Scroll to inspect layers';
+      }
+    }
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      applyFrame(0.5);
+      return;
+    }
+
+    let targetP = 0;
+    let currentP = 0;
+    let rafId = 0;
+    let lastTs = 0;
+    let inView = false;
+
+    function computeScrollProgress() {
+      const rect = trackEl.getBoundingClientRect();
+      const scrollable = trackEl.offsetHeight - window.innerHeight;
+      return scrollable > 0 ? clamp(-rect.top / scrollable) : 0;
+    }
+
+    function tick(ts) {
+      if (document.visibilityState !== 'visible') {
+        rafId = 0;
+        return;
+      }
+      const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.05) : 0.016;
+      lastTs = ts;
+      targetP = computeScrollProgress();
+      currentP += (targetP - currentP) * (1 - Math.exp(-10 * dt));
+      applyFrame(currentP);
+
+      if (Math.abs(targetP - currentP) > 0.0006) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        currentP = targetP;
+        applyFrame(currentP);
+        rafId = 0;
+      }
+    }
+
+    function startLoop() {
+      if (!rafId && document.visibilityState === 'visible') {
+        lastTs = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      if (inView) startLoop();
+    }, { rootMargin: '140px 0px' });
+    io.observe(trackEl);
+
+    window.addEventListener('scroll', () => { if (inView) startLoop(); }, { passive: true });
+    window.addEventListener('resize', () => { applyFrame(currentP); }, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (document.visibilityState === 'visible' && inView) {
+        startLoop();
+      }
+    });
+
+    window.__applyExplodedProgress = (p) => { currentP = targetP = p; applyFrame(p); };
+    applyFrame(0);
+  })();
 </script>
 </body>
 </html>
