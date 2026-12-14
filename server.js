@@ -1792,7 +1792,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261213_2';
+const EBA_SERVER_BUILD = '20261213_3';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -8958,25 +8958,87 @@ function storyPage(token, providedPin = '') {
   const s = get('SELECT * FROM stories WHERE token=? AND status=\'shared\'', token);
   if (!s) return { status: 404, html: 'Story not found' };
   if (s.expires_at && new Date(s.expires_at).getTime() < Date.now()) {
-    return { status: 410, html: '<!doctype html><meta charset=utf-8><meta name=robots content="noindex,nofollow"><title>Link Expired</title><body style="font-family:system-ui;max-width:480px;margin:48px auto;text-align:center"><h2>Shared Story Link Expired</h2><p>For child privacy (HIPAA), shared story links expire automatically. Ask your BCBA for a fresh link.</p></body>' };
+    return { status: 410, html: '<!doctype html><meta charset=utf-8><meta name=robots content="noindex,nofollow"><title>Link Expired</title><body style="font-family:system-ui;background:#f6f5f1;color:#191815;max-width:460px;margin:48px auto;text-align:center;padding:24px"><div style="background:#fff;border:1px solid #e5e1d8;border-radius:12px;padding:28px"><h2 style="margin-top:0">Shared Story Link Expired</h2><p style="color:#57534e">For child privacy (HIPAA), shared story links expire automatically. Ask your BCBA for a fresh link.</p></div></body>' };
   }
   const esc = (t) => String(t).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
   if (s.access_pin && String(providedPin || '').trim() !== String(s.access_pin).trim()) {
-    const errBanner = providedPin ? '<p style="color:#b91c1c;font-weight:600">Incorrect PIN. Please check with your BCBA and try again.</p>' : '';
+    const errBanner = providedPin ? '<p style="color:#b51f4a;font-weight:600;font-size:0.88rem">Incorrect PIN. Please check with your BCBA and try again.</p>' : '';
     return {
       status: 200,
       html: `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>Protected Caregiver Story</title>
-<style>body{font-family:system-ui;background:#f8fafc;margin:0;padding:24px;max-width:440px;margin:auto}.box{background:#fff;border-radius:16px;padding:28px;margin-top:48px;box-shadow:0 4px 20px #0001;text-align:center}input{font-size:1.3rem;padding:10px 14px;border:1.5px solid #cbd5e1;border-radius:10px;width:180px;text-align:center;letter-spacing:4px}button{margin-top:14px;padding:10px 22px;border:none;border-radius:10px;background:#0f766e;color:#fff;font-size:1rem;font-weight:700;cursor:pointer}</style>
-<div class=box><h2>🔒 Caregiver Story Access</h2><p style="color:#475569;font-size:0.92rem">Enter the privacy PIN provided by your BCBA to view this illustrated social story.</p>${errBanner}<form method=GET><input name=pin type=password inputmode=numeric autocomplete=one-time-code placeholder="PIN" required><br><button type=submit>Unlock Story</button></form></div>`
+<style>body{font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;background:#f6f5f1;color:#191815;margin:0;padding:24px;min-height:100vh;display:flex;align-items:center;justify-content:center}.box{background:#fff;border:1px solid #e5e1d8;border-radius:12px;padding:30px 26px;max-width:420px;width:100%;box-shadow:0 4px 20px rgba(25,24,21,0.06);text-align:center}input{font-size:1.3rem;padding:10px 14px;border:1px solid #d4cfc3;border-radius:8px;width:180px;text-align:center;letter-spacing:4px;font-family:ui-monospace,monospace}input:focus{outline:2px solid #0f5c5c;outline-offset:1px}button{margin-top:14px;padding:10px 22px;border:1px solid #0f5c5c;border-radius:8px;background:#0f5c5c;color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer}button:hover{background:#0b4646}</style>
+<div class=box><div style="font-family:ui-monospace,monospace;font-size:0.72rem;color:#0f5c5c;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px">Protected Caregiver Link</div><h2 style="margin:0 0 8px;font-size:1.35rem">Caregiver Story Access</h2><p style="color:#57534e;font-size:0.9rem;margin:0 0 16px">Enter the privacy PIN provided by your BCBA to view this illustrated social story.</p>${errBanner}<form method=GET><input name=pin type=password inputmode=numeric autocomplete=one-time-code placeholder="PIN" required><br><button type=submit>Unlock Story</button></form></div>`
     };
   }
   const c = parse(s.content);
+  const sentences = Array.isArray(c.sentences) ? c.sentences : [];
+  const defaultTypes = ['Descriptive', 'Perspective', 'Directive', 'Affirmative', 'Reinforcement'];
   return {
     status: 200,
-    html: `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>Caregiver Social Story</title>
-<style>body{font-family:system-ui;background:#fff8e7;margin:0;padding:16px;max-width:640px;margin:auto}h1{text-align:center;color:#3a2e7a}
-.p{background:#fff;border-radius:20px;padding:20px;margin:14px 0;font-size:1.4rem;box-shadow:0 2px 8px #0002;display:flex;gap:14px;align-items:center}.i{font-size:3rem}</style>
-<h1>${esc(c.title)}</h1>${c.sentences.map((x) => `<div class=p><span class=i>${esc(x.icon)}</span><span>${esc(x.text)}</span></div>`).join('')}`
+    html: `<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>${esc(c.title)} · Caregiver Social Story</title>
+<style>
+:root{--ease-out:cubic-bezier(0.23,1,0.32,1)}
+*{box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;background:#f6f5f1;color:#191815;margin:0;padding:24px 16px 48px}
+.shell{max-width:740px;margin:0 auto}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #e5e1d8;margin-bottom:18px}
+.kicker{font-family:ui-monospace,monospace;font-size:0.72rem;font-weight:600;color:#0f5c5c;text-transform:uppercase;letter-spacing:0.06em}
+h1{margin:4px 0 0;font-family:Georgia,serif;font-size:1.65rem;font-weight:600;color:#191815}
+.bar{display:flex;gap:8px;flex-wrap:wrap}
+button{font-family:inherit;font-size:0.84rem;font-weight:600;padding:7px 14px;border-radius:8px;border:1px solid #d4cfc3;background:#fff;color:#292524;cursor:pointer;transition:background-color 140ms ease,transform 120ms var(--ease-out)}
+button:active{transform:scale(0.98)}
+button.pri{background:#0f5c5c;border-color:#0f5c5c;color:#fff}
+button:disabled{opacity:0.45;cursor:not-allowed}
+.card{background:#fff;border:1px solid #e5e1d8;border-radius:12px;padding:24px;box-shadow:0 2px 10px rgba(25,24,21,0.04)}
+.page{display:none;gap:18px;align-items:center}
+.page.active{display:flex;animation:slideIn 240ms var(--ease-out) both}
+.all-mode .page{display:flex;margin-bottom:12px;animation:none}
+.ic{width:64px;height:64px;border-radius:10px;background:#f6f5f1;border:1px solid #e5e1d8;display:flex;align-items:center;justify-content:center;font-size:1.85rem;flex-shrink:0}
+.txt{font-family:Georgia,serif;font-size:1.25rem;line-height:1.5;color:#191815;margin:4px 0 0}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid #efece6}
+.all-mode .foot{display:none}
+.dots{display:flex;gap:6px}
+.dot{width:8px;height:8px;padding:0;border:none;border-radius:999px;background:#d4cfc3;transition:width 200ms var(--ease-out),background-color 160ms ease}
+.dot.on{width:22px;background:#0f5c5c}
+@keyframes slideIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
+@media (prefers-reduced-motion:reduce){.page.active{animation:none}}
+@media print{.bar,.foot{display:none!important}.page{display:flex!important;margin-bottom:12px}}
+</style>
+<div class=shell id=book>
+  <div class=hd>
+    <div>
+      <div class=kicker>BCBA Approved Social Story</div>
+      <h1>${esc(c.title)}</h1>
+    </div>
+    <div class=bar>
+      <button type=button id=speakBtn onclick="speakCurrent()">Read aloud</button>
+      <button type=button id=modeBtn onclick="toggleMode()">Show all pages</button>
+    </div>
+  </div>
+  <div class=card>
+    ${sentences.map((x, i) => `
+      <div class="page${i === 0 ? ' active' : ''}" data-idx="${i}">
+        <span class=ic>${esc(x.icon)}</span>
+        <div>
+          <div class=kicker>Page ${String(i + 1).padStart(2, '0')} · ${esc(x.type || defaultTypes[i % defaultTypes.length])}</div>
+          <p class=txt>${esc(x.text)}</p>
+        </div>
+      </div>`).join('')}
+    <div class=foot>
+      <button type=button id=prevBtn onclick="step(-1)" disabled>← Back</button>
+      <div class=dots>${sentences.map((_, i) => `<button type=button class="dot${i === 0 ? ' on' : ''}" aria-label="Page ${i + 1}" onclick="goPage(${i})"></button>`).join('')}</div>
+      <button type=button class=pri id=nextBtn onclick="step(1)"${sentences.length <= 1 ? ' disabled' : ''}>Next page →</button>
+    </div>
+  </div>
+</div>
+<script>
+let idx=0;const pages=[...document.querySelectorAll('.page')],dots=[...document.querySelectorAll('.dot')];
+function goPage(n){idx=Math.max(0,Math.min(pages.length-1,n));pages.forEach((p,i)=>p.classList.toggle('active',i===idx));dots.forEach((d,i)=>d.classList.toggle('on',i===idx));document.getElementById('prevBtn').disabled=idx<=0;document.getElementById('nextBtn').disabled=idx>=pages.length-1;}
+function step(d){goPage(idx+d);}
+function toggleMode(){const b=document.getElementById('book');const on=b.classList.toggle('all-mode');document.getElementById('modeBtn').textContent=on?'Storybook view':'Show all pages';}
+function speakCurrent(){if(!window.speechSynthesis)return;try{window.speechSynthesis.cancel();const t=pages[idx]?.querySelector('.txt')?.textContent||'';const u=new SpeechSynthesisUtterance(t);u.rate=0.92;window.speechSynthesis.speak(u);}catch(e){}}
+window.addEventListener('keydown',e=>{if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);});
+</script></html>`
   };
 }
 

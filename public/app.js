@@ -1662,7 +1662,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261213_2';
+const EBA_CLIENT_BUILD = '20261213_3';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -4603,13 +4603,26 @@ async function clientView(id) {
     ${plans.map((p) => planCard(p, B)).join('') || '<div class="card">No behavior plans formulated yet.</div>'}`;
   }
 
-  // Tab: Social Stories
+  // Tab: Social Stories Studio (#07 Scene Accordion + #09 2.5D Depth Parallax + Directional Reader)
   else if (tab === 'stories') {
     body = `
     ${B ? `
-      <div class="card" style="background:var(--slate-50);border:1px solid var(--slate-300)">
-        <h3>Visual Social Story Generator</h3>
-        <p style="font-size:0.85rem;color:var(--slate-500);margin:0 0 12px">Generates Gray's Social Story structure (Descriptive, Perspective, Directive sentences).</p>
+      <div class="card" style="background:var(--slate-50)">
+        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div>
+            <h3 style="margin:0">Visual Social Story Studio</h3>
+            <p style="font-size:0.83rem;color:var(--slate-500);margin:2px 0 0">Drafts Carol Gray's structured scenes (Descriptive, Perspective, Directive, Affirmative) with interactive storybook preview. Stories remain draft until BCBA approval.</p>
+          </div>
+          <span class="badge">Draft Guardrail Active</span>
+        </div>
+        <div style="font-size:0.74rem;font-weight:600;color:var(--slate-500);margin-bottom:6px">Quick clinical presets</div>
+        <div class="story-preset-row">
+          <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('circle')">Circle time transitions</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('dentist')">Dentist / haircut visit</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('waiting')">Waiting for a turn</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('noise')">Loud noises / fire drill</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('bus')">School bus routine</button>
+        </div>
         <div class="row">
           <div><label>Activity / Situation</label><input id="ss" placeholder="e.g. Turn taking during circle time"></div>
           <div><label>Emotional Challenge</label><input id="sc" placeholder="e.g. Frustrated when waiting for turn"></div>
@@ -4860,31 +4873,161 @@ function planCard(p, B) {
   </div>`;
 }
 
+const storyAccordionActive = {};
+const storyViewStyle = {};
+const storyCacheById = {};
+
+const STORY_PRESETS = {
+  circle: {
+    situation: 'Transitioning to circle time',
+    challenge: 'Feeling frustrated when stopping preferred play',
+    goal: 'Take three calm breaths and walk to my floor spot',
+    interest: 'LEGO bricks'
+  },
+  dentist: {
+    situation: 'Visiting the dentist or getting a haircut',
+    challenge: 'Bright lights and unfamiliar humming sounds',
+    goal: 'Wear my comfort headphones and hold my break card',
+    interest: 'Space rockets'
+  },
+  waiting: {
+    situation: 'Waiting for my turn in a group game',
+    challenge: 'Wanting to go first right away',
+    goal: 'Use my visual wait card and count slowly to five',
+    interest: 'Trains'
+  },
+  noise: {
+    situation: 'Hearing loud sounds or a school fire drill',
+    challenge: 'Sudden noise feels overwhelming to my ears',
+    goal: 'Put on noise-canceling headphones and stay with my teacher',
+    interest: 'Dinosaurs'
+  },
+  bus: {
+    situation: 'Riding the school bus in the morning',
+    challenge: 'Bumpy rides and noisy seats',
+    goal: 'Keep my seatbelt buckled and look at my picture schedule',
+    interest: 'Super trains'
+  }
+};
+
+function renderStoryDepthSceneSvg(idx, sentenceType) {
+  const step = idx % 5;
+  const palettes = [
+    { sky: '#efeae0', hill: '#dce7e3', accent: '#0f5c5c', warm: '#d97706', soft: '#c7ddd9' },
+    { sky: '#edf3f2', hill: '#d7e6e4', accent: '#1d4d53', warm: '#c26d3a', soft: '#bfd8d5' },
+    { sky: '#f2eee6', hill: '#dfeadf', accent: '#156347', warm: '#b45309', soft: '#c8dfd1' },
+    { sky: '#edf2ef', hill: '#d9e8e1', accent: '#0f5c5c', warm: '#0d7a68', soft: '#c0dad2' },
+    { sky: '#f4efe6', hill: '#e3e9dd', accent: '#156347', warm: '#d97706', soft: '#cfe0cf' }
+  ];
+  const p = palettes[step];
+  const midArt = [
+    `<rect x="52" y="48" width="136" height="86" rx="12" fill="#ffffff" stroke="${p.accent}" stroke-width="2"/><path d="M52 74H188" stroke="${p.soft}" stroke-width="2"/><circle cx="76" cy="61" r="4" fill="${p.accent}"/><circle cx="90" cy="61" r="4" fill="${p.warm}"/><rect x="70" y="88" width="44" height="28" rx="6" fill="${p.soft}"/><rect x="124" y="88" width="44" height="28" rx="6" fill="${p.sky}"/>`,
+    `<circle cx="120" cy="88" r="38" fill="#ffffff" stroke="${p.accent}" stroke-width="2"/><path d="M98 92C104 102 136 102 142 92" stroke="${p.accent}" stroke-width="2.5" stroke-linecap="round" fill="none"/><circle cx="107" cy="80" r="3.5" fill="${p.accent}"/><circle cx="133" cy="80" r="3.5" fill="${p.accent}"/><path d="M84 58C96 48 144 48 156 58" stroke="${p.warm}" stroke-width="2" stroke-linecap="round" fill="none"/>`,
+    `<circle cx="120" cy="90" r="42" fill="#ffffff" stroke="${p.accent}" stroke-width="2" stroke-dasharray="5 5"/><circle cx="120" cy="90" r="28" fill="${p.soft}" opacity="0.65"/><circle cx="120" cy="90" r="14" fill="${p.accent}"/><path d="M70 90H84M156 90H170M120 40V54M120 126V140" stroke="${p.accent}" stroke-width="2" stroke-linecap="round"/>`,
+    `<rect x="64" y="54" width="112" height="72" rx="12" fill="#ffffff" stroke="${p.accent}" stroke-width="2"/><path d="M92 90L110 106L148 72" stroke="${p.accent}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="174" cy="56" r="10" fill="${p.warm}" opacity="0.85"/>`,
+    `<polygon points="120,42 132,74 166,76 139,96 148,130 120,111 92,130 101,96 74,76 108,74" fill="#ffffff" stroke="${p.accent}" stroke-width="2.2"/><circle cx="120" cy="90" r="10" fill="${p.warm}"/>`
+  ][step];
+
+  return `
+  <div class="story-depth-stage" data-story-depth-stage aria-hidden="true">
+    <div class="story-depth-layer" data-depth="0.16">
+      <svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid slice">
+        <rect width="240" height="180" fill="${p.sky}"/>
+        <circle cx="192" cy="36" r="26" fill="${p.soft}" opacity="0.75"/>
+        <path d="M0 128 Q64 98 132 124 T240 116 L240 180 L0 180 Z" fill="${p.hill}"/>
+      </svg>
+    </div>
+    <div class="story-depth-layer" data-depth="0.50">
+      <svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid meet">
+        ${midArt}
+      </svg>
+    </div>
+    <div class="story-depth-layer" data-depth="0.86">
+      <svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid meet">
+        <circle cx="38" cy="142" r="12" fill="${p.accent}" opacity="0.16"/>
+        <circle cx="204" cy="144" r="16" fill="${p.warm}" opacity="0.18"/>
+        <rect x="24" y="24" width="46" height="16" rx="8" fill="#ffffff" opacity="0.85" stroke="${p.soft}" stroke-width="1"/>
+        <text x="47" y="35" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="600" fill="${p.accent}">${String(idx + 1).padStart(2, '0')}</text>
+      </svg>
+    </div>
+  </div>`;
+}
+
 function storyCard(s, B) {
-  const c = s.content;
+  const c = s.content || { title: 'Social Story', sentences: [] };
+  const sentences = Array.isArray(c.sentences) ? c.sentences : [];
+  storyCacheById[s.id] = s;
+  const activeIdx = Math.min(Math.max(0, Number(storyAccordionActive[s.id] || 0)), Math.max(0, sentences.length - 1));
+  const mode = storyViewStyle[s.id] || 'accordion';
+  const defaultTypes = ['Descriptive', 'Perspective', 'Directive', 'Affirmative', 'Reinforcement'];
+
   return `
   <div class="card">
-    <div class="flex-between">
-      <h3 style="margin:0">${esc(c.title)}</h3>
-      <span class="tag ${s.status}">${s.status}</span>
+    <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+      <div>
+        <h3 style="margin:0;font-family:var(--font-serif);font-size:1.22rem">${esc(c.title)}</h3>
+        <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px">${sentences.length} structured scenes · Hover, click, or use arrow keys to explore each scene</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span class="tag ${s.status}">${esc(s.status)}</span>
+        <button type="button" class="sec" style="padding:5px 10px;font-size:0.78rem" onclick="act.toggleStoryViewMode(${s.id})">${mode === 'accordion' ? 'List view' : 'Scene view'}</button>
+        <button type="button" style="padding:5px 12px;font-size:0.78rem" onclick="act.openStoryReader(${s.id}, ${activeIdx})">Read Together →</button>
+      </div>
     </div>
-    <div style="margin:16px 0">
-      ${c.sentences.map((x) => `
-        <div class="sentence">
-          <span class="ic">${x.icon}</span>
-          <span style="font-size:0.95rem;color:var(--slate-800)">${esc(x.text)}</span>
-        </div>
-      `).join('')}
-    </div>
+
+    ${mode === 'accordion' && sentences.length ? `
+      <div class="story-accordion" id="storyAcc_${s.id}" role="region" aria-label="${esc(c.title)} interactive scene strip">
+        ${sentences.map((x, idx) => {
+          const isAct = idx === activeIdx;
+          const sceneNo = String(idx + 1).padStart(2, '0');
+          const sType = x.type ? String(x.type).replace(/^\w/, (ch) => ch.toUpperCase()) : (defaultTypes[idx % defaultTypes.length]);
+          return `
+            <div
+              class="story-strip scene-tone-${idx % 5} ${isAct ? 'is-active' : ''}"
+              role="button"
+              tabindex="0"
+              aria-expanded="${isAct ? 'true' : 'false'}"
+              onclick="act.setStoryScene(${s.id}, ${idx})"
+              onpointerenter="act.hoverStoryScene(${s.id}, ${idx})"
+              onkeydown="act.storySceneKey(event, ${s.id}, ${idx}, ${sentences.length})"
+            >
+              <span class="story-strip-vlabel">${esc(sType)}</span>
+              <span class="story-strip-num">${sceneNo}</span>
+              <div class="story-strip-body">
+                ${renderStoryDepthSceneSvg(idx, sType)}
+                <div style="min-width:0">
+                  <div class="story-scene-kicker">Scene ${sceneNo} · ${esc(sType)}</div>
+                  <p class="story-scene-text">${esc(x.text)}</p>
+                  <div class="story-scene-actions">
+                    <button type="button" class="sec" style="padding:4px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.speakStorySentence('${escJs(x.text)}')">Read aloud</button>
+                    <button type="button" class="sec" style="padding:4px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.openStoryReader(${s.id}, ${idx})">Full screen</button>
+                  </div>
+                </div>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+    ` : `
+      <div style="margin:14px 0">
+        ${sentences.map((x, idx) => `
+          <div class="sentence">
+            <span class="badge" style="font-family:var(--font-mono)">${String(idx + 1).padStart(2, '0')}</span>
+            <span style="font-size:0.94rem;color:var(--slate-800);flex:1">${esc(x.text)}</span>
+            <button type="button" class="sec" style="padding:3px 9px;font-size:0.74rem" onclick="act.speakStorySentence('${escJs(x.text)}')">Read aloud</button>
+          </div>
+        `).join('')}
+      </div>
+    `}
+
     ${B ? `
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--slate-100)">
         ${s.status === 'draft' ? `<button class="ok" onclick="act.approveStory(${s.id})">✓ BCBA Approve Story</button>` : ''}
-        ${s.status !== 'draft' ? `<button onclick="act.shareStory(${s.id})">${s.status === 'shared' ? ' View Parent Link' : ' Share with Family'}</button>` : ''}
-        <details style="flex:1">
-          <summary style="cursor:pointer;color:var(--primary);font-weight:600;font-size:0.88rem">Edit Story Sentences</summary>
+        ${s.status !== 'draft' ? `<button onclick="act.shareStory(${s.id})">${s.status === 'shared' ? 'View Parent Link' : 'Share with Family'}</button>` : ''}
+        <details style="flex:1;min-width:200px">
+          <summary style="cursor:pointer;color:var(--primary);font-weight:600;font-size:0.86rem">Edit Story Sentences</summary>
           <div style="margin-top:8px">
-            <textarea id="st${s.id}" rows="5">${esc(c.sentences.map((x) => x.text).join('\n'))}</textarea>
-            <button class="sec" onclick="act.saveStory(${s.id})">Save Changes (Resets to Draft)</button>
+            <textarea id="st${s.id}" rows="5">${esc(sentences.map((x) => x.text).join('\n'))}</textarea>
+            <button class="sec" style="margin-top:6px" onclick="act.saveStory(${s.id})">Save Changes (Resets to Draft)</button>
           </div>
         </details>
       </div>
@@ -5239,7 +5382,7 @@ async function scheduleView() {
   let periodTitle = '';
   if (scheduleViewMode === 'day' || scheduleViewMode === 'agency') {
     periodTitle = focusDateObj.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  } else if (scheduleViewMode === 'week') {
+  } else if (scheduleViewMode === 'week' || scheduleViewMode === 'availability') {
     const wkStart = calStartOfWeek(focusDate);
     const wkEnd = calAddDays(wkStart, 6);
     const sObj = new Date(wkStart + 'T12:00:00');
@@ -5636,6 +5779,178 @@ async function scheduleView() {
       </div>`;
   }
 
+  // 5. INTERACTIVE AVAILABILITIES STUDIO (#07 Clinician Capacity Accordion + 7-Day Visual Matrix)
+  else if (scheduleViewMode === 'availability') {
+    const wkStart = calStartOfWeek(focusDate);
+    const wkDates = Array.from({ length: 7 }, (_, i) => calAddDays(wkStart, i));
+    const totalDaySpan = (CAL_END_HOUR - CAL_START_HOUR) * 60; // 720m (7 AM -> 7 PM)
+    const minToPct = (m) => Math.max(0, Math.min(100, ((m - CAL_START_HOUR * 60) / totalDaySpan) * 100));
+
+    const studioStaff = (canManage
+      ? staff.filter((s) => {
+          if (scheduleStaffFilter === 'RBT_ONLY') return s.role === 'RBT';
+          if (scheduleStaffFilter === 'BCBA_ONLY') return s.role === 'BCBA';
+          if (!['ALL', 'RBT_ONLY', 'BCBA_ONLY'].includes(scheduleStaffFilter)) return String(s.id) === String(scheduleStaffFilter);
+          return ['RBT', 'BCBA'].includes(s.role);
+        })
+      : staff.filter((s) => Number(s.id) === Number(me.id))
+    );
+    const activeStaffList = studioStaff.length ? studioStaff : (staff.length ? [staff[0]] : []);
+    const activeIdx = Math.min(Math.max(0, Number(window.__availAccordionIdx || 0)), Math.max(0, activeStaffList.length - 1));
+
+    const cardsHtml = activeStaffList.map((st, idx) => {
+      const av = (cfg.staffAvailability && cfg.staffAvailability[String(st.id)]) || { workingHours: {}, unavailableBlocks: [] };
+      let totalWorkMin = 0;
+      let totalBookedMin = 0;
+
+      const dayRowsHtml = wkDates.map((dStr) => {
+        const dow = String(calWeekday(dStr));
+        const wh = (av.workingHours && av.workingHours[dow]) || { enabled: Number(dow) >= 1 && Number(dow) <= 5, start: '08:00', end: '17:00' };
+        const dayHol = (cfg.holidays || []).find((h) => h.date === dStr && (h.scope === 'agency' || (h.scope === 'clinician' && Number(h.target_id) === Number(st.id))));
+        const dayUnavs = (av.unavailableBlocks || []).filter((ub) => ub.date === dStr);
+        const dayAppts = allAppts.filter((x) => {
+          const stStatus = x.derived_status || x.status || 'scheduled';
+          if (['cancelled', 'paused'].includes(stStatus)) return false;
+          if (String(x.start || '').slice(0, 10) !== dStr) return false;
+          return Number(x.user_id) === Number(st.id) || (st.role === 'BCBA' && x.bcba_attending && Number(x.bcba_id) === Number(st.id));
+        });
+
+        let workMin = 0;
+        let segs = '';
+        let openStartStr = wh.start || '09:00';
+        let openEndStr = wh.end || '12:00';
+
+        if (wh.enabled && !dayHol) {
+          const wS = calParseMin(wh.start || '08:00');
+          const wE = calParseMin(wh.end || '17:00');
+          workMin = Math.max(0, wE - wS);
+          totalWorkMin += workMin;
+          const lPct = minToPct(wS);
+          const wPct = Math.max(0, minToPct(wE) - lPct);
+          const quickEndMin = Math.min(wE, wS + 180);
+          openStartStr = `${String(Math.floor(wS / 60)).padStart(2, '0')}:${String(wS % 60).padStart(2, '0')}`;
+          openEndStr = `${String(Math.floor(quickEndMin / 60)).padStart(2, '0')}:${String(quickEndMin % 60).padStart(2, '0')}`;
+          segs += `<div class="avail-seg avail-seg-open" style="left:${lPct.toFixed(2)}%;width:${wPct.toFixed(2)}%" title="Open working window ${calFmt12(wh.start)} – ${calFmt12(wh.end)} · Click to book" onclick="event.stopPropagation();act.openSlotQuickBook('${dStr}','${openStartStr}','${openEndStr}',${st.id})"></div>`;
+        } else if (dayHol) {
+          segs += `<div class="avail-seg avail-seg-unavail" style="left:0%;width:100%" title="Holiday / Blackout: ${esc(dayHol.label || 'Closed')}"></div>`;
+        }
+
+        dayUnavs.forEach((ub) => {
+          const uS = calParseMin(ub.start || '09:00');
+          const uE = calParseMin(ub.end || '12:00');
+          const lPct = minToPct(uS);
+          const wPct = Math.max(3, minToPct(uE) - lPct);
+          segs += `<div class="avail-seg avail-seg-unavail" style="left:${lPct.toFixed(2)}%;width:${wPct.toFixed(2)}%" title="Unavailable: ${esc(ub.reason || 'PTO')} (${calFmt12(ub.start)}–${calFmt12(ub.end)})"></div>`;
+        });
+
+        let dayBookedMin = 0;
+        dayAppts.forEach((ap) => {
+          const isBcbaOverlap = st.role === 'BCBA' && Number(ap.user_id) !== Number(st.id);
+          const sTime = isBcbaOverlap ? (ap.bcba_attend_start || String(ap.start || '').slice(11, 16)) : String(ap.start || '').slice(11, 16);
+          const eTime = isBcbaOverlap ? (ap.bcba_attend_end || String(ap.end || '').slice(11, 16)) : String(ap.end || '').slice(11, 16);
+          const aS = calParseMin(sTime);
+          const aE = calParseMin(eTime);
+          const dur = Math.max(0, aE - aS);
+          dayBookedMin += dur;
+          totalBookedMin += dur;
+          const lPct = minToPct(aS);
+          const wPct = Math.max(3, minToPct(aE) - lPct);
+          segs += `<div class="avail-seg ${isBcbaOverlap ? 'avail-seg-bcba' : 'avail-seg-booked'}" style="left:${lPct.toFixed(2)}%;width:${wPct.toFixed(2)}%" title="${esc(ap.client_name || 'Session')} · ${calFmt12(sTime)}–${calFmt12(eTime)}" onclick="event.stopPropagation();act.openAppointmentDetailModal(${ap.id})"></div>`;
+        });
+
+        const openMin = Math.max(0, workMin - dayBookedMin);
+        const dayNum = Number(dStr.slice(8, 10));
+        return `
+          <div class="avail-day-row">
+            <div class="avail-day-label">${CAL_DOW_SHORT[Number(dow)]} ${dayNum}</div>
+            <div class="avail-day-track">${segs}</div>
+            <div style="font-family:var(--font-mono);font-size:0.7rem;text-align:right;color:${openMin > 0 ? 'var(--primary)' : 'var(--slate-400)'}">
+              ${dayHol ? 'Off' : (wh.enabled ? `${(openMin / 60).toFixed(1)}h open` : 'Off')}
+            </div>
+          </div>`;
+      }).join('');
+
+      const openWeekHrs = Math.max(0, (totalWorkMin - totalBookedMin) / 60);
+      const bookedWeekHrs = totalBookedMin / 60;
+      const utilPct = totalWorkMin > 0 ? Math.min(100, Math.round((totalBookedMin / totalWorkMin) * 100)) : 0;
+      const isAct = idx === activeIdx;
+
+      return `
+        <div
+          class="avail-strip ${isAct ? 'is-active' : ''}"
+          role="button"
+          tabindex="0"
+          aria-expanded="${isAct ? 'true' : 'false'}"
+          onclick="act.setAvailAccordion(${idx})"
+          onpointerenter="act.hoverAvailAccordion(${idx})"
+          onkeydown="act.availAccordionKey(event, ${idx}, ${activeStaffList.length})"
+        >
+          <div class="avail-strip-collapsed">
+            <span class="sidebar-client-avatar">${esc(getInitials(st.name))}</span>
+            <span class="avail-strip-vname">${esc(st.name)}</span>
+            <span class="avail-strip-vmetric">${openWeekHrs.toFixed(0)}h<br>open</span>
+          </div>
+
+          <div class="avail-strip-expanded">
+            <div class="flex-between" style="flex-wrap:wrap;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--slate-100)">
+              <div style="display:flex;align-items:center;gap:10px">
+                <span class="user-avatar">${esc(getInitials(st.name))}</span>
+                <div>
+                  <div style="font-weight:600;font-size:0.98rem;color:var(--slate-900)">${esc(st.name)} <span class="badge p" style="margin-left:4px">${esc(st.role)}</span></div>
+                  <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--slate-500)">
+                    ${bookedWeekHrs.toFixed(1)}h booked · <b style="color:var(--primary)">${openWeekHrs.toFixed(1)}h open</b> (${utilPct}% utilized)
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${canManage ? `<button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.openScheduleAvailabilityModal('hours', ${st.id})">Edit hours & PTO</button>` : ''}
+                ${canManage ? `<button type="button" style="padding:5px 11px;font-size:0.76rem" onclick="event.stopPropagation();act.openFindAvailabilityModal()">Find open slots</button>` : ''}
+              </div>
+            </div>
+
+            <div class="avail-week-matrix">
+              <div class="avail-axis-row">
+                <div></div>
+                <div class="avail-axis-ticks">
+                  <span>7a</span><span>9a</span><span>11a</span><span>1p</span><span>3p</span><span>5p</span><span>7p</span>
+                </div>
+                <div></div>
+              </div>
+              ${dayRowsHtml}
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:6px;border-top:1px solid var(--slate-100);font-size:0.74rem;color:var(--slate-500)">
+              <span>Click any dashed open band to book directly, or click a booked bar to inspect appointment details.</span>
+              <span style="display:inline-flex;gap:10px;align-items:center">
+                <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#e8f3f1;border:1px dashed #8bc0ba;vertical-align:middle;margin-right:4px"></span>Open</span>
+                <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--primary);vertical-align:middle;margin-right:4px"></span>Booked</span>
+                <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#f59e0b;vertical-align:middle;margin-right:4px"></span>PTO / Holiday</span>
+              </span>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    calendarBodyHtml = `
+      <div class="card" style="padding:16px 18px">
+        <div class="avail-studio-head">
+          <div>
+            <h3 style="margin:0;font-family:var(--font-serif);font-size:1.18rem">Clinician Availability Matrix</h3>
+            <div style="font-size:0.82rem;color:var(--slate-500)">Hover, click, or use arrow keys across staff strips to inspect open working hours, booked sessions, and PTO blocks for the week.</div>
+          </div>
+          ${canManage ? `
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openScheduleAvailabilityModal('holidays')">Manage holidays (${(cfg.holidays || []).length})</button>
+              <button type="button" style="padding:6px 12px;font-size:0.8rem" onclick="act.openFindAvailabilityModal()">Match recurring slots →</button>
+            </div>
+          ` : ''}
+        </div>
+        <div class="avail-accordion" id="ebaAvailAccordion" role="region" aria-label="Clinician weekly availability accordion">
+          ${cardsHtml || '<div style="padding:20px;color:var(--slate-500)">No clinicians found for the selected filter.</div>'}
+        </div>
+      </div>`;
+  }
+
   const activeSeriesCount = new Set(allAppts.filter((x) => x.series_id && x.derived_status !== 'cancelled').map((x) => x.series_id)).size;
 
   return `
@@ -5669,6 +5984,7 @@ async function scheduleView() {
           <button type="button" class="cal-view-pill ${scheduleViewMode === 'week' ? 'active' : ''}" onclick="act.setCalView('week')">Week</button>
           <button type="button" class="cal-view-pill ${scheduleViewMode === 'month' ? 'active' : ''}" onclick="act.setCalView('month')">Month</button>
           ${canManage ? `<button type="button" class="cal-view-pill ${scheduleViewMode === 'agency' ? 'active' : ''}" onclick="act.setCalView('agency')">Agency</button>` : ''}
+          <button type="button" class="cal-view-pill ${scheduleViewMode === 'availability' ? 'active' : ''}" onclick="act.setCalView('availability')">Availability</button>
         </div>
 
         <div class="cal-nav-group">
@@ -12327,20 +12643,75 @@ function renderModal() {
     </div>`;
   }
 
+  if (activeModal.type === 'story_reader') {
+    const st = activeModal.story || { content: { title: 'Social Story', sentences: [] } };
+    const sentences = (st.content && Array.isArray(st.content.sentences)) ? st.content.sentences : [];
+    const idx = Math.min(Math.max(0, Number(activeModal.idx || 0)), Math.max(0, sentences.length - 1));
+    const cur = sentences[idx] || { type: 'Descriptive', text: 'Story content unavailable.' };
+    const defaultTypes = ['Descriptive', 'Perspective', 'Directive', 'Affirmative', 'Reinforcement'];
+    const sType = cur.type ? String(cur.type).replace(/^\w/, (ch) => ch.toUpperCase()) : (defaultTypes[idx % defaultTypes.length]);
+    const dirCls = activeModal.dir === 'prev' ? 'dir-prev' : (activeModal.dir === 'next' ? 'dir-next' : '');
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card story-reader-shell" tabindex="0" onkeydown="if(event.key==='ArrowRight')act.stepStoryReader(1);else if(event.key==='ArrowLeft')act.stepStoryReader(-1);else if(event.key==='Escape')act.closeModal();">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200)">
+          <div>
+            <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--primary);font-weight:600;text-transform:uppercase">Interactive Storybook · Page ${idx + 1} of ${sentences.length || 1}</div>
+            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.35rem">${esc((st.content && st.content.title) || 'Social Story')}</h3>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button type="button" class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.speakStorySentence('${escJs(cur.text)}')">Read aloud</button>
+            <button type="button" class="sec" style="padding:6px 10px" onclick="act.closeModal()">Close</button>
+          </div>
+        </div>
+
+        <div class="story-reader-stage">
+          <div class="story-reader-grid ${dirCls}">
+            ${renderStoryDepthSceneSvg(idx, sType)}
+            <div>
+              <div class="story-scene-kicker">Scene ${String(idx + 1).padStart(2, '0')} · ${esc(sType)}</div>
+              <p style="font-family:var(--font-serif);font-size:1.4rem;line-height:1.45;color:var(--slate-900);margin:0 0 16px">${esc(cur.text)}</p>
+              <div style="font-size:0.8rem;color:var(--slate-500)">Use Next / Back or left and right arrow keys to read together at the child's pace.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex-between" style="gap:12px;flex-wrap:wrap;padding-top:6px">
+          <button type="button" class="sec" ${idx <= 0 ? 'disabled' : ''} onclick="act.stepStoryReader(-1)">← Back</button>
+          <div class="story-reader-dots" role="tablist" aria-label="Story pages">
+            ${sentences.map((_, pIdx) => `<button type="button" class="story-reader-dot ${pIdx === idx ? 'active' : ''}" aria-label="Page ${pIdx + 1}" onclick="act.stepStoryReader(${pIdx - idx})"></button>`).join('')}
+          </div>
+          ${idx < sentences.length - 1
+            ? `<button type="button" onclick="act.stepStoryReader(1)">Next page →</button>`
+            : `<button type="button" class="ok" onclick="act.closeModal()">Finish story ✓</button>`}
+        </div>
+      </div>
+    </div>`;
+  }
+
   if (activeModal.type === 'find_availability') {
     const f = activeModal.form || {};
     const clientList = activeModal.clientList || [];
     const selectedDays = Array.isArray(f.days_of_week) ? f.days_of_week.map(Number) : [1, 3, 5];
     const results = activeModal.results || null;
+    const waveDelays = [0, 45, 80, 108, 130, 150];
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
-      <div class="modal-card" style="max-width:740px;width:96%">
-        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:14px">
+      <div class="modal-card" style="max-width:760px;width:96%">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
           <div>
-            <span class="badge p">Scheduling Intelligence · Instant Open-Slot Finder</span>
-            <h3 style="margin:4px 0 0">Find Available Clinicians & Open Recurring Slots</h3>
+            <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--primary);font-weight:600;text-transform:uppercase">Open-Slot Matcher</div>
+            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.25rem">Find Available Clinicians & Open Recurring Slots</h3>
           </div>
           <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div class="avail-preset-bar">
+          <button type="button" class="story-preset-chip" onclick="act.applyFindAvailPreset('morning')">Morning (8a–12p)</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyFindAvailPreset('midday')">Midday (11a–3p)</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyFindAvailPreset('afterschool')">After School (2p–6p)</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyFindAvailPreset('mwf')">Mon / Wed / Fri</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyFindAvailPreset('tth')">Tue / Thu</button>
         </div>
 
         <div class="row">
@@ -12410,22 +12781,26 @@ function renderModal() {
             <div style="font-size:0.82rem;color:var(--slate-600);margin-bottom:8px">
               Checked <b>${results.total_dates_checked}</b> dates (${results.setting}${results.buffer_min ? `, ${results.buffer_min}m buffer` : ''}) — found <b>${(results.matches || []).length}</b> matching open slots:
             </div>
-            <div class="cal-preview-list" style="max-height:300px">
-              ${(results.matches || []).length ? results.matches.map((m) => `
-                <div class="cal-preview-row">
-                  <div>
+            <div class="cal-preview-list" style="max-height:310px">
+              ${(results.matches || []).length ? results.matches.map((m, idx) => {
+                const delay = waveDelays[Math.min(idx, waveDelays.length - 1)];
+                const pct = Math.max(0, Math.min(100, Number(m.match_pct) || 0));
+                return `
+                <div class="cal-preview-row avail-match-row" style="--wave-delay:${delay}ms">
+                  <div style="min-width:0;flex:1">
                     <strong>${esc(m.staff_name)}</strong> <span class="badge p">${esc(m.role)}</span>
-                    <div style="font-family:var(--font-mono);font-size:0.82rem;color:var(--primary-dark);margin-top:2px">
-                      ${calFmt12(m.start_time)} – ${calFmt12(m.end_time)} · <b>${m.open_dates}/${m.total_dates} dates open (${m.match_pct}%)</b>
+                    <div style="font-family:var(--font-mono);font-size:0.82rem;color:var(--slate-800);margin-top:2px">
+                      ${calFmt12(m.start_time)} – ${calFmt12(m.end_time)} · <b style="color:var(--primary)">${m.open_dates}/${m.total_dates} dates open (${pct}%)</b>
                     </div>
-                    ${m.sample_conflicts && m.sample_conflicts.length ? `<div style="font-size:0.74rem;color:#92400e;margin-top:2px">Exceptions: ${m.sample_conflicts.map((sc) => `${esc(sc.date)} (${esc(sc.reason)})`).join('; ')}</div>` : ''}
+                    <div class="avail-match-bar"><div class="avail-match-fill" style="width:${pct}%"></div></div>
+                    ${m.sample_conflicts && m.sample_conflicts.length ? `<div style="font-size:0.74rem;color:var(--warn);margin-top:4px">Exceptions: ${m.sample_conflicts.map((sc) => `${esc(sc.date)} (${esc(sc.reason)})`).join('; ')}</div>` : ''}
                   </div>
-                  <button type="button" class="ok" style="padding:6px 10px;font-size:0.76rem;min-height:34px;flex-shrink:0"
+                  <button type="button" class="ok" style="padding:6px 11px;font-size:0.78rem;min-height:34px;flex-shrink:0"
                     onclick="act.bookFromAvailabilityMatch(${m.user_id}, '${escJs(m.start_time)}', '${escJs(m.end_time)}', '${escJs(m.setting)}', ${Number(m.buffer_min) || 0})">
-                     Book Recurring →
+                    Book Recurring →
                   </button>
-                </div>
-              `).join('') : '<div style="padding:18px;text-align:center;color:var(--slate-500)">No clinicians match that exact window. Try widening the preferred time window or changing days.</div>'}
+                </div>`;
+              }).join('') : '<div style="padding:18px;text-align:center;color:var(--slate-500)">No clinicians match that exact window. Try widening the preferred time window or changing days.</div>'}
             </div>
           </div>
         ` : ''}
@@ -12445,13 +12820,19 @@ function renderModal() {
     const selStaffId = Number(activeModal.selectedStaffId || (staffList[0] && staffList[0].id) || 1);
     const av = (cfg.staffAvailability && cfg.staffAvailability[String(selStaffId)]) || { workingHours: {}, unavailableBlocks: [] };
     const holidays = cfg.holidays || [];
+    const daySpanMin = (CAL_END_HOUR - CAL_START_HOUR) * 60;
+    const weeklyHrsTotal = [1, 2, 3, 4, 5, 6, 0].reduce((sum, dow) => {
+      const row = (av.workingHours && av.workingHours[String(dow)]) || { enabled: dow >= 1 && dow <= 5, start: '08:00', end: '18:00' };
+      if (!row.enabled) return sum;
+      return sum + Math.max(0, calParseMin(row.end || '18:00') - calParseMin(row.start || '08:00')) / 60;
+    }, 0);
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
-      <div class="modal-card" style="max-width:740px;width:96%">
+      <div class="modal-card" style="max-width:760px;width:96%">
         <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
           <div>
-            <span class="badge p">Agency Calendar Safeguards</span>
-            <h3 style="margin:4px 0 0">Working Hours, PTO / Unavailable & Holidays</h3>
+            <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--primary);font-weight:600;text-transform:uppercase">Agency Safeguards</div>
+            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.25rem">Working Hours, PTO / Unavailable & Holidays</h3>
           </div>
           <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
         </div>
@@ -12462,32 +12843,57 @@ function renderModal() {
         </div>
 
         ${subTab === 'hours' ? `
-          <label>Select Clinician</label>
-          <select id="m_av_staff" onchange="activeModal.selectedStaffId=Number(this.value);render()">
-            ${staffList.map((s) => `<option value="${s.id}" ${Number(s.id) === selStaffId ? 'selected' : ''}>${esc(s.name)} (${esc(s.role)})</option>`).join('')}
-          </select>
+          <div class="flex-between" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">
+            <div style="flex:1;min-width:220px">
+              <label style="margin-top:0">Select Clinician</label>
+              <select id="m_av_staff" onchange="activeModal.selectedStaffId=Number(this.value);render()">
+                ${staffList.map((s) => `<option value="${s.id}" ${Number(s.id) === selStaffId ? 'selected' : ''}>${esc(s.name)} (${esc(s.role)})</option>`).join('')}
+              </select>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:0.72rem;color:var(--slate-500)">Weekly capacity</div>
+              <div id="m_av_total_hrs" style="font-family:var(--font-mono);font-size:1.15rem;font-weight:600;color:var(--primary)">${weeklyHrsTotal.toFixed(1)} hrs / wk</div>
+            </div>
+          </div>
 
-          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px;margin:8px 0 12px">
-            <strong style="font-size:0.84rem;display:block;margin-bottom:8px">Weekly Working Hours</strong>
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:12px 14px;margin:8px 0 12px">
+            <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+              <strong style="font-size:0.84rem">Weekly Working Hours</strong>
+              <div class="avail-preset-bar" style="margin:0">
+                <button type="button" class="story-preset-chip" onclick="act.applyWorkingHoursPreset('std85')">Mon–Fri 8–5</button>
+                <button type="button" class="story-preset-chip" onclick="act.applyWorkingHoursPreset('std96')">Mon–Fri 9–6</button>
+                <button type="button" class="story-preset-chip" onclick="act.applyWorkingHoursPreset('four10')">Mon–Thu 8–6</button>
+                <button type="button" class="story-preset-chip" onclick="act.applyWorkingHoursPreset('halfFri')">Half-day Fri</button>
+              </div>
+            </div>
             ${[1, 2, 3, 4, 5, 6, 0].map((dow) => {
               const row = (av.workingHours && av.workingHours[String(dow)]) || { enabled: dow >= 1 && dow <= 5, start: '08:00', end: '18:00' };
+              const sMin = calParseMin(row.start || '08:00');
+              const eMin = calParseMin(row.end || '18:00');
+              const lPct = Math.max(0, Math.min(100, ((sMin - CAL_START_HOUR * 60) / daySpanMin) * 100));
+              const wPct = row.enabled ? Math.max(0, Math.min(100 - lPct, ((eMin - sMin) / daySpanMin) * 100)) : 0;
+              const hrs = row.enabled ? Math.max(0, (eMin - sMin) / 60) : 0;
               return `
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
-                  <label style="width:92px;display:inline-flex;align-items:center;gap:6px;margin:0;font-size:0.82rem;font-weight:700">
-                    <input id="m_av_en_${dow}" type="checkbox" style="width:auto;margin:0" ${row.enabled ? 'checked' : ''}> ${CAL_DOW_SHORT[dow]}
+                <div class="avail-hours-row">
+                  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:0.82rem;font-weight:600">
+                    <input id="m_av_en_${dow}" type="checkbox" style="width:auto;margin:0" ${row.enabled ? 'checked' : ''} onchange="act.refreshHoursBarPreview()"> ${CAL_DOW_SHORT[dow]}
                   </label>
-                  <input id="m_av_st_${dow}" type="time" style="width:auto;margin:0" value="${esc(row.start || '08:00')}">
-                  <span>to</span>
-                  <input id="m_av_en_t_${dow}" type="time" style="width:auto;margin:0" value="${esc(row.end || '18:00')}">
+                  <input id="m_av_st_${dow}" type="time" style="width:auto;margin:0;padding:5px 8px" value="${esc(row.start || '08:00')}" oninput="act.refreshHoursBarPreview()">
+                  <span style="font-size:0.76rem;color:var(--slate-500);text-align:center">–</span>
+                  <input id="m_av_en_t_${dow}" type="time" style="width:auto;margin:0;padding:5px 8px" value="${esc(row.end || '18:00')}" oninput="act.refreshHoursBarPreview()">
+                  <div class="avail-mini-track">
+                    <div id="m_av_bar_${dow}" class="avail-mini-fill" style="left:${lPct.toFixed(1)}%;width:${wPct.toFixed(1)}%;opacity:${row.enabled ? 1 : 0.15}"></div>
+                  </div>
+                  <span id="m_av_hrs_${dow}" class="avail-hrs-num" style="font-family:var(--font-mono);font-size:0.72rem;color:${row.enabled ? 'var(--slate-700)' : 'var(--slate-400)'};text-align:right">${row.enabled ? hrs.toFixed(1) + 'h' : 'Off'}</span>
                 </div>`;
             }).join('')}
-            <div style="display:flex;justify-content:flex-end;margin-top:8px">
+            <div style="display:flex;justify-content:flex-end;margin-top:10px">
               <button type="button" class="ok" style="padding:7px 14px;font-size:0.82rem" onclick="act.saveStaffWorkingHours(${selStaffId})">Save Working Hours</button>
             </div>
           </div>
 
-          <div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:10px 12px">
-            <strong style="font-size:0.84rem;display:block;margin-bottom:6px;color:#92400e">Add Unavailable / PTO Block</strong>
+          <div style="background:var(--warn-light);border:1px solid var(--warn-border);border-radius:10px;padding:10px 12px">
+            <strong style="font-size:0.84rem;display:block;margin-bottom:6px;color:var(--warn)">Add Unavailable / PTO Block</strong>
             <div class="row">
               <div><label>Date</label><input id="m_av_unav_date" type="date" value="${calTodayIso()}"></div>
               <div><label>Start</label><input id="m_av_unav_start" type="time" value="09:00"></div>
@@ -12495,12 +12901,12 @@ function renderModal() {
               <div><label>Reason</label><input id="m_av_unav_reason" type="text" placeholder="PTO / Training / Doctor"></div>
             </div>
             <div style="display:flex;justify-content:flex-end;margin-top:6px">
-              <button type="button" class="sec" style="border-color:#d97706;color:#92400e;font-weight:700;padding:6px 12px;font-size:0.8rem" onclick="act.addStaffUnavailableBlock(${selStaffId})">+ Add Unavailable Block</button>
+              <button type="button" class="sec" style="border-color:var(--warn-border);color:var(--warn);font-weight:600;padding:6px 12px;font-size:0.8rem" onclick="act.addStaffUnavailableBlock(${selStaffId})">+ Add Unavailable Block</button>
             </div>
             ${(av.unavailableBlocks || []).length ? `
               <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
                 ${av.unavailableBlocks.map((ub) => `
-                  <div class="flex-between" style="background:#fff;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;font-size:0.82rem">
+                  <div class="flex-between" style="background:#fff;border:1px solid var(--warn-border);border-radius:8px;padding:6px 10px;font-size:0.82rem">
                     <span><b>${esc(ub.date)}</b> (${esc(ub.start)}–${esc(ub.end)}) · ${esc(ub.reason || 'Unavailable')}</span>
                     <button type="button" class="bad" style="padding:3px 8px;font-size:0.74rem;min-height:28px" onclick="act.removeStaffUnavailableBlock(${selStaffId}, '${escJs(ub.id)}')">✕</button>
                   </div>
@@ -12991,7 +13397,7 @@ const act = {
   },
   shiftCalPeriod: (dir) => {
     const cur = scheduleSelectedDate || calTodayIso();
-    if (scheduleViewMode === 'week') {
+    if (scheduleViewMode === 'week' || scheduleViewMode === 'availability') {
       scheduleSelectedDate = calAddDays(cur, dir * 7);
     } else if (scheduleViewMode === 'month') {
       const [y, m] = cur.split('-').map(Number);
@@ -13001,6 +13407,39 @@ const act = {
       scheduleSelectedDate = calAddDays(cur, dir);
     }
     render();
+  },
+  setAvailAccordion: (idx) => {
+    window.__availAccordionIdx = idx;
+    const acc = document.getElementById('ebaAvailAccordion');
+    if (!acc) return;
+    acc.querySelectorAll('.avail-strip').forEach((el, i) => {
+      const on = i === idx;
+      el.classList.toggle('is-active', on);
+      el.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
+  },
+  hoverAvailAccordion: (idx) => {
+    if (window.matchMedia && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    act.setAvailAccordion(idx);
+  },
+  availAccordionKey: (e, idx, total) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      act.setAvailAccordion(idx);
+      return;
+    }
+    let next = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % total;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + total) % total;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = total - 1;
+    if (next !== null) {
+      e.preventDefault();
+      act.setAvailAccordion(next);
+      const acc = document.getElementById('ebaAvailAccordion');
+      const target = acc && acc.querySelectorAll('.avail-strip')[next];
+      if (target) target.focus();
+    }
   },
   openSlotQuickBook: safe(async (dateStr, startTime = '09:00', endTime = '12:00', staffId = null) => {
     const [staffList, clientList] = await Promise.all([api('GET', '/api/staff'), api('GET', '/api/clients')]);
@@ -13363,7 +13802,18 @@ const act = {
     });
     await act.previewRecurringSchedule();
   }),
-  openScheduleAvailabilityModal: safe(async (subTab = 'hours') => {
+  applyFindAvailPreset: (preset) => {
+    if (!activeModal || activeModal.type !== 'find_availability') return;
+    const f = activeModal.form || {};
+    if (preset === 'morning') { f.window_start = '08:00'; f.window_end = '12:00'; }
+    else if (preset === 'midday') { f.window_start = '11:00'; f.window_end = '15:00'; }
+    else if (preset === 'afterschool') { f.window_start = '14:00'; f.window_end = '18:00'; }
+    else if (preset === 'mwf') { f.days_of_week = [1, 3, 5]; }
+    else if (preset === 'tth') { f.days_of_week = [2, 4]; }
+    activeModal.form = f;
+    render();
+  },
+  openScheduleAvailabilityModal: safe(async (subTab = 'hours', staffId = null) => {
     const bundle = await api('GET', '/api/schedule/bundle');
     lastScheduleBundle = bundle;
     activeModal = {
@@ -13373,10 +13823,59 @@ const act = {
       staffList: bundle.staff || [],
       clientList: bundle.clients || [],
       config: bundle.config || { staffAvailability: {}, holidays: [] },
-      selectedStaffId: (bundle.staff && bundle.staff[0] && bundle.staff[0].id) || me.id
+      selectedStaffId: Number(staffId) || (bundle.staff && bundle.staff[0] && bundle.staff[0].id) || me.id
     };
     render();
   }),
+  applyWorkingHoursPreset: (preset) => {
+    const sets = {
+      std85: { 1: [true, '08:00', '17:00'], 2: [true, '08:00', '17:00'], 3: [true, '08:00', '17:00'], 4: [true, '08:00', '17:00'], 5: [true, '08:00', '17:00'], 6: [false, '09:00', '13:00'], 0: [false, '09:00', '13:00'] },
+      std96: { 1: [true, '09:00', '18:00'], 2: [true, '09:00', '18:00'], 3: [true, '09:00', '18:00'], 4: [true, '09:00', '18:00'], 5: [true, '09:00', '18:00'], 6: [false, '09:00', '13:00'], 0: [false, '09:00', '13:00'] },
+      four10: { 1: [true, '08:00', '18:00'], 2: [true, '08:00', '18:00'], 3: [true, '08:00', '18:00'], 4: [true, '08:00', '18:00'], 5: [false, '08:00', '12:00'], 6: [false, '09:00', '13:00'], 0: [false, '09:00', '13:00'] },
+      halfFri: { 1: [true, '08:00', '17:00'], 2: [true, '08:00', '17:00'], 3: [true, '08:00', '17:00'], 4: [true, '08:00', '17:00'], 5: [true, '08:00', '13:00'], 6: [false, '09:00', '13:00'], 0: [false, '09:00', '13:00'] }
+    };
+    const spec = sets[preset];
+    if (!spec) return;
+    for (let dow = 0; dow <= 6; dow++) {
+      const [en, s, e] = spec[dow];
+      const enEl = document.getElementById(`m_av_en_${dow}`);
+      const stEl = document.getElementById(`m_av_st_${dow}`);
+      const endEl = document.getElementById(`m_av_en_t_${dow}`);
+      if (enEl) enEl.checked = en;
+      if (stEl) stEl.value = s;
+      if (endEl) endEl.value = e;
+    }
+    act.refreshHoursBarPreview();
+  },
+  refreshHoursBarPreview: () => {
+    const span = (CAL_END_HOUR - CAL_START_HOUR) * 60;
+    let total = 0;
+    for (let dow = 0; dow <= 6; dow++) {
+      const enEl = document.getElementById(`m_av_en_${dow}`);
+      const stEl = document.getElementById(`m_av_st_${dow}`);
+      const endEl = document.getElementById(`m_av_en_t_${dow}`);
+      const bar = document.getElementById(`m_av_bar_${dow}`);
+      const hrsEl = document.getElementById(`m_av_hrs_${dow}`);
+      const on = enEl ? enEl.checked : false;
+      const sMin = calParseMin((stEl && stEl.value) || '08:00');
+      const eMin = calParseMin((endEl && endEl.value) || '17:00');
+      const hrs = on ? Math.max(0, (eMin - sMin) / 60) : 0;
+      total += hrs;
+      if (bar) {
+        const lPct = Math.max(0, Math.min(100, ((sMin - CAL_START_HOUR * 60) / span) * 100));
+        const wPct = on ? Math.max(0, Math.min(100 - lPct, ((eMin - sMin) / span) * 100)) : 0;
+        bar.style.left = `${lPct.toFixed(1)}%`;
+        bar.style.width = `${wPct.toFixed(1)}%`;
+        bar.style.opacity = on ? '1' : '0.15';
+      }
+      if (hrsEl) {
+        hrsEl.textContent = on ? `${hrs.toFixed(1)}h` : 'Off';
+        hrsEl.style.color = on ? 'var(--slate-700)' : 'var(--slate-400)';
+      }
+    }
+    const totEl = document.getElementById('m_av_total_hrs');
+    if (totEl) totEl.textContent = `${total.toFixed(1)} hrs / wk`;
+  },
   saveStaffWorkingHours: safe(async (userId) => {
     const workingHours = {};
     for (let dow = 0; dow <= 6; dow++) {
@@ -15305,6 +15804,77 @@ const act = {
     render();
   }),
   approvePlan: safe(async (id) => { await api('POST', `/api/plans/${id}/approve`); render(); }),
+  applyStoryPreset: (key) => {
+    const p = STORY_PRESETS[key];
+    if (!p) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    set('ss', p.situation);
+    set('sc', p.challenge);
+    set('sg', p.goal);
+    set('si', p.interest);
+  },
+  setStoryScene: (storyId, idx) => {
+    storyAccordionActive[storyId] = idx;
+    const acc = document.getElementById(`storyAcc_${storyId}`);
+    if (!acc) return;
+    acc.querySelectorAll('.story-strip').forEach((el, i) => {
+      const on = i === idx;
+      el.classList.toggle('is-active', on);
+      el.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
+  },
+  hoverStoryScene: (storyId, idx) => {
+    if (window.matchMedia && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    act.setStoryScene(storyId, idx);
+  },
+  storySceneKey: (e, storyId, idx, total) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      act.setStoryScene(storyId, idx);
+      return;
+    }
+    let next = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % total;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + total) % total;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = total - 1;
+    if (next !== null) {
+      e.preventDefault();
+      act.setStoryScene(storyId, next);
+      const acc = document.getElementById(`storyAcc_${storyId}`);
+      const target = acc && acc.querySelectorAll('.story-strip')[next];
+      if (target) target.focus();
+    }
+  },
+  toggleStoryViewMode: (storyId) => {
+    storyViewStyle[storyId] = (storyViewStyle[storyId] || 'accordion') === 'accordion' ? 'list' : 'accordion';
+    render();
+  },
+  openStoryReader: (storyId, startIdx = 0) => {
+    const story = storyCacheById[storyId];
+    if (!story) return;
+    activeModal = { type: 'story_reader', story, idx: Number(startIdx) || 0, dir: '' };
+    render();
+  },
+  stepStoryReader: (delta) => {
+    if (!activeModal || activeModal.type !== 'story_reader') return;
+    const sentences = (activeModal.story && activeModal.story.content && activeModal.story.content.sentences) || [];
+    const next = Math.min(Math.max(0, Number(activeModal.idx || 0) + Number(delta || 0)), Math.max(0, sentences.length - 1));
+    if (next === activeModal.idx) return;
+    activeModal.dir = delta > 0 ? 'next' : 'prev';
+    activeModal.idx = next;
+    render();
+  },
+  speakStorySentence: (text) => {
+    if (!text || typeof window === 'undefined' || !window.speechSynthesis) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(String(text));
+      utt.rate = 0.92;
+      utt.pitch = 1.02;
+      window.speechSynthesis.speak(utt);
+    } catch {}
+  },
   genStory: safe(async (id) => { await api('POST', `/api/clients/${id}/stories/generate`, { situation: val('ss'), challenge: val('sc'), goal: val('sg'), interest: val('si'), visuals: val('sv') }); render(); }),
   saveStory: safe(async (id) => {
     const cl = await api('GET', location.hash.replace('#client/', '/api/clients/'));
@@ -16608,7 +17178,75 @@ async function render() {
     else html = '<h1>View Not Found</h1><div class="card">Please select an option from the navigation menu.</div>';
     $app.innerHTML = shell(html, route === 'client' ? 'clients' : route === 'session' ? 'notes' : route);
     enhanceResponsiveTables($app);
+    bindStoryDepthStages($app);
   } catch (e) { $app.innerHTML = shell(`<div class="card err">${esc(e.message)}</div>`, ''); }
+}
+
+let storyDepthCleanups = [];
+
+function bindStoryDepthStages(root) {
+  storyDepthCleanups.forEach((fn) => { try { fn(); } catch {} });
+  storyDepthCleanups = [];
+  if (!root || typeof window === 'undefined') return;
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  if (reducedMotion || !finePointer) return;
+
+  const stages = root.querySelectorAll('[data-story-depth-stage]');
+  stages.forEach((stage) => {
+    const layers = Array.from(stage.querySelectorAll('.story-depth-layer'));
+    if (!layers.length) return;
+    let tx = 0; let ty = 0; let cx = 0; let cy = 0;
+    let rafId = 0; let lastTs = 0;
+
+    function tick(ts) {
+      if (document.visibilityState !== 'visible') { rafId = 0; return; }
+      const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.05) : 0.016;
+      lastTs = ts;
+      const k = 1 - Math.exp(-7 * dt);
+      cx += (tx - cx) * k;
+      cy += (ty - cy) * k;
+
+      for (const el of layers) {
+        const d = Number(el.dataset.depth || 0.5);
+        const pivot = d - 0.5;
+        const px = (-cx * pivot * 18).toFixed(2);
+        const py = (-cy * pivot * 14).toFixed(2);
+        el.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+      }
+
+      if (Math.hypot(tx - cx, ty - cy) > 0.003) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
+    }
+
+    const wake = () => {
+      if (!rafId && document.visibilityState === 'visible') {
+        lastTs = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const host = stage.closest('.story-strip, .story-reader-stage') || stage;
+    const onMove = (e) => {
+      const r = host.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+      ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+      wake();
+    };
+    const onLeave = () => { tx = 0; ty = 0; wake(); };
+
+    host.addEventListener('pointermove', onMove, { passive: true });
+    host.addEventListener('pointerleave', onLeave, { passive: true });
+    storyDepthCleanups.push(() => {
+      cancelAnimationFrame(rafId);
+      host.removeEventListener('pointermove', onMove);
+      host.removeEventListener('pointerleave', onLeave);
+    });
+  });
 }
 
 window.addEventListener('hashchange', render);

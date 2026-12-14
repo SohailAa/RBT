@@ -2404,6 +2404,26 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      supCssFresh.includes('.eba-acc-panel.is-active'),
      'Signature Web Effects: Before/After Hero, scroll Exploded View with SVG callouts, reduced-motion fallbacks, and Pitch Deck Pillar Accordion verified');
 
+  // Verify Social Stories Studio (#07 Scene Accordion, #09 2.5D Depth Parallax, Choreograph Reader) & Availabilities Studio (#07 Clinician Capacity Accordion, 7-Day Matrix, Wave Matcher)
+  const serverJsFresh = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  ok(supAppJsFresh.includes('renderStoryDepthSceneSvg') &&
+     supAppJsFresh.includes('data-story-depth-stage') &&
+     supAppJsFresh.includes('bindStoryDepthStages') &&
+     supAppJsFresh.includes('openStoryReader') &&
+     supAppJsFresh.includes('applyStoryPreset') &&
+     supAppJsFresh.includes('id="ebaAvailAccordion"') &&
+     supAppJsFresh.includes('setAvailAccordion') &&
+     supAppJsFresh.includes('applyFindAvailPreset') &&
+     supAppJsFresh.includes('applyWorkingHoursPreset') &&
+     supCssFresh.includes('.story-accordion') &&
+     supCssFresh.includes('.story-depth-stage') &&
+     supCssFresh.includes('.avail-accordion') &&
+     supCssFresh.includes('.avail-week-matrix') &&
+     supCssFresh.includes('@keyframes availWaveIn') &&
+     serverJsFresh.includes('BCBA Approved Social Story') &&
+     serverJsFresh.includes('Show all pages'),
+     'Social Stories & Availabilities Studio: #07 Scene & Clinician Accordions, #09 2.5D Depth Parallax, Directional Reader, 7-Day Availability Matrix & Caregiver Storybook verified');
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);
