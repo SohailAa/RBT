@@ -2188,28 +2188,44 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      latestStyleCssText.includes('.cal-agenda-loc'),
      'Frontend defaults RBT login to #schedule, puts My Schedule first in NAV.RBT, displays client/location/address/meeting point, and exposes schedule delete buttons');
 
-  // 13. Low-Visibility Automatic RBT Drive-Time Compensation (BCBA-Only Default, Auto-Calc, Overrides & Multi-Tenant Isolation)
+  // 13. Sequential Inter-Client Drive-Time Compensation (Strict <=60m Rule, Role Scoping, RBT Read-Only Self-View, Overrides & Multi-Tenant Isolation)
   const oDt = await login('owner@eba.test');
   const aDt = await login('admin@eba.test');
-  const dtRbtBlocked = await r('GET', '/api/schedule/drive-time');
+  const dtRbtSelf = await r('GET', '/api/schedule/drive-time');
   const dtParentBlocked = await p('GET', '/api/schedule/drive-time');
-  const dtOwnerBlockedDef = await oDt('GET', '/api/schedule/drive-time');
-  const dtAdminBlockedDef = await aDt('GET', '/api/schedule/drive-time');
+  const dtOwnerAllowedDef = await oDt('GET', '/api/schedule/drive-time');
+  const dtAdminAllowedDef = await aDt('GET', '/api/schedule/drive-time');
   const dtRbtSetBlocked = await r('PUT', '/api/schedule/drive-time/settings', { hourly_rate: 99 });
+  const dtRbtOvBlocked = await r('PUT', '/api/schedule/drive-time/override', { segment_key: '1:1->2', minutes: 60 });
+  const dtRbtAppBlocked = await r('POST', '/api/schedule/drive-time/approve-all', {});
   const dtRbtCsvBlocked = await r('GET', '/api/schedule/drive-time/export-csv');
   const bcbaBundleDt = await b('GET', '/api/schedule/bundle');
-  ok(dtRbtBlocked.s === 403 &&
+  const rbtDashDt = await r('GET', '/api/dashboard');
+  ok(dtRbtSelf.s === 200 &&
+     dtRbtSelf.j.readOnly === true &&
+     dtRbtSelf.j.canManage === false &&
      dtParentBlocked.s === 403 &&
-     dtOwnerBlockedDef.s === 403 &&
-     dtAdminBlockedDef.s === 403 &&
+     dtOwnerAllowedDef.s === 200 &&
+     dtOwnerAllowedDef.j.canManage === true &&
+     dtAdminAllowedDef.s === 200 &&
+     dtAdminAllowedDef.j.canManage === true &&
      dtRbtSetBlocked.s === 403 &&
+     dtRbtOvBlocked.s === 403 &&
+     dtRbtAppBlocked.s === 403 &&
      dtRbtCsvBlocked.s === 403 &&
-     rbtBundleRes.j.canViewDriveTime === false &&
-     bcbaBundleDt.j.canViewDriveTime === true,
-     'Drive-Time RBAC (Low Visibility): Strictly BCBA-only by default — RBTs, Parents, Owners & Admins blocked (403) and hidden from RBT schedule bundle');
+     rbtBundleRes.j.canViewDriveTime === true &&
+     rbtBundleRes.j.canManageDriveTime === false &&
+     Array.isArray(rbtBundleRes.j.driveSegments) &&
+     bcbaBundleDt.j.canViewDriveTime === true &&
+     bcbaBundleDt.j.canManageDriveTime === true &&
+     rbtDashDt.s === 200 &&
+     rbtDashDt.j.rbtKpi.canViewDriveTime === true &&
+     Array.isArray(rbtDashDt.j.rbtKpi.driveSegments),
+     'Sequential Drive-Time RBAC: Owner/Admin/BCBA manage, RBT gets read-only self-view (403 on all writes/CSV), Parent strictly 403, and bundle/dashboard expose driveSegments');
 
-  // Schedule two same-day inter-client appointments for RBT (30m scheduled gap between Home A & Home B) + Clinic->Clinic + Telehealth controls
-  const rbtStaffId = ((bcbaBundleDt.j.staff || []).find((s) => s.role === 'RBT') || { id: 4 }).id;
+  // Schedule sequential pair (30m gap -> PAID) + non-sequential split-shift leg (180m gap -> UNPAID) + Clinic->Clinic & Telehealth controls
+  const rbtStaffId = ((bcbaBundleDt.j.staff || []).find((s) => s.role === 'RBT' && s.email === 'rbt@eba.test') || (bcbaBundleDt.j.staff || []).find((s) => s.role === 'RBT') || { id: 4 }).id;
+  const otherRbtStaff = (bcbaBundleDt.j.staff || []).find((s) => s.role === 'RBT' && s.id !== rbtStaffId) || { id: 9999 };
   const dtDate = '2027-09-14';
   const dtLeg1 = await b('POST', '/api/appointments', {
     client_id: 1,
@@ -2226,6 +2242,15 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     end: `${dtDate}T13:30`,
     setting: 'Home',
     address: '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704'
+  });
+  // 180-minute midday split-shift break (13:30 -> 16:30): MUST NOT be compensated under strict <=60m sequential rule
+  const dtLeg3 = await b('POST', '/api/appointments', {
+    client_id: 1,
+    user_id: rbtStaffId,
+    start: `${dtDate}T16:30`,
+    end: `${dtDate}T18:00`,
+    setting: 'Home',
+    address: '412 Maple Grove Ave, Springfield, IL 62704'
   });
   // Same-day same-clinic pair (should create ZERO drive legs) & Telehealth pair (should create ZERO drive legs)
   const dtSameDate = '2027-09-15';
@@ -2256,18 +2281,27 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 
   const dtRep = await b('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}`);
   const dtSeg = (dtRep.j.segments || [])[0];
+  // RBT attempting to peek at another RBT's user_id must still receive ONLY their own segments in read-only mode
+  const dtRbtScoped = await r('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}&user_id=${otherRbtStaff.id}`);
   ok(dtRep.s === 200 &&
      dtRep.j.segments.length === 1 &&
+     dtRep.j.skippedNonSequentialCount === 1 &&
      dtSeg.from_appointment_id === dtLeg1.j.id &&
      dtSeg.to_appointment_id === dtLeg2.j.id &&
+     dtSeg.is_sequential === true &&
      dtSeg.gap_min === 30 &&
      dtSeg.auto_minutes === 30 &&
      dtSeg.paid_minutes === 30 &&
      dtSeg.hourly_rate === 20 &&
      dtSeg.drive_pay === 10 &&
      dtSeg.total_pay === 10 &&
-     dtRep.j.totals.totalCompensation === 10,
-     'Automatic Drive-Time Calc: Detects 30m inter-client transit ($10.00 @ $20/hr) and ignores same-clinic & telehealth transitions');
+     dtRep.j.totals.totalCompensation === 10 &&
+     dtRbtScoped.s === 200 &&
+     dtRbtScoped.j.readOnly === true &&
+     dtRbtScoped.j.segments.length === 1 &&
+     dtRbtScoped.j.segments[0].user_id === rbtStaffId &&
+     dtRbtScoped.j.rbtStaff.every((st) => st.id === rbtStaffId),
+     'Strict Sequential Drive Calc: Pays 30m sequential transit ($10.00 @ $20/hr), skips 180m split-shift break (skippedNonSequentialCount=1), ignores same-clinic/telehealth, and scopes RBT self-view strictly to own ID');
 
   // BCBA adjusts drive minutes + logs miles + approves, verifies totals & CSV export
   const dtOv = await b('PUT', '/api/schedule/drive-time/override', {
@@ -2293,30 +2327,41 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      dtCsv.j.csv.includes('Verified via Google Maps route'),
      'BCBA Drive-Time Override & CSV Export: Adjusts minutes (24m = $8.00) + mileage (10 mi = $6.70 -> $14.70 total), marks approved, and exports payroll CSV');
 
-  // Verify settings enforce permanent RBT/Parent block even if passed in allowed_roles, while allowing optional OWNER opt-in
+  // Verify settings never allow RBT/Parent into allowed_roles (management), support toggling rbt_self_view & role opt-out, and enforce multi-tenant isolation
   const dtSetOpt = await b('PUT', '/api/schedule/drive-time/settings', {
     hourly_rate: 22,
+    rbt_self_view: false,
     allowed_roles: ['BCBA', 'RBT', 'PARENT', 'OWNER']
   });
-  const dtRbtStill403 = await r('GET', '/api/schedule/drive-time');
+  const dtRbtDisabled403 = await r('GET', '/api/schedule/drive-time');
+  const dtAdminRemoved403 = await aDt('GET', '/api/schedule/drive-time');
   const dtOwnerAllowed = await oDt('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}`);
-  await b('PUT', '/api/schedule/drive-time/settings', { hourly_rate: 20, allowed_roles: ['BCBA'] });
-  const dtOwnerReblocked = await oDt('GET', '/api/schedule/drive-time');
+  // Restore defaults
+  await b('PUT', '/api/schedule/drive-time/settings', {
+    hourly_rate: 20,
+    rbt_self_view: true,
+    allowed_roles: ['BCBA', 'OWNER', 'ADMIN']
+  });
+  const dtRbtRestored = await r('GET', '/api/schedule/drive-time');
+  const dtAdminRestored = await aDt('GET', '/api/schedule/drive-time');
   // Multi-tenant isolation: Clinic #2 BCBA sees zero Clinic #1 drive segments
   const dtClinic2Bcba = await bcba2('GET', `/api/schedule/drive-time?start=${dtDate}&end=${dtSameDate}`);
   ok(dtSetOpt.s === 200 &&
      !dtSetOpt.j.settings.allowed_roles.includes('RBT') &&
      !dtSetOpt.j.settings.allowed_roles.includes('PARENT') &&
-     dtRbtStill403.s === 403 &&
+     dtRbtDisabled403.s === 403 &&
+     dtAdminRemoved403.s === 403 &&
      dtOwnerAllowed.s === 200 &&
-     dtOwnerReblocked.s === 403 &&
+     dtRbtRestored.s === 200 &&
+     dtAdminRestored.s === 200 &&
      dtClinic2Bcba.s === 200 &&
      dtClinic2Bcba.j.segments.length === 0,
-     'Drive-Time Privacy & Tenant Isolation: RBTs/Parents can never be granted access, Owner opt-in/out works cleanly, and Clinic #2 BCBA sees 0 Clinic #1 legs');
+     'Drive-Time Role Controls & Tenant Isolation: RBT/Parent can never manage, rbt_self_view & role toggles work cleanly, and Clinic #2 BCBA sees 0 Clinic #1 legs');
 
-  // Clean up test appointments & verify low-visibility frontend markers
+  // Clean up test appointments & verify editorial inline drive-time frontend markers
   await b('DELETE', `/api/appointments/${dtLeg1.j.id}`);
   await b('DELETE', `/api/appointments/${dtLeg2.j.id}`);
+  await b('DELETE', `/api/appointments/${dtLeg3.j.id}`);
   await b('DELETE', `/api/appointments/${dtClinic1.j.id}`);
   await b('DELETE', `/api/appointments/${dtClinic2.j.id}`);
   await b('DELETE', `/api/appointments/${dtTele.j.id}`);
@@ -2324,12 +2369,20 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const dtCssFresh = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
   const dtUnsafeOnclick = (dtAppJsFresh.match(/onclick="[^"]*'\$\{esc\((?!JSON\.stringify)[^)]+\)\}'[^"]*"/g) || []).length;
   ok(dtAppJsFresh.includes('canViewDriveTime') &&
+     dtAppJsFresh.includes('renderSequentialDriveConnector') &&
+     dtAppJsFresh.includes('seq-drive-connector') &&
+     dtAppJsFresh.includes('cal-ev-drive-bridge') &&
+     dtAppJsFresh.includes('cal-drive-hdr-btn') &&
      dtAppJsFresh.includes('cal-drive-quiet-btn') &&
+     dtAppJsFresh.includes('setDriveTimeTab') &&
+     dtAppJsFresh.includes('dt_vis_rbt_self') &&
      dtAppJsFresh.includes('openDriveTimeModal') &&
      dtAppJsFresh.includes('exportDriveTimeCsv') &&
+     dtCssFresh.includes('.seq-drive-connector') &&
+     dtCssFresh.includes('.cal-ev-drive-bridge') &&
      dtCssFresh.includes('.cal-drive-quiet-btn') &&
      dtUnsafeOnclick === 0,
-     'Low-Visibility Drive-Time UI: Quiet calendar legend trigger gated by canViewDriveTime, BCBA modal & CSV export present, and zero unsafe inline onclick');
+     'Sequential Drive-Time UI: Inline transit connectors, time-grid bridge, editorial modal with RBT self-view toggle, CSV export, and zero unsafe inline onclick');
 
   // 14. BCBA View of RBT Schedules (Green), Supervision Overlap Attendance & Real-Time RBT Account Sync
   const supBundleBcba = await b('GET', '/api/schedule/bundle');

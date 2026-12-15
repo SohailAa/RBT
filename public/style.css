@@ -4166,6 +4166,12 @@ html, body, #app, .layout {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rbt-sched-actions button {
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .rbt-mini-week {
@@ -4561,13 +4567,13 @@ html, body, #app, .layout {
   color: #ffffff;
 }
 
-/* Low-visibility BCBA-only Drive Time trigger tucked quietly into calendar legend */
+/* Subtle Drive Time trigger in calendar legend & header */
 .cal-drive-quiet-btn {
   margin-left: auto;
   background: transparent !important;
-  color: var(--slate-500) !important;
-  border: 1px dashed #cbd5e1 !important;
-  border-radius: 7px !important;
+  color: #6b6860 !important;
+  border: 1px dashed #d6d1c6 !important;
+  border-radius: 6px !important;
   padding: 2px 9px !important;
   min-height: 24px !important;
   font-size: 0.72rem !important;
@@ -4577,9 +4583,268 @@ html, body, #app, .layout {
 }
 
 .cal-drive-quiet-btn:hover {
-  color: var(--primary-dark) !important;
-  border-color: var(--primary) !important;
-  background: #f0fdfa !important;
+  color: #0f5c5c !important;
+  border-color: #0f5c5c !important;
+  background: #faf8f4 !important;
+}
+
+.cal-drive-hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  color: #191815;
+  border: 1px solid #d6d1c6;
+  border-radius: 7px;
+  padding: 6px 12px;
+  min-height: 36px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.cal-drive-hdr-btn:hover {
+  background: #faf8f4;
+  border-color: #0f5c5c;
+  color: #0f5c5c;
+}
+
+.cal-drive-hdr-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #0f5c5c;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inline Sequential Drive-Time Transit Connector (Dashboard & Schedule Agenda) */
+.seq-drive-connector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  margin: 4px 12px;
+  background: #faf8f4;
+  border: 1px dashed #d6d1c6;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.seq-drive-connector:hover {
+  background: #f3f1ea;
+  border-color: #0f5c5c;
+}
+
+.seq-drive-connector.is-agenda {
+  margin: -2px 0 10px;
+}
+
+.seq-drive-connector.is-excluded {
+  opacity: 0.62;
+  background: #fcfbf9;
+}
+
+.seq-drive-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.seq-drive-stem {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #dcd6ca;
+  color: #0f5c5c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.seq-drive-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.seq-drive-primary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #191815;
+}
+
+.seq-drive-metric {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #0f5c5c;
+  font-variant-numeric: tabular-nums;
+}
+
+.seq-drive-route {
+  font-size: 0.72rem;
+  color: #6b6860;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seq-drive-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.seq-drive-unpaid-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  margin: 4px 12px;
+  background: #fcfbf8;
+  border: 1px solid #efeae0;
+  border-radius: 7px;
+  font-size: 0.72rem;
+  color: #78746a;
+}
+
+.seq-drive-unpaid-note.is-agenda {
+  margin: -2px 0 10px;
+}
+
+/* Subtle Sequential Drive Bridge on Calendar Time-Grid */
+.cal-ev-drive-bridge {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 6px;
+  background: rgba(15, 92, 92, 0.055);
+  border: 1px dashed rgba(15, 92, 92, 0.34);
+  border-radius: 6px;
+  color: #0f5c5c;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.cal-ev-drive-bridge:hover {
+  background: rgba(15, 92, 92, 0.11);
+  border-color: #0f5c5c;
+}
+
+/* Owner / Admin Quiet Drive-Time Summary Bar */
+.dt-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: #ffffff;
+  border: 1px solid #e6e1d6;
+  border-radius: var(--radius-lg);
+}
+
+.dt-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dt-summary-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #191815;
+}
+
+.dt-summary-meta {
+  font-size: 0.78rem;
+  color: #6b6860;
+}
+
+.dt-summary-nums {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #0f5c5c;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Drive-Time Modal Swiss-Editorial Elements */
+.dt-tab-bar {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  background: #f5f2ec;
+  border: 1px solid #e6e1d6;
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.dt-tab-btn {
+  background: transparent;
+  color: #57534e;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 12px;
+  min-height: 30px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dt-tab-btn.active {
+  background: #ffffff;
+  color: #191815;
+  border-color: #ded8cc;
+  box-shadow: 0 1px 2px rgba(25, 24, 21, 0.04);
+}
+
+.dt-filter-bar {
+  background: #faf8f4;
+  border: 1px solid #e6e1d6;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.dt-policy-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: #57534e;
+  background: #faf8f4;
+  border: 1px solid #e6e1d6;
+  border-radius: 6px;
+  padding: 3px 9px;
 }
 
 .dt-kpi-grid {
@@ -4590,8 +4855,8 @@ html, body, #app, .layout {
 }
 
 .dt-kpi-box {
-  background: #f8fafc;
-  border: 1px solid var(--slate-200);
+  background: #faf8f4;
+  border: 1px solid #e6e1d6;
   border-radius: 10px;
   padding: 9px 11px;
 }
@@ -4600,34 +4865,67 @@ html, body, #app, .layout {
   font-size: 0.69rem;
   font-weight: 700;
   text-transform: uppercase;
-  color: var(--slate-500);
+  color: #6b6860;
 }
 
 .dt-kpi-val {
   font-family: var(--font-mono);
   font-size: 1.08rem;
-  font-weight: 800;
-  color: var(--slate-900);
+  font-weight: 700;
+  color: #191815;
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
 
 .dt-leg-card {
-  border: 1px solid var(--slate-200);
+  border: 1px solid #e6e1d6;
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 11px 14px;
   background: #ffffff;
   margin-bottom: 8px;
 }
 
 .dt-leg-card.is-excluded {
-  opacity: 0.64;
-  background: #f8fafc;
+  opacity: 0.62;
+  background: #faf8f4;
+}
+
+.dt-leg-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid #efeae0;
+}
+
+.rbt-mini-day .day-dot.is-drive {
+  background: #15803d;
 }
 
 @media (max-width: 700px) {
   .dt-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .seq-drive-connector {
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 4px 8px;
+  }
+  .seq-drive-connector.is-agenda {
+    margin: -2px 0 10px;
+  }
+  .seq-drive-route {
+    white-space: normal;
+  }
+  .seq-drive-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .seq-drive-unpaid-note {
+    margin: 4px 8px;
+    flex-wrap: wrap;
   }
 }
 

@@ -1663,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_6';
+const EBA_CLIENT_BUILD = '20261214_7';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -2288,6 +2288,8 @@ function renderOwnerKpi(d) {
   const prog = bcba.clientProgress || {};
   const beh = bcba.behaviorPatterns || {};
   const sup = d.supervision || {};
+  const dt = d.driveTimeSummary || {};
+  const dtTot = dt.totals || {};
 
   return `
   <!-- Unified 4-Column Business Metric Strip -->
@@ -2313,6 +2315,20 @@ function renderOwnerKpi(d) {
       <div class="kpi-metric-foot"><b>${pipe.overallBurnPct || 0}%</b> of ${pipe.totalAuthorizedUnits || 0} units used →</div>
     </div>
   </div>
+
+  ${dt.canView ? `
+  <div class="dt-summary-strip">
+    <div class="dt-summary-left">
+      <span class="kpi-dot ${dt.enabled !== false ? 'is-pri' : ''}"></span>
+      <div>
+        <div class="dt-summary-title">Sequential Drive-Time Compensation (MTD)</div>
+        <div class="dt-summary-meta">Auto-detected inter-client drives (gap ≤ ${dt.maxGapMin || 60}m${dt.includeSplitShift ? '' : ' · split shifts excluded'})</div>
+      </div>
+      <span class="dt-summary-nums">${dtTot.activeLegs || 0} leg${(dtTot.activeLegs || 0) === 1 ? '' : 's'} · ${dtTot.totalMinutes || 0}m · $${Number(dtTot.totalCompensation || 0).toFixed(2)}</span>
+    </div>
+    <button type="button" class="sec" style="padding:5px 12px;font-size:0.78rem;min-height:32px" onclick="act.openDriveTimeModal()">${dt.canManage ? 'Review & Export Payroll →' : 'View Drive Ledger →'}</button>
+  </div>
+  ` : ''}
 
   <!-- BCBA Clinical Quality & Caseload Performance -->
   <div class="card">
@@ -2861,6 +2877,13 @@ function renderRbtKpi(d) {
   const activeDayLabel = activeDay === localTodayIso ? `Today · ${activeDayFormatted}` : activeDayFormatted;
   const dayItems = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || defaultDayIso) === activeDay);
   const targetRbtId = rbt.rbtId || (me && me.id) || null;
+  const driveSegments = Array.isArray(rbt.driveSegments) ? rbt.driveSegments : [];
+  const driveSummary = rbt.driveSummary || null;
+  const canViewDriveTime = Boolean(rbt.canViewDriveTime);
+  const canManageDriveTime = Boolean(rbt.canManageDriveTime);
+  const driveCfg = driveSummary
+    ? { max_auto_gap_min: driveSummary.maxGapMin || 60, include_split_shift_allowance: Boolean(driveSummary.includeSplitShift) }
+    : { max_auto_gap_min: 60, include_split_shift_allowance: false };
   const trialTarget = (reqs.requiredTrialsPerSession || 25) * Math.max(1, tasks.length);
   const completedCount = tasks.filter((t) => t.status === 'Completed').length;
   const inProgressCount = tasks.filter((t) => t.status === 'In Session').length;
@@ -2875,6 +2898,7 @@ function renderRbtKpi(d) {
         <span class="rbt-sched-date-meta">${esc(activeDayLabel)} · ${dayItems.length} session${dayItems.length === 1 ? '' : 's'}</span>
       </div>
       <div class="rbt-sched-actions">
+        ${canViewDriveTime ? `<button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.openDriveTimeModal()">${canManageDriveTime ? 'Drive Comp' : 'My Drive Comp'}${driveSummary && driveSummary.totalCompensation > 0 ? ` · $${Number(driveSummary.totalCompensation).toFixed(2)}` : ''}</button>` : ''}
         <button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.openSlotQuickBook('${escJs(activeDay)}','09:00','12:00',${targetRbtId || 'null'})">+ Book</button>
         <button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.setCalDate('${escJs(activeDay)}','day');go('schedule')">Full calendar →</button>
       </div>
@@ -2884,22 +2908,27 @@ function renderRbtKpi(d) {
       ${weekDates.map((dStr) => {
         const cnt = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || defaultDayIso) === dStr).length;
         const hasBcba = weekSched.some((x) => (x.date || String(x.start || '').slice(0, 10) || defaultDayIso) === dStr && x.bcba_attending);
+        const dayDrives = driveSegments.filter((s) => s.date === dStr && s.status !== 'excluded').length;
         const isToday = dStr === localTodayIso;
         const isActive = dStr === activeDay;
         return `
-          <button type="button" role="tab" aria-selected="${isActive}" class="rbt-mini-day ${isActive ? 'active' : ''} ${isToday ? 'is-today' : ''}" onclick="act.setRbtDashDate('${escJs(dStr)}')" title="${isToday ? 'Today' : dStr} (${cnt} session${cnt === 1 ? '' : 's'})">
+          <button type="button" role="tab" aria-selected="${isActive}" class="rbt-mini-day ${isActive ? 'active' : ''} ${isToday ? 'is-today' : ''}" onclick="act.setRbtDashDate('${escJs(dStr)}')" title="${isToday ? 'Today' : dStr} (${cnt} session${cnt === 1 ? '' : 's'}${dayDrives ? ` · ${dayDrives} paid drive${dayDrives === 1 ? '' : 's'}` : ''})">
             <span class="day-dow">${CAL_DOW_SHORT[calWeekday(dStr)]}</span>
             <span class="day-num">${Number(dStr.slice(8, 10))}</span>
             <span class="day-dots" aria-hidden="true">
               ${cnt > 0 ? '<span class="day-dot"></span>' : ''}
               ${hasBcba ? '<span class="day-dot is-bcba"></span>' : ''}
+              ${dayDrives > 0 ? '<span class="day-dot is-drive"></span>' : ''}
             </span>
           </button>`;
       }).join('')}
     </div>
 
     <div class="rbt-mini-sched-list">
-      ${dayItems.length ? dayItems.map((t) => {
+      ${dayItems.length ? dayItems.map((t, idx) => {
+        const connectorHtml = (idx > 0 && canViewDriveTime)
+          ? renderSequentialDriveConnector(dayItems[idx - 1], t, driveSegments, driveCfg, false)
+          : '';
         const sHm = String(t.start || '').slice(11, 16);
         const eHm = String(t.end || '').slice(11, 16);
         const timeTxt = (sHm && eHm) ? `${calFmt12(sHm)} – ${calFmt12(eHm)}` : (t.timeWindow || '');
@@ -2910,7 +2939,7 @@ function renderRbtKpi(d) {
         const mapHref = t.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.address)}` : '';
         const canDel = t.note_status !== 'signed';
         const statusDotCls = t.status === 'Completed' ? 'is-ok' : (t.status === 'In Session' ? 'is-pri' : '');
-        return `
+        return `${connectorHtml}
           <div class="rbt-mini-sched-row" onclick="act.openAppointmentDetailModal(${t.appointmentId})">
             <div class="rbt-sched-time-col">
               <span class="rbt-sched-time-range">${esc(timeTxt)}</span>
@@ -3033,6 +3062,8 @@ function renderAdminKpi(d) {
   const unstarted = disc.unstartedList || [];
   const bill = admin.billingAndClaims || {};
   const authsAtRisk = bill.authorizationsAtRisk || [];
+  const dt = d.driveTimeSummary || {};
+  const dtTot = dt.totals || {};
 
   return `
   <!-- Quiet Operations Action Bar -->
@@ -3044,6 +3075,7 @@ function renderAdminKpi(d) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="ok" style="padding:6px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal()">+ Schedule RBT Session</button>
+        ${dt.canView ? `<button class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="act.openDriveTimeModal()">Drive-Time Payroll${dtTot.totalCompensation ? ` · $${Number(dtTot.totalCompensation).toFixed(2)}` : ''}</button>` : ''}
         <button class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="go('schedule')">Open Full Schedule</button>
         <button class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="go('notes')">Open Notes & Claims →</button>
       </div>
@@ -5329,7 +5361,78 @@ function calBuildBcbaOverlapBlock(ev) {
   };
 }
 
-function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true, expandBcbaOverlaps = true }) {
+function renderSequentialDriveConnector(prevAppt, nextAppt, driveSegments = [], driveCfg = null, isAgenda = false) {
+  if (!prevAppt || !nextAppt) return '';
+  const prevId = Number(prevAppt.appointmentId || prevAppt.id);
+  const nextId = Number(nextAppt.appointmentId || nextAppt.id);
+  const seg = (driveSegments || []).find((s) => Number(s.from_appointment_id) === prevId && Number(s.to_appointment_id) === nextId);
+  const clsExtra = isAgenda ? ' is-agenda' : '';
+
+  if (seg) {
+    const isExcl = seg.status === 'excluded';
+    const isApp = seg.status === 'approved';
+    const routeHref = (seg.from_address && seg.to_address)
+      ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(seg.from_address)}&destination=${encodeURIComponent(seg.to_address)}`
+      : '';
+    const statusDot = isApp ? 'is-ok' : (isExcl ? '' : 'is-pri');
+    const statusLbl = isApp ? 'Approved' : (isExcl ? 'Excluded' : 'Auto');
+    const routeSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>`;
+    const fromLbl = seg.from_location || seg.from_client || 'Previous site';
+    const toLbl = seg.to_location || seg.to_client || 'Next site';
+    return `
+      <div class="seq-drive-connector${clsExtra}${isExcl ? ' is-excluded' : ''}"
+           onclick="act.openDriveTimeModal('ledger',{start:'${escJs(seg.date)}',end:'${escJs(seg.date)}',user_id:${Number(seg.user_id) || 'null'}})"
+           title="Sequential inter-client drive — click to review drive-time compensation">
+        <div class="seq-drive-left">
+          <span class="seq-drive-stem">${routeSvg}</span>
+          <div class="seq-drive-text">
+            <div class="seq-drive-primary">
+              <span>Sequential Drive</span>
+              <span class="seq-drive-metric">${isExcl ? 'Excluded ($0.00)' : `${seg.paid_minutes}m paid · $${Number(seg.total_pay || 0).toFixed(2)}`}</span>
+              ${!isExcl && seg.miles > 0 ? `<span style="font-family:var(--font-mono);font-size:0.71rem;color:#6b6860">+ ${seg.miles} mi</span>` : ''}
+            </div>
+            <div class="seq-drive-route">${esc(fromLbl)} → ${esc(toLbl)} · ${calFmt12(seg.from_end)} – ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</div>
+          </div>
+        </div>
+        <div class="seq-drive-right">
+          <span class="rbt-sched-status"><span class="kpi-dot ${statusDot}"></span>${statusLbl}</span>
+          ${routeHref ? `<a class="rbt-sched-dir-link" href="${routeHref}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Route ↗</a>` : ''}
+        </div>
+      </div>`;
+  }
+
+  // Quietly clarify when a midday split-shift break exceeds the sequential threshold
+  const prevUid = Number(prevAppt.userId || prevAppt.user_id || 0);
+  const nextUid = Number(nextAppt.userId || nextAppt.user_id || 0);
+  if (!prevUid || prevUid !== nextUid) return '';
+  const prevDate = prevAppt.date || String(prevAppt.start || '').slice(0, 10);
+  const nextDate = nextAppt.date || String(nextAppt.start || '').slice(0, 10);
+  if (!prevDate || prevDate !== nextDate) return '';
+  const prevSt = String(prevAppt.derived_status || prevAppt.status || '').toLowerCase();
+  const nextSt = String(nextAppt.derived_status || nextAppt.status || '').toLowerCase();
+  if (['cancelled', 'paused'].includes(prevSt) || ['cancelled', 'paused'].includes(nextSt)) return '';
+  if (prevAppt.setting === 'Telehealth' || nextAppt.setting === 'Telehealth') return '';
+  const normAddr = (s) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const a1 = normAddr(prevAppt.address);
+  const a2 = normAddr(nextAppt.address);
+  if (a1 && a2 && a1 === a2) return '';
+  if (!a1 && !a2 && prevAppt.setting === 'Clinic' && nextAppt.setting === 'Clinic') return '';
+  const prevEndHm = String(prevAppt.end || '').slice(11, 16);
+  const nextStartHm = String(nextAppt.start || '').slice(11, 16);
+  const gapMin = calParseMin(nextStartHm) - calParseMin(prevEndHm);
+  const maxGap = Number((driveCfg && driveCfg.max_auto_gap_min) || 60);
+  if (gapMin <= maxGap || (driveCfg && driveCfg.include_split_shift_allowance)) return '';
+  const hrs = Math.floor(gapMin / 60);
+  const rem = gapMin % 60;
+  const gapTxt = hrs > 0 ? (rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`) : `${gapMin}m`;
+  return `
+    <div class="seq-drive-unpaid-note${clsExtra}">
+      <span>Non-sequential break (${gapTxt} gap &gt; ${maxGap}m sequential limit)</span>
+      <span>Drive time unpaid</span>
+    </div>`;
+}
+
+function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true, expandBcbaOverlaps = true, driveSegments = [] }) {
   const dow = String(calWeekday(dateStr));
   const wh = staffAvail && staffAvail.workingHours ? staffAvail.workingHours[dow] : null;
   const whStartMin = wh && wh.enabled ? calParseMin(wh.start) : null;
@@ -5438,7 +5541,31 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
       </div>`;
   }).join('');
 
-  return `<div class="cal-day-col">${slotsHtml.join('')}${unavailHtml}${nowLineHtml}${eventsHtml}</div>`;
+  const renderedIds = new Set((events || []).map((ev) => Number(ev.id)));
+  const driveBridgesHtml = (driveSegments || [])
+    .filter((s) => s.date === dateStr && s.status !== 'excluded' && renderedIds.has(Number(s.from_appointment_id)) && renderedIds.has(Number(s.to_appointment_id)))
+    .map((s) => {
+      const sMin = calParseMin(s.from_end);
+      const eMin = calParseMin(s.to_start);
+      if (sMin < CAL_START_HOUR * 60 || sMin > CAL_END_HOUR * 60) return '';
+      let topPx = ((sMin - CAL_START_HOUR * 60) / 60) * CAL_HOUR_PX + 1;
+      let htPx = 19;
+      if (eMin > sMin) {
+        htPx = Math.max(19, ((Math.min(CAL_END_HOUR * 60, eMin) - sMin) / 60) * CAL_HOUR_PX - 2);
+      } else {
+        topPx = Math.max(2, topPx - 10);
+      }
+      const tip = `Sequential Drive (${s.staff_name}): ${s.from_client} → ${s.to_client} · ${s.paid_minutes}m paid · $${Number(s.total_pay || 0).toFixed(2)}`;
+      return `
+        <div class="cal-ev-drive-bridge"
+             style="top:${topPx}px;height:${htPx}px"
+             onclick="event.stopPropagation();act.openDriveTimeModal('ledger',{start:'${escJs(s.date)}',end:'${escJs(s.date)}',user_id:${Number(s.user_id) || 'null'}})"
+             title="${esc(tip)}">
+          <span>Drive · ${s.paid_minutes}m · $${Number(s.total_pay || 0).toFixed(2)}</span>
+        </div>`;
+    }).join('');
+
+  return `<div class="cal-day-col">${slotsHtml.join('')}${unavailHtml}${nowLineHtml}${driveBridgesHtml}${eventsHtml}</div>`;
 }
 
 function calRenderAgendaCard(x) {
@@ -5530,6 +5657,11 @@ async function scheduleView() {
   const notifications = bundle.notifications || [];
   const canManage = Boolean(bundle.canManageAgency);
   const canViewDriveTime = Boolean(bundle.canViewDriveTime);
+  const canManageDriveTime = Boolean(bundle.canManageDriveTime);
+  const driveSegments = Array.isArray(bundle.driveSegments) ? bundle.driveSegments : [];
+  const driveCfg = bundle.driveTimeConfig || null;
+  const activeDriveSegments = driveSegments.filter((s) => s.status !== 'excluded');
+  const activeDriveTotalPay = activeDriveSegments.reduce((sum, s) => sum + (Number(s.total_pay) || 0), 0);
   const canBook = ['BCBA', 'RBT', 'OWNER', 'ADMIN'].includes(me.role);
   const todayIso = calTodayIso();
 
@@ -5703,7 +5835,8 @@ async function scheduleView() {
               slotStaffId: focusStaffId || (me.role === 'RBT' ? me.id : null),
               canBook,
               isToday: focusDate === todayIso,
-              showStaffName: me.role !== 'RBT'
+              showStaffName: me.role !== 'RBT',
+              driveSegments: canViewDriveTime ? driveSegments : []
             })}
           </div>
         </div>`;
@@ -5719,7 +5852,7 @@ async function scheduleView() {
           </div>
           ${dayHolidays.length ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:8px 10px;border-radius:8px;font-size:0.8rem;font-weight:700;margin-bottom:10px">${dayHolidays.map((h) => esc(h.label)).join(' · ')}</div>` : ''}
           ${dayAppts.length
-            ? dayAppts.map((x) => calRenderAgendaCard(x)).join('')
+            ? dayAppts.map((x, idx) => `${idx > 0 && canViewDriveTime ? renderSequentialDriveConnector(dayAppts[idx - 1], x, driveSegments, driveCfg, true) : ''}${calRenderAgendaCard(x)}`).join('')
             : `<div style="text-align:center;padding:24px 12px;color:var(--slate-500);font-size:0.88rem">
                 
                 <b>Open Day — No appointments booked</b>
@@ -5775,7 +5908,8 @@ async function scheduleView() {
                 slotStaffId: focusStaffId,
                 canBook,
                 isToday: d === todayIso,
-                showStaffName: me.role !== 'RBT'
+                showStaffName: me.role !== 'RBT',
+                driveSegments: canViewDriveTime ? driveSegments : []
               })).join('')}
             </div>
           </div>
@@ -5801,7 +5935,7 @@ async function scheduleView() {
             ${canBook ? `<button type="button" class="ok" style="padding:5px 10px;font-size:0.78rem;min-height:34px" onclick="act.openSlotQuickBook('${focusDate}','09:00','12:00',${focusStaffId || 'null'})">+ Book</button>` : ''}
           </div>
           ${selectedDayAppts.length
-            ? selectedDayAppts.map((x) => calRenderAgendaCard(x)).join('')
+            ? selectedDayAppts.map((x, idx) => `${idx > 0 && canViewDriveTime ? renderSequentialDriveConnector(selectedDayAppts[idx - 1], x, driveSegments, driveCfg, true) : ''}${calRenderAgendaCard(x)}`).join('')
             : '<div style="padding:18px 8px;text-align:center;color:var(--slate-500);font-size:0.86rem">Open day — tap <b>+ Book</b> or switch to Recurring Schedule.</div>'}
         </div>
       </div>`;
@@ -5862,7 +5996,7 @@ async function scheduleView() {
           </div>
         </div>
         ${selectedDayAppts.length
-          ? selectedDayAppts.map((x) => calRenderAgendaCard(x)).join('')
+          ? selectedDayAppts.map((x, idx) => `${idx > 0 && canViewDriveTime ? renderSequentialDriveConnector(selectedDayAppts[idx - 1], x, driveSegments, driveCfg, true) : ''}${calRenderAgendaCard(x)}`).join('')
           : '<div style="padding:14px 8px;color:var(--slate-500);font-size:0.86rem">No appointments on this date. Click <b>+ Book on Date</b> or <b>Recurring Schedule</b> to plan ahead.</div>'}
       </div>`;
   }
@@ -6136,6 +6270,12 @@ async function scheduleView() {
           : `Single source of truth across all clinicians & clients (${allAppts.length} appointments · ${activeSeriesCount} active recurring series). Click any open time slot to book, or click any appointment for location, client profile & series controls.`}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${canViewDriveTime ? `
+          <button type="button" class="cal-drive-hdr-btn" onclick="act.openDriveTimeModal()" title="${canManageDriveTime ? 'Review sequential inter-client drive-time compensation, rates, and payroll export' : 'View your compensated sequential inter-client drives (read-only)'}">
+            <span>${canManageDriveTime ? 'Drive-Time Comp' : 'My Drive Comp'}</span>
+            ${activeDriveSegments.length ? `<span class="cal-drive-hdr-meta">${canManageDriveTime ? `${activeDriveSegments.length} leg${activeDriveSegments.length === 1 ? '' : 's'} · ` : ''}$${activeDriveTotalPay.toFixed(2)}</span>` : ''}
+          </button>
+        ` : ''}
         ${canManage ? `
           <button type="button" class="sec" style="border-color:#7c3aed;color:#5b21b6;background:#f5f3ff;font-weight:700" onclick="act.openBcbaSupervisionPickerModal()">Pick Supervision Days</button>
           <button type="button" class="ok" onclick="act.openRecurringScheduleModal()">+ Recurring Schedule</button>
@@ -6193,8 +6333,8 @@ async function scheduleView() {
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Live Session</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#334155"></span>Completed</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#d97706"></span>Paused / Unavailable</span>
-        <span class="cal-legend-item">Recurring</span>
-        ${canViewDriveTime ? `<button type="button" class="cal-drive-quiet-btn" onclick="act.openDriveTimeModal()" title="Private BCBA view — automatically calculates RBT inter-client drive-time compensation from the schedule (hidden from RBTs & parents)">Drive Time Comp</button>` : ''}
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#0f5c5c"></span>Sequential Drive (≤${(driveCfg && driveCfg.max_auto_gap_min) || 60}m)</span>
+        ${canViewDriveTime ? `<button type="button" class="cal-drive-quiet-btn" onclick="act.openDriveTimeModal()" title="${canManageDriveTime ? 'Open sequential drive-time payroll & rate rules' : 'View your sequential drive-time summary (read-only)'}">${canManageDriveTime ? 'Drive Time Comp' : 'My Drive Comp'}</button>` : ''}
       </div>
     </div>
 
@@ -13351,96 +13491,121 @@ function renderModal() {
   if (activeModal.type === 'drive_time_comp') {
     const rep = activeModal.report || {};
     const cfg = rep.settings || {};
+    const canManage = Boolean(rep.canManage && !rep.readOnly);
     const period = rep.period || { start: calTodayIso(), end: calTodayIso() };
     const totals = rep.totals || { totalLegs: 0, activeLegs: 0, approvedLegs: 0, excludedLegs: 0, totalMinutes: 0, totalHours: 0, totalMiles: 0, totalDrivePay: 0, totalMileagePay: 0, totalCompensation: 0 };
     const byStaff = rep.byStaff || [];
     const segments = rep.segments || [];
     const rbtStaff = rep.rbtStaff || [];
-    const subTab = activeModal.subTab || 'ledger';
+    const subTab = canManage ? (activeModal.subTab || 'ledger') : 'ledger';
     const filterUid = activeModal.filterUserId ? String(activeModal.filterUserId) : 'ALL';
-    const allowedRoles = Array.isArray(cfg.allowed_roles) ? cfg.allowed_roles : ['BCBA'];
+    const allowedRoles = Array.isArray(cfg.allowed_roles) ? cfg.allowed_roles : ['BCBA', 'OWNER', 'ADMIN'];
     const fmtMoney = (n) => `$${Number(n || 0).toFixed(2)}`;
     const pendingCount = segments.filter((s) => s.status === 'auto').length;
+    const maxGap = Number(cfg.max_auto_gap_min ?? 60);
+    const maxPaid = Number(cfg.max_paid_drive_min ?? 45);
+    const skippedCount = Number(rep.skippedNonSequentialCount || 0);
 
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
-      <div class="modal-card" style="max-width:860px;width:96%">
-        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200);margin-bottom:12px;gap:10px">
+      <div class="modal-card" style="max-width:880px;width:96%">
+        <div class="flex-between" style="padding-bottom:14px;border-bottom:1px solid #e6e1d6;margin-bottom:14px;gap:10px;align-items:flex-start">
           <div>
-            <span class="badge" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1">Private Supervisor View · Hidden from RBTs & Parents</span>
-            <h3 style="margin:4px 0 0">Automatic RBT Drive-Time Compensation</h3>
-            <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">Automatically computed from consecutive in-person client transitions on the schedule.</div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px">
+              <span class="dt-policy-note">
+                <span class="kpi-dot ${cfg.enabled !== false ? 'is-pri' : ''}"></span>
+                ${canManage ? 'Sequential Drive Payroll' : 'Personal Drive Ledger · Read-Only'}
+              </span>
+              <span class="dt-policy-note">Gap ≤ ${maxGap}m · Paid up to ${maxPaid}m/leg · ${cfg.include_split_shift_allowance ? 'Split-shift allowance on' : 'Split shifts unpaid'}</span>
+              ${skippedCount > 0 ? `<span class="dt-policy-note">${skippedCount} non-sequential break${skippedCount === 1 ? '' : 's'} skipped</span>` : ''}
+            </div>
+            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.32rem;font-weight:600;letter-spacing:-0.02em;color:#191815">
+              ${canManage ? 'Sequential Drive-Time Compensation' : 'My Sequential Drive-Time Compensation'}
+            </h3>
+            <div style="font-size:0.8rem;color:#6b6860;margin-top:2px">
+              ${canManage
+                ? 'Automatically calculated for sequential in-person appointments at distinct client locations within the max gap window.'
+                : 'Your auto-calculated compensation for sequential inter-client drives (gap ≤ ' + maxGap + ' min). Supervisors review and approve for payroll.'}
+            </div>
           </div>
-          <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+          <button type="button" class="sec" style="padding:5px 10px;min-height:32px" onclick="act.closeModal()">✕</button>
         </div>
 
-        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-          <button type="button" class="${subTab === 'ledger' ? 'ok' : 'sec'}" onclick="activeModal.subTab='ledger';render()">Automatic Drive Ledger (${segments.length})</button>
-          <button type="button" class="${subTab === 'settings' ? 'ok' : 'sec'}" onclick="activeModal.subTab='settings';render()">Compensation Rates & Visibility</button>
-        </div>
+        ${canManage ? `
+          <div class="dt-tab-bar" role="tablist">
+            <button type="button" role="tab" aria-selected="${subTab === 'ledger'}" class="dt-tab-btn ${subTab === 'ledger' ? 'active' : ''}" onclick="act.setDriveTimeTab('ledger')">Sequential Drive Ledger (${segments.length})</button>
+            <button type="button" role="tab" aria-selected="${subTab === 'settings'}" class="dt-tab-btn ${subTab === 'settings' ? 'active' : ''}" onclick="act.setDriveTimeTab('settings')">Rates, Gap Rule & Access</button>
+          </div>
+        ` : ''}
 
         ${subTab === 'ledger' ? `
-          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 12px;margin-bottom:12px">
+          <div class="dt-filter-bar">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;justify-content:space-between">
-              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
                 <div>
-                  <label style="margin-top:0;font-size:0.72rem">From</label>
+                  <label style="margin-top:0;font-size:0.72rem;color:#57534e">From</label>
                   <input id="dt_start" type="date" value="${esc(period.start)}" style="margin:0;min-height:34px;padding:4px 8px;width:auto" onchange="act.refreshDriveTimeModal()">
                 </div>
                 <div>
-                  <label style="margin-top:0;font-size:0.72rem">To</label>
+                  <label style="margin-top:0;font-size:0.72rem;color:#57534e">To</label>
                   <input id="dt_end" type="date" value="${esc(period.end)}" style="margin:0;min-height:34px;padding:4px 8px;width:auto" onchange="act.refreshDriveTimeModal()">
                 </div>
-                <div>
-                  <label style="margin-top:0;font-size:0.72rem">RBT</label>
-                  <select id="dt_staff" style="margin:0;min-height:34px;padding:4px 8px;width:auto;min-width:155px;background:#fff" onchange="act.refreshDriveTimeModal()">
-                    <option value="ALL" ${filterUid === 'ALL' ? 'selected' : ''}>All RBTs</option>
-                    ${rbtStaff.map((s) => `<option value="${s.id}" ${filterUid === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
-                  </select>
-                </div>
+                ${canManage ? `
+                  <div>
+                    <label style="margin-top:0;font-size:0.72rem;color:#57534e">Clinician</label>
+                    <select id="dt_staff" style="margin:0;min-height:34px;padding:4px 8px;width:auto;min-width:165px;background:#fff" onchange="act.refreshDriveTimeModal()">
+                      <option value="ALL" ${filterUid === 'ALL' ? 'selected' : ''}>All RBTs</option>
+                      ${rbtStaff.map((s) => `<option value="${s.id}" ${filterUid === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                ` : ''}
               </div>
               <div style="display:flex;gap:5px;flex-wrap:wrap">
-                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('today')">Today</button>
-                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('week')">This Week</button>
-                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('pay14')">14d Pay Period</button>
-                <button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('month')">This Month</button>
+                <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('today')">Today</button>
+                <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('week')">This Week</button>
+                <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('pay14')">14d Pay</button>
+                <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.setDriveTimePreset('month')">This Month</button>
               </div>
             </div>
           </div>
 
           ${!cfg.enabled ? `
-            <div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;padding:8px 12px;border-radius:8px;font-size:0.82rem;margin-bottom:10px">
-               Automatic drive-time compensation is currently <b>paused</b> in Settings. Enable it under <b>Rates & Visibility</b> to calculate pay.
+            <div style="background:#faf8f4;border:1px solid #d6c8a8;color:#78551a;padding:9px 12px;border-radius:8px;font-size:0.8rem;margin-bottom:12px">
+              Sequential drive-time compensation is currently <b>paused</b>${canManage ? ' in Rates & Rules. Enable it to calculate drive pay.' : ' by clinic administration.'}
             </div>` : ''}
 
-          <div class="dt-kpi-grid">
-            <div class="dt-kpi-box">
-              <div class="dt-kpi-lbl">Paid Drive Time</div>
-              <div class="dt-kpi-val">${totals.totalMinutes}m <span style="font-size:0.74rem;font-weight:600;color:var(--slate-500)">(${totals.totalHours}h)</span></div>
+          <div class="kpi-metric-strip" style="margin-bottom:14px;box-shadow:none">
+            <div class="kpi-metric-cell">
+              <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Paid Drive Time</div>
+              <div class="kpi-metric-val">${totals.totalMinutes}<span class="kpi-denom">min</span></div>
+              <div class="kpi-metric-foot">${totals.totalHours} hrs · ${totals.activeLegs} sequential leg${totals.activeLegs === 1 ? '' : 's'}</div>
             </div>
-            <div class="dt-kpi-box">
-              <div class="dt-kpi-lbl">Drive Wage Pay</div>
-              <div class="dt-kpi-val">${fmtMoney(totals.totalDrivePay)}</div>
+            <div class="kpi-metric-cell">
+              <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Drive Wage Pay</div>
+              <div class="kpi-metric-val">${fmtMoney(totals.totalDrivePay)}</div>
+              <div class="kpi-metric-foot">Default ${fmtMoney(cfg.hourly_rate ?? 20)}/hr</div>
             </div>
-            <div class="dt-kpi-box">
-              <div class="dt-kpi-lbl">Mileage Reimb.</div>
-              <div class="dt-kpi-val">${fmtMoney(totals.totalMileagePay)} <span style="font-size:0.74rem;font-weight:600;color:var(--slate-500)">(${totals.totalMiles} mi)</span></div>
+            <div class="kpi-metric-cell">
+              <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Mileage Reimb.</div>
+              <div class="kpi-metric-val">${fmtMoney(totals.totalMileagePay)}</div>
+              <div class="kpi-metric-foot">${totals.totalMiles} mi @ $${Number(cfg.mileage_rate ?? 0.67).toFixed(2)}/mi</div>
             </div>
-            <div class="dt-kpi-box" style="background:#f0fdfa;border-color:#5eead4">
-              <div class="dt-kpi-lbl" style="color:#0f766e">Total RBT Comp</div>
-              <div class="dt-kpi-val" style="color:#064e3b">${fmtMoney(totals.totalCompensation)}</div>
+            <div class="kpi-metric-cell">
+              <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Total Compensation</div>
+              <div class="kpi-metric-val" style="color:#0f5c5c">${fmtMoney(totals.totalCompensation)}</div>
+              <div class="kpi-metric-foot">${totals.approvedLegs}/${totals.activeLegs} legs approved</div>
             </div>
           </div>
 
-          ${byStaff.length ? `
-            <div style="margin-bottom:12px">
-              <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Per-RBT Payroll Summary (${esc(period.start)} → ${esc(period.end)})</div>
+          ${canManage && byStaff.length ? `
+            <div style="margin-bottom:14px">
+              <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:6px">Per-RBT Payroll Summary (${esc(period.start)} → ${esc(period.end)})</div>
               <div class="table-responsive">
                 <table>
                   <thead>
                     <tr>
                       <th>RBT</th>
-                      <th>Drive Legs</th>
+                      <th>Sequential Legs</th>
                       <th>Paid Time</th>
                       <th>Rate</th>
                       <th>Drive Pay</th>
@@ -13453,13 +13618,13 @@ function renderModal() {
                     ${byStaff.map((s) => `
                       <tr>
                         <td><b>${esc(s.staff_name)}</b></td>
-                        <td>${s.active_legs}${s.excluded_legs ? ` <span style="color:var(--slate-400);font-size:0.75rem">(${s.excluded_legs} excl)</span>` : ''}</td>
+                        <td>${s.active_legs}${s.excluded_legs ? ` <span style="color:#78746a;font-size:0.74rem">(${s.excluded_legs} excl)</span>` : ''}</td>
                         <td style="font-family:var(--font-mono)">${s.total_minutes}m (${s.total_hours}h)</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.hourly_rate)}/hr</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.drive_pay)}</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.mileage_pay)}${s.total_miles ? ` (${s.total_miles} mi)` : ''}</td>
-                        <td style="font-family:var(--font-mono);font-weight:800;color:#065f46">${fmtMoney(s.total_compensation)}</td>
-                        <td>${s.approved_legs}/${s.active_legs}</td>
+                        <td style="font-family:var(--font-mono);font-weight:700;color:#0f5c5c">${fmtMoney(s.total_compensation)}</td>
+                        <td style="font-family:var(--font-mono)">${s.approved_legs}/${s.active_legs}</td>
                       </tr>`).join('')}
                   </tbody>
                 </table>
@@ -13467,81 +13632,87 @@ function renderModal() {
             </div>
           ` : ''}
 
-          <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Detected Inter-Client Drive Legs (${segments.length})</div>
-          <div style="max-height:310px;overflow-y:auto;padding-right:2px">
+          <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:6px">Detected Sequential Drive Legs (${segments.length})</div>
+          <div style="max-height:320px;overflow-y:auto;padding-right:2px">
             ${segments.length ? segments.map((seg, idx) => {
               const isExcl = seg.status === 'excluded';
               const isApp = seg.status === 'approved';
               const routeHref = (seg.from_address && seg.to_address)
                 ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(seg.from_address)}&destination=${encodeURIComponent(seg.to_address)}`
                 : '';
-              const statusTag = isApp
-                ? '<span class="tag approved">✓ Approved</span>'
-                : (isExcl ? '<span class="tag" style="background:#f1f5f9;color:#64748b;border-color:#cbd5e1">Excluded</span>' : '<span class="tag draft">Auto-Calculated</span>');
+              const statusDotCls = isApp ? 'is-ok' : (isExcl ? '' : 'is-pri');
+              const statusLbl = isApp ? 'Approved' : (isExcl ? 'Excluded' : 'Auto-Calculated');
               return `
                 <div class="dt-leg-card ${isExcl ? 'is-excluded' : ''}">
-                  <div class="flex-between" style="gap:8px;align-items:flex-start;flex-wrap:wrap">
-                    <div style="min-width:0">
-                      <div style="font-size:0.84rem;font-weight:800;color:var(--slate-900)">
-                        ${esc(seg.date)} · ${esc(seg.staff_name)}
-                        <span style="font-family:var(--font-mono);font-size:0.76rem;font-weight:600;color:var(--slate-500);margin-left:6px">${calFmt12(seg.from_end)} → ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</span>
+                  <div class="flex-between" style="gap:10px;align-items:flex-start;flex-wrap:wrap">
+                    <div style="min-width:0;flex:1">
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                        <span style="font-size:0.86rem;font-weight:600;color:#191815">${esc(seg.date)} · ${esc(seg.staff_name)}</span>
+                        <span style="font-family:var(--font-mono);font-size:0.75rem;color:#6b6860">${calFmt12(seg.from_end)} → ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</span>
                       </div>
-                      <div style="font-size:0.8rem;color:var(--slate-700);margin-top:3px">
-                        <b>From:</b> ${esc(seg.from_client)} (${esc(seg.from_location)})${seg.from_address ? ` · <span style="color:var(--slate-500)">${esc(seg.from_address)}</span>` : ''}
+                      <div style="font-size:0.79rem;color:#3f3d38;margin-top:4px">
+                        <b>From:</b> ${esc(seg.from_client)} (${esc(seg.from_location)})${seg.from_address ? ` · <span style="color:#6b6860">${esc(seg.from_address)}</span>` : ''}
                       </div>
-                      <div style="font-size:0.8rem;color:var(--slate-700);margin-top:1px">
-                        <b>To:</b> ${esc(seg.to_client)} (${esc(seg.to_location)})${seg.to_address ? ` · <span style="color:var(--slate-500)">${esc(seg.to_address)}</span>` : ''}
-                        ${routeHref ? ` <a class="cal-map-link" href="${routeHref}" target="_blank" rel="noopener noreferrer" style="margin-left:4px">Verify Route</a>` : ''}
+                      <div style="font-size:0.79rem;color:#3f3d38;margin-top:2px">
+                        <b>To:</b> ${esc(seg.to_client)} (${esc(seg.to_location)})${seg.to_address ? ` · <span style="color:#6b6860">${esc(seg.to_address)}</span>` : ''}
+                        ${routeHref ? ` <a class="rbt-sched-dir-link" href="${routeHref}" target="_blank" rel="noopener noreferrer" style="margin-left:6px">Verify Route ↗</a>` : ''}
                       </div>
-                      <div style="font-size:0.74rem;color:var(--slate-500);margin-top:3px">
-                        ${esc(seg.calculation_basis)} · Rate: ${fmtMoney(seg.hourly_rate)}/hr${seg.reviewed_by ? ` · Reviewed by ${esc(seg.reviewed_by)}` : ''}
+                      <div style="font-size:0.73rem;color:#6b6860;margin-top:4px">
+                        ${esc(seg.calculation_basis)} · ${fmtMoney(seg.hourly_rate)}/hr${seg.miles > 0 ? ` · ${seg.miles} mi` : ''}${seg.reviewed_by ? ` · Reviewed by ${esc(seg.reviewed_by)}` : ''}${!canManage && seg.notes ? ` · Note: ${esc(seg.notes)}` : ''}
                       </div>
                     </div>
                     <div style="text-align:right;flex-shrink:0">
-                      ${statusTag}
-                      <div style="font-family:var(--font-mono);font-size:0.96rem;font-weight:800;color:${isExcl ? 'var(--slate-400)' : '#065f46'};margin-top:4px">${fmtMoney(seg.total_pay)}</div>
+                      <span class="rbt-sched-status"><span class="kpi-dot ${statusDotCls}"></span>${statusLbl}</span>
+                      <div style="font-family:var(--font-mono);font-size:1.02rem;font-weight:700;color:${isExcl ? '#8b867b' : '#0f5c5c'};margin-top:4px;font-variant-numeric:tabular-nums">${fmtMoney(seg.total_pay)}</div>
+                      <div style="font-family:var(--font-mono);font-size:0.71rem;color:#6b6860">${seg.paid_minutes}m paid</div>
                     </div>
                   </div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #f1f5f9">
-                    <label style="margin:0;font-size:0.74rem;display:inline-flex;align-items:center;gap:4px">
-                      Drive min:
-                      <input id="dt_min_${idx}" type="number" min="0" max="240" step="1" value="${seg.override_minutes !== null ? seg.override_minutes : seg.auto_minutes}" style="width:66px;margin:0;min-height:30px;padding:3px 6px;font-size:0.78rem">
-                    </label>
-                    <label style="margin:0;font-size:0.74rem;display:inline-flex;align-items:center;gap:4px">
-                      Miles:
-                      <input id="dt_mi_${idx}" type="number" min="0" max="500" step="0.1" value="${seg.miles || 0}" style="width:68px;margin:0;min-height:30px;padding:3px 6px;font-size:0.78rem">
-                    </label>
-                    <input id="dt_note_${idx}" type="text" value="${esc(seg.notes || '')}" placeholder="Optional supervisor note" style="flex:1;min-width:130px;margin:0;min-height:30px;padding:3px 8px;font-size:0.76rem">
-                    <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, null)">Save</button>
-                    ${!isApp ? `<button type="button" class="ok" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'approved')">✓ Approve</button>` : ''}
-                    ${!isExcl
-                      ? `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px;color:#b91c1c" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'excluded')">✕ Exclude</button>`
-                      : `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'auto')">↩ Restore</button>`}
-                  </div>
+                  ${canManage ? `
+                    <div class="dt-leg-controls">
+                      <label style="margin:0;font-size:0.73rem;color:#57534e;display:inline-flex;align-items:center;gap:4px">
+                        Drive min:
+                        <input id="dt_min_${idx}" type="number" min="0" max="240" step="1" value="${seg.override_minutes !== null ? seg.override_minutes : seg.auto_minutes}" style="width:66px;margin:0;min-height:30px;padding:3px 6px;font-size:0.78rem">
+                      </label>
+                      <label style="margin:0;font-size:0.73rem;color:#57534e;display:inline-flex;align-items:center;gap:4px">
+                        Miles:
+                        <input id="dt_mi_${idx}" type="number" min="0" max="500" step="0.1" value="${seg.miles || 0}" style="width:68px;margin:0;min-height:30px;padding:3px 6px;font-size:0.78rem">
+                      </label>
+                      <input id="dt_note_${idx}" type="text" value="${esc(seg.notes || '')}" placeholder="Optional supervisor note" style="flex:1;min-width:130px;margin:0;min-height:30px;padding:3px 8px;font-size:0.76rem">
+                      <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, null)">Save</button>
+                      ${!isApp ? `<button type="button" class="ok" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'approved')">✓ Approve</button>` : ''}
+                      ${!isExcl
+                        ? `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px;color:#991b1b" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'excluded')">Exclude</button>`
+                        : `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.saveDriveTimeSegment('${escJs(seg.segment_key)}', ${idx}, 'auto')">Restore</button>`}
+                    </div>
+                  ` : ''}
                 </div>`;
             }).join('') : `
-              <div style="text-align:center;padding:24px 12px;background:#f8fafc;border:1px solid var(--slate-200);border-radius:10px;color:var(--slate-500);font-size:0.84rem">
-                No inter-client RBT driving transitions found in <b>${esc(period.start)} → ${esc(period.end)}</b>.<br>
-                Drive segments appear automatically whenever an RBT has consecutive same-day in-person sessions at different client locations.
+              <div style="text-align:center;padding:24px 14px;background:#faf8f4;border:1px solid #e6e1d6;border-radius:10px;color:#6b6860;font-size:0.83rem">
+                No qualifying sequential drives found in <b>${esc(period.start)} → ${esc(period.end)}</b>.<br>
+                Sequential legs appear automatically when an RBT has consecutive same-day in-person appointments at distinct locations within <b>${maxGap} minutes</b>.${skippedCount > 0 ? `<br><span style="font-size:0.76rem">(${skippedCount} longer split-shift break${skippedCount === 1 ? '' : 's'} &gt; ${maxGap}m excluded by clinic rule.)</span>` : ''}
               </div>`}
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              ${pendingCount > 0 ? `<button type="button" class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.approveAllDriveTime()">✓ Approve All (${pendingCount})</button>` : ''}
-              <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.exportDriveTimeCsv()">Export Payroll CSV</button>
-            </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #e6e1d6">
+            ${canManage ? `
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                ${pendingCount > 0 ? `<button type="button" class="ok" style="padding:7px 13px;font-size:0.8rem" onclick="act.approveAllDriveTime()">✓ Approve All (${pendingCount})</button>` : ''}
+                <button type="button" class="sec" style="padding:7px 13px;font-size:0.8rem" onclick="act.exportDriveTimeCsv()">Export Payroll CSV</button>
+              </div>
+            ` : `
+              <span style="font-size:0.76rem;color:#6b6860">Read-only summary · Approved sequential legs flow into clinic payroll automatically.</span>
+            `}
             <button type="button" class="sec" onclick="act.closeModal()">Close</button>
           </div>
         ` : `
-          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px">
-            <label style="display:inline-flex;align-items:center;gap:8px;margin:0 0 10px;cursor:pointer;font-weight:700;color:var(--slate-900)">
+          <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:10px;padding:14px;margin-bottom:12px">
+            <label style="display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;cursor:pointer;font-weight:600;color:#191815">
               <input id="dt_cfg_enabled" type="checkbox" style="width:auto;margin:0" ${cfg.enabled !== false ? 'checked' : ''}>
-              Enable automatic RBT drive-time compensation from scheduled inter-client transitions
+              Enable automatic sequential drive-time compensation between in-person appointments
             </label>
             <div class="row">
               <div>
-                <label>Default RBT Drive Rate ($/hr)</label>
+                <label>Default Drive Rate ($/hr)</label>
                 <input id="dt_cfg_hr" type="number" min="0" max="250" step="0.25" value="${Number(cfg.hourly_rate ?? 20)}">
               </div>
               <div>
@@ -13549,29 +13720,29 @@ function renderModal() {
                 <input id="dt_cfg_mi" type="number" min="0" max="10" step="0.01" value="${Number(cfg.mileage_rate ?? 0.67)}">
               </div>
               <div>
-                <label>Default Transit Buffer (min)</label>
+                <label>Back-to-Back Default (min)</label>
                 <input id="dt_cfg_defmin" type="number" min="0" max="180" step="1" value="${Number(cfg.default_drive_min ?? 15)}">
               </div>
             </div>
             <div class="row">
               <div>
-                <label>Max Auto-Paid Drive / Leg (min)</label>
+                <label>Max Paid Drive / Leg (min)</label>
                 <input id="dt_cfg_maxpaid" type="number" min="5" max="240" step="5" value="${Number(cfg.max_paid_drive_min ?? 45)}">
               </div>
               <div>
-                <label>Max Continuous Schedule Gap (min)</label>
-                <input id="dt_cfg_maxgap" type="number" min="15" max="360" step="5" value="${Number(cfg.max_auto_gap_min ?? 90)}">
+                <label>Max Sequential Gap (min)</label>
+                <input id="dt_cfg_maxgap" type="number" min="15" max="360" step="5" value="${Number(cfg.max_auto_gap_min ?? 60)}">
               </div>
             </div>
-            <label style="display:inline-flex;align-items:center;gap:8px;margin:6px 0 0;cursor:pointer;font-size:0.82rem;color:var(--slate-700)">
-              <input id="dt_cfg_split" type="checkbox" style="width:auto;margin:0" ${cfg.include_split_shift_allowance !== false ? 'checked' : ''}>
-              Award capped transit allowance (default/buffer min) when same-day clients have a longer midday break (> max continuous gap)
+            <label style="display:inline-flex;align-items:center;gap:8px;margin:8px 0 0;cursor:pointer;font-size:0.81rem;color:#3f3d38">
+              <input id="dt_cfg_split" type="checkbox" style="width:auto;margin:0" ${cfg.include_split_shift_allowance === true ? 'checked' : ''}>
+              Also pay a capped transit allowance for longer non-sequential midday breaks (&gt; max sequential gap)
             </label>
           </div>
 
           ${rbtStaff.length ? `
-            <div style="background:#ffffff;border:1px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px">
-              <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Optional Per-RBT Drive Hourly Rates (leave blank for clinic default ${fmtMoney(cfg.hourly_rate ?? 20)}/hr)</div>
+            <div style="background:#ffffff;border:1px solid #e6e1d6;border-radius:10px;padding:14px;margin-bottom:12px">
+              <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:8px">Optional Per-RBT Drive Hourly Rates (blank uses default ${fmtMoney(cfg.hourly_rate ?? 20)}/hr)</div>
               <div class="row">
                 ${rbtStaff.map((s) => `
                   <div>
@@ -13582,26 +13753,29 @@ function renderModal() {
             </div>
           ` : ''}
 
-          <div style="background:#f8fafc;border:1px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px">
-            <div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;color:var(--slate-500);margin-bottom:6px">Low-Visibility Access Controls</div>
-            <div style="display:flex;flex-direction:column;gap:6px;font-size:0.84rem">
-              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;color:var(--slate-900);font-weight:600">
-                <input type="checkbox" checked disabled style="width:auto;margin:0"> BCBA Supervisors (Always enabled)
+          <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:10px;padding:14px;margin-bottom:12px">
+            <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:8px">Role Access & Transparency Controls</div>
+            <div style="display:flex;flex-direction:column;gap:7px;font-size:0.83rem">
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;color:#191815;font-weight:600">
+                <input type="checkbox" checked disabled style="width:auto;margin:0"> BCBA Supervisors (Full review, overrides & export)
               </label>
-              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--slate-700)">
-                <input id="dt_vis_owner" type="checkbox" style="width:auto;margin:0" ${allowedRoles.includes('OWNER') ? 'checked' : ''}> Also allow Practice Owner (OWNER) for payroll review
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:#3f3d38">
+                <input id="dt_vis_owner" type="checkbox" style="width:auto;margin:0" ${allowedRoles.includes('OWNER') ? 'checked' : ''}> Practice Owner (OWNER) — manage rates, approve & export payroll
               </label>
-              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--slate-700)">
-                <input id="dt_vis_admin" type="checkbox" style="width:auto;margin:0" ${allowedRoles.includes('ADMIN') ? 'checked' : ''}> Also allow Billing / Operations Admin (ADMIN) for payroll export
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:#3f3d38">
+                <input id="dt_vis_admin" type="checkbox" style="width:auto;margin:0" ${allowedRoles.includes('ADMIN') ? 'checked' : ''}> Billing / Operations Admin (ADMIN) — manage & export payroll
               </label>
-              <div style="font-size:0.76rem;color:var(--slate-500);margin-top:2px">
-                 <b>RBTs and Parents</b> are permanently blocked at both the UI and API level (HTTP 403) and never see drive-time pay rules or amounts.
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:#3f3d38">
+                <input id="dt_vis_rbt_self" type="checkbox" style="width:auto;margin:0" ${cfg.rbt_self_view !== false ? 'checked' : ''}> RBT Self-View (Read-Only) — RBTs can view only their own sequential drive legs (cannot edit, approve, or see other staff)
+              </label>
+              <div style="font-size:0.75rem;color:#6b6860;margin-top:2px">
+                <b>Parents</b> are permanently blocked at both the UI and API level (HTTP 403).
               </div>
             </div>
           </div>
 
-          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--slate-200)">
-            <button type="button" class="sec" onclick="activeModal.subTab='ledger';render()">Back to Ledger</button>
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid #e6e1d6">
+            <button type="button" class="sec" onclick="act.setDriveTimeTab('ledger')">Back to Ledger</button>
             <button type="button" class="ok" onclick="act.saveDriveTimeSettings()">Save Drive-Time Rules</button>
           </div>
         `}
@@ -14323,14 +14497,21 @@ const act = {
     if (opts.user_id && opts.user_id !== 'ALL') qs.set('user_id', opts.user_id);
     const url = `/api/schedule/drive-time${qs.toString() ? `?${qs.toString()}` : ''}`;
     const report = await api('GET', url);
+    const safeTab = (report && report.canManage && !report.readOnly && subTab === 'settings') ? 'settings' : 'ledger';
     activeModal = {
       type: 'drive_time_comp',
-      subTab,
+      subTab: safeTab,
       filterUserId: opts.user_id && opts.user_id !== 'ALL' ? opts.user_id : 'ALL',
       report
     };
     render();
   }),
+  setDriveTimeTab: (tab) => {
+    if (!activeModal || activeModal.type !== 'drive_time_comp') return;
+    const canManage = Boolean(activeModal.report && activeModal.report.canManage && !activeModal.report.readOnly);
+    activeModal.subTab = (tab === 'settings' && canManage) ? 'settings' : 'ledger';
+    render();
+  },
   refreshDriveTimeModal: safe(async (overrides = {}) => {
     const curPeriod = (activeModal && activeModal.report && activeModal.report.period) || {};
     const start = overrides.start || (document.getElementById('dt_start') ? val('dt_start') : curPeriod.start);
@@ -14382,7 +14563,7 @@ const act = {
       end,
       user_id: staffVal !== 'ALL' ? +staffVal : null
     });
-    alert(`✓ Approved ${res.approved_count || 0} RBT drive-time segment(s).`);
+    alert(`✓ Approved ${res.approved_count || 0} sequential drive-time segment(s).`);
     await act.refreshDriveTimeModal({ start, end, user_id: staffVal });
   }),
   saveDriveTimeSettings: safe(async () => {
@@ -14391,6 +14572,7 @@ const act = {
     const allowed_roles = ['BCBA'];
     const ownerEl = document.getElementById('dt_vis_owner');
     const adminEl = document.getElementById('dt_vis_admin');
+    const rbtSelfEl = document.getElementById('dt_vis_rbt_self');
     if (ownerEl && ownerEl.checked) allowed_roles.push('OWNER');
     if (adminEl && adminEl.checked) allowed_roles.push('ADMIN');
     const staff_rates = {};
@@ -14407,11 +14589,12 @@ const act = {
       default_drive_min: Number(val('dt_cfg_defmin')),
       max_paid_drive_min: Number(val('dt_cfg_maxpaid')),
       max_auto_gap_min: Number(val('dt_cfg_maxgap')),
-      include_split_shift_allowance: splitEl ? splitEl.checked : true,
+      include_split_shift_allowance: splitEl ? splitEl.checked : false,
+      rbt_self_view: rbtSelfEl ? rbtSelfEl.checked : true,
       allowed_roles,
       staff_rates
     });
-    alert('✓ Saved RBT drive-time compensation rules & visibility settings.');
+    alert('✓ Saved sequential drive-time rules & role access settings.');
     await act.refreshDriveTimeModal({ subTab: 'ledger' });
   }),
   exportDriveTimeCsv: safe(async () => {

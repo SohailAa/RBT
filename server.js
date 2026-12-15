@@ -389,11 +389,13 @@ function seed() {
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,?)', el, '97153', 480, 440);
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,?)', el, '97155', 40, 12);
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,?)', le, '97153', 400, 120);
-  // appointments today
+  // appointments today & sequential inter-client pair tomorrow
   const day = getLocalDate();
-  const mk = (cid, uid, s, e, role, setting, address = '', locationDetail = '', meetingPoint = '', sup = null) =>
+  const tmrDate = new Date(Date.now() + 86400e3);
+  const tomorrow = getLocalDate(tmrDate);
+  const mkOn = (dateIso, cid, uid, s, e, role, setting, address = '', locationDetail = '', meetingPoint = '', sup = null) =>
     run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,bcba_attending,bcba_attend_start,bcba_attend_end,bcba_attend_mode,bcba_attend_note,bcba_confirmed_at,address,location_detail,meeting_point) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      cid, uid, `${day}T${s}`, `${day}T${e}`, role, setting,
+      cid, uid, `${dateIso}T${s}`, `${dateIso}T${e}`, role, setting,
       sup ? sup.bcba_id : null,
       sup ? 1 : 0,
       sup ? (sup.start || s) : '',
@@ -402,6 +404,8 @@ function seed() {
       sup ? (sup.note || '') : '',
       sup ? new Date().toISOString() : '',
       address, locationDetail, meetingPoint);
+  const mk = (cid, uid, s, e, role, setting, address = '', locationDetail = '', meetingPoint = '', sup = null) =>
+    mkOn(day, cid, uid, s, e, role, setting, address, locationDetail, meetingPoint, sup);
   mk(el, rbt, '09:00', '12:00', 'RBT', 'School', '750 Maple Elementary Way, Springfield, IL 62704', 'Maple Elementary — Room 104', 'Sign in at Main Office; aide escorts from Room 104', {
     bcba_id: bcba,
     start: '09:30',
@@ -411,6 +415,9 @@ function seed() {
   });
   mk(le, rbt, '15:00', '17:00', 'RBT', 'Home', '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704', 'Okafor Residence — Playroom', 'Park in visitor lot B; ring buzzer #204 and meet Mr. Okafor at side entryway');
   mk(el, bcba, '17:00', '18:00', 'BCBA', 'Home', '412 Maple Grove Ave, Springfield, IL 62704', 'Carter Residence', 'Ring front doorbell; meet Mrs. Carter in living room');
+  // Tomorrow: sequential inter-client sessions (30m transit gap -> auto-compensated sequential drive)
+  mkOn(tomorrow, el, rbt, '09:00', '11:30', 'RBT', 'School', '750 Maple Elementary Way, Springfield, IL 62704', 'Maple Elementary — Room 104', 'Sign in at Main Office; aide escorts from Room 104');
+  mkOn(tomorrow, le, rbt, '12:00', '14:00', 'RBT', 'Home', '885 Cedar Creek Dr, Apt 2B, Springfield, IL 62704', 'Okafor Residence — Playroom', 'Park in visitor lot B; ring buzzer #204 and meet Mr. Okafor at side entryway');
 
   // Past sessions for Eleanor showing Mastery on g1 (≥80% x 3), Plateau/Stall on g2 (~20% x 3), and Improving trend on g3
   const g1Mixes = [
@@ -1924,7 +1931,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261214_6';
+const EBA_SERVER_BUILD = '20261214_7';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -4132,6 +4139,16 @@ route('GET', '/api/dashboard', (u) => {
   const personalSupPct = rbtDirectMin > 0 ? Math.round((rbtSupMin / rbtDirectMin) * 100) : 0;
   const hoursNeededFor5Pct = Math.max(0, +((rbtDirectMin * 0.05 - rbtSupMin) / 60).toFixed(1));
 
+  const driveCfg = getDriveTimeConfig(uClinic);
+  const canViewDriveTime = canAccessDriveTime(u, driveCfg);
+  const canManageDrive = canManageDriveTime(u, driveCfg);
+  const rbtWeekDrive = canViewDriveTime
+    ? computeDriveTimeReport(u, { start: weekStartIso, end: weekEndIso, user_id: currentRbtId })
+    : null;
+  const monthDrive = canViewDriveTime
+    ? computeDriveTimeReport(u, {})
+    : null;
+
   const rbtKpi = {
     rbtId: currentRbtId,
     rbtName: currentRbtUser.name || 'RBT',
@@ -4140,6 +4157,21 @@ route('GET', '/api/dashboard', (u) => {
     weekEnd: weekEndIso,
     todayTasks: rbtTodayAppts,
     weekSchedule: enrichedRbtWeek,
+    canViewDriveTime,
+    canManageDriveTime: canManageDrive,
+    driveSegments: rbtWeekDrive ? rbtWeekDrive.segments : [],
+    driveSummary: rbtWeekDrive ? {
+      legCount: rbtWeekDrive.totals.activeLegs,
+      approvedLegs: rbtWeekDrive.totals.approvedLegs,
+      totalMinutes: rbtWeekDrive.totals.totalMinutes,
+      totalCompensation: rbtWeekDrive.totals.totalCompensation,
+      skippedNonSequentialCount: rbtWeekDrive.skippedNonSequentialCount,
+      maxGapMin: driveCfg.max_auto_gap_min,
+      maxPaidMin: driveCfg.max_paid_drive_min,
+      hourlyRate: driveCfg.hourly_rate,
+      includeSplitShift: driveCfg.include_split_shift_allowance,
+      enabled: driveCfg.enabled
+    } : null,
     dataRequirements: {
       requiredTrialsPerSession: 25,
       completedTrialsToday,
@@ -4238,6 +4270,22 @@ route('GET', '/api/dashboard', (u) => {
     clientBillingSnapshots
   };
 
+  const driveTimeSummary = canViewDriveTime && monthDrive
+    ? {
+        canView: true,
+        canManage: canManageDrive,
+        readOnly: !canManageDrive,
+        enabled: driveCfg.enabled,
+        maxGapMin: driveCfg.max_auto_gap_min,
+        maxPaidMin: driveCfg.max_paid_drive_min,
+        hourlyRate: driveCfg.hourly_rate,
+        includeSplitShift: driveCfg.include_split_shift_allowance,
+        period: monthDrive.period,
+        totals: monthDrive.totals,
+        skippedNonSequentialCount: monthDrive.skippedNonSequentialCount
+      }
+    : { canView: false, canManage: false, readOnly: true };
+
   return {
     appts,
     rbt: appts.filter((a) => a.role === 'RBT').length,
@@ -4250,7 +4298,8 @@ route('GET', '/api/dashboard', (u) => {
     owner,
     bcbaKpi,
     rbtKpi,
-    adminKpi
+    adminKpi,
+    driveTimeSummary
   };
 }, {});
 
@@ -6519,7 +6568,7 @@ function saveScheduleConfig(cfg) {
   return cfg;
 }
 
-// ---------- Low-Visibility Automatic RBT Drive-Time Compensation (BCBA-Only Default) ----------
+// ---------- Automatic Sequential Drive-Time Compensation (Gap <= 60m default · Owner/Admin/BCBA Manage · RBT Self Read-Only) ----------
 function defaultDriveTimeConfig() {
   return {
     enabled: true,
@@ -6527,9 +6576,10 @@ function defaultDriveTimeConfig() {
     mileage_rate: 0.67,
     default_drive_min: 15,
     max_paid_drive_min: 45,
-    max_auto_gap_min: 90,
-    include_split_shift_allowance: true,
-    allowed_roles: ['BCBA'],
+    max_auto_gap_min: 60,
+    include_split_shift_allowance: false,
+    rbt_self_view: true,
+    allowed_roles: ['BCBA', 'OWNER', 'ADMIN'],
     staff_rates: {},
     overrides: {}
   };
@@ -6542,7 +6592,7 @@ function sanitizeAllowedDriveRoles(roles) {
   if (Array.isArray(roles)) {
     roles.forEach((r) => {
       const up = String(r || '').toUpperCase();
-      // RBTs and Parents are NEVER permitted to view or modify drive-time compensation
+      // RBTs and Parents are NEVER permitted to manage/edit drive-time rates or approvals
       if (['BCBA', 'OWNER', 'ADMIN'].includes(up)) safeSet.add(up);
     });
   }
@@ -6561,7 +6611,8 @@ function getDriveTimeConfig(clinicId) {
     default_drive_min: Number.isFinite(Number(parsed.default_drive_min)) ? Math.max(0, Math.min(180, Number(parsed.default_drive_min))) : def.default_drive_min,
     max_paid_drive_min: Number.isFinite(Number(parsed.max_paid_drive_min)) ? Math.max(5, Math.min(240, Number(parsed.max_paid_drive_min))) : def.max_paid_drive_min,
     max_auto_gap_min: Number.isFinite(Number(parsed.max_auto_gap_min)) ? Math.max(15, Math.min(360, Number(parsed.max_auto_gap_min))) : def.max_auto_gap_min,
-    include_split_shift_allowance: parsed.include_split_shift_allowance !== false,
+    include_split_shift_allowance: parsed.include_split_shift_allowance === true,
+    rbt_self_view: parsed.rbt_self_view !== false,
     allowed_roles: sanitizeAllowedDriveRoles(parsed.allowed_roles),
     staff_rates: (parsed.staff_rates && typeof parsed.staff_rates === 'object') ? parsed.staff_rates : {},
     overrides: (parsed.overrides && typeof parsed.overrides === 'object') ? parsed.overrides : {}
@@ -6573,6 +6624,8 @@ function saveDriveTimeConfig(clinicId, cfg) {
   const normalized = {
     ...defaultDriveTimeConfig(),
     ...cfg,
+    include_split_shift_allowance: Boolean(cfg && cfg.include_split_shift_allowance === true),
+    rbt_self_view: cfg && cfg.rbt_self_view !== undefined ? Boolean(cfg.rbt_self_view) : true,
     allowed_roles: sanitizeAllowedDriveRoles(cfg && cfg.allowed_roles)
   };
   const payload = JSON.stringify(normalized);
@@ -6584,20 +6637,34 @@ function saveDriveTimeConfig(clinicId, cfg) {
   }
   return normalized;
 }
-function canAccessDriveTime(u, cfg) {
+function canManageDriveTime(u, cfg) {
   if (!u || !u.role) return false;
-  // Strictly hidden from RBTs and Parents at all times
   if (u.role === 'RBT' || u.role === 'PARENT') return false;
   if (u.role === 'BCBA' || u.role === 'SUPER_ADMIN') return true;
   const allowed = sanitizeAllowedDriveRoles(cfg && cfg.allowed_roles);
   return allowed.includes(u.role);
 }
+function canAccessDriveTime(u, cfg) {
+  if (!u || !u.role || u.role === 'PARENT') return false;
+  if (canManageDriveTime(u, cfg)) return true;
+  if (u.role === 'RBT' && (!cfg || cfg.rbt_self_view !== false)) return true;
+  return false;
+}
 function requireDriveTimeAccess(u) {
   const clinicId = getUserClinicId(u);
   const cfg = getDriveTimeConfig(clinicId);
   if (!canAccessDriveTime(u, cfg)) {
-    logAudit(u, { entity_type: 'drive_time_comp', action: 'ACCESS_DENIED', outcome: 'DENIED', details: `Blocked ${u.role} access to private BCBA drive-time compensation` });
-    bad(403, 'Drive-time compensation is restricted to authorized BCBA supervisors.');
+    logAudit(u, { entity_type: 'drive_time_comp', action: 'ACCESS_DENIED', outcome: 'DENIED', details: `Blocked ${u.role} access to sequential drive-time compensation` });
+    bad(403, 'Drive-time compensation is restricted to authorized staff.');
+  }
+  return { clinicId, cfg, canManage: canManageDriveTime(u, cfg) };
+}
+function requireDriveTimeManage(u) {
+  const clinicId = getUserClinicId(u);
+  const cfg = getDriveTimeConfig(clinicId);
+  if (!canManageDriveTime(u, cfg)) {
+    logAudit(u, { entity_type: 'drive_time_comp', action: 'ACCESS_DENIED', outcome: 'DENIED', details: `Blocked ${u.role} management write on drive-time compensation` });
+    bad(403, 'Managing drive-time compensation is restricted to authorized supervisors and clinic leadership.');
   }
   return { clinicId, cfg };
 }
@@ -6605,19 +6672,21 @@ function normLocationKey(str) {
   return String(str || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 function computeDriveTimeReport(u, opts = {}) {
-  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const { clinicId, cfg, canManage } = requireDriveTimeAccess(u);
+  const isRbtSelfOnly = u.role === 'RBT' && !canManage;
   const today = getLocalDate();
   const monthStart = `${today.slice(0, 7)}-01`;
   const [yr, mo] = today.slice(0, 7).split('-').map(Number);
   const monthEnd = new Date(Date.UTC(yr, mo, 0)).toISOString().slice(0, 10);
   const startDate = opts.start ? String(opts.start).slice(0, 10) : monthStart;
   const endDate = opts.end ? String(opts.end).slice(0, 10) : monthEnd;
-  const filterUserId = opts.user_id ? Number(opts.user_id) : null;
-  const includeAllRoles = String(opts.include_all_roles || '') === '1';
+  const filterUserId = isRbtSelfOnly ? Number(u.id) : (opts.user_id ? Number(opts.user_id) : null);
+  const includeAllRoles = !isRbtSelfOnly && String(opts.include_all_roles || '') === '1';
   const isSuper = u.role === 'SUPER_ADMIN';
 
   const rbtStaff = all('SELECT id,name,email,role,clinic_id FROM users WHERE role=\'RBT\'')
     .filter((usr) => isSuper || (Number(usr.clinic_id) || 1) === clinicId)
+    .filter((usr) => !isRbtSelfOnly || Number(usr.id) === Number(u.id))
     .map((usr) => ({
       id: Number(usr.id),
       name: usr.name,
@@ -6650,9 +6719,10 @@ function computeDriveTimeReport(u, opts = {}) {
   });
 
   const segments = [];
+  let skippedNonSequentialCount = 0;
   const defaultMin = Math.max(0, Number(cfg.default_drive_min) || 15);
   const maxPaid = Math.max(5, Number(cfg.max_paid_drive_min) || 45);
-  const maxAutoGap = Math.max(15, Number(cfg.max_auto_gap_min) || 90);
+  const maxAutoGap = Math.max(15, Number(cfg.max_auto_gap_min) || 60);
   const mileageRate = Math.max(0, Number(cfg.mileage_rate) || 0);
 
   byStaffDay.forEach((dayList) => {
@@ -6689,20 +6759,23 @@ function computeDriveTimeReport(u, opts = {}) {
       if (gapMin === 0) {
         autoMinutes = Math.min(maxPaid, schedBuffer > 0 ? schedBuffer : defaultMin);
         calculationBasis = schedBuffer > 0
-          ? `Back-to-back (${schedBuffer}m travel buffer)`
-          : `Back-to-back (${autoMinutes}m default transit)`;
+          ? `Back-to-back sequential (${schedBuffer}m travel buffer)`
+          : `Back-to-back sequential (${autoMinutes}m default transit)`;
       } else if (gapMin <= maxAutoGap) {
         if (gapMin <= maxPaid) {
           autoMinutes = gapMin;
-          calculationBasis = `Scheduled gap (${gapMin}m between sessions)`;
+          calculationBasis = `Sequential drive (${gapMin}m gap between appointments)`;
         } else {
           autoMinutes = maxPaid;
-          calculationBasis = `Capped at ${maxPaid}m max (from ${gapMin}m schedule gap)`;
+          calculationBasis = `Sequential drive capped at ${maxPaid}m (from ${gapMin}m gap)`;
         }
       } else {
-        if (cfg.include_split_shift_allowance === false) continue;
+        if (cfg.include_split_shift_allowance !== true) {
+          skippedNonSequentialCount++;
+          continue;
+        }
         autoMinutes = Math.min(maxPaid, schedBuffer > 0 ? schedBuffer : defaultMin);
-        calculationBasis = `Inter-client transit allowance (${autoMinutes}m · ${gapMin}m break excluded)`;
+        calculationBasis = `Split-shift transit allowance (${autoMinutes}m · ${gapMin}m break excluded)`;
       }
 
       const segmentKey = `${from.user_id}:${from.id}->${to.id}`;
@@ -6740,10 +6813,11 @@ function computeDriveTimeReport(u, opts = {}) {
         to_address: to.address || '',
         to_start: String(to.start || '').slice(11, 16),
         gap_min: gapMin,
+        is_sequential: gapMin <= maxAutoGap,
         auto_minutes: autoMinutes,
         override_minutes: overrideMinutes,
         paid_minutes: paidMinutes,
-        calculation_basis: overrideMinutes !== null ? `BCBA override (${overrideMinutes}m · auto was ${autoMinutes}m)` : calculationBasis,
+        calculation_basis: overrideMinutes !== null ? `Supervisor override (${overrideMinutes}m · auto was ${autoMinutes}m)` : calculationBasis,
         hourly_rate: hourlyRate,
         miles: Number(miles.toFixed(1)),
         mileage_rate: mileageRate,
@@ -6823,7 +6897,14 @@ function computeDriveTimeReport(u, opts = {}) {
   });
   totals.totalHours = Number((totals.totalMinutes / 60).toFixed(2));
 
+  const safeRates = isRbtSelfOnly
+    ? (cfg.staff_rates && cfg.staff_rates[String(u.id)] !== undefined ? { [String(u.id)]: cfg.staff_rates[String(u.id)] } : {})
+    : cfg.staff_rates;
+
   return {
+    canManage,
+    readOnly: !canManage,
+    skippedNonSequentialCount,
     settings: {
       enabled: cfg.enabled,
       hourly_rate: cfg.hourly_rate,
@@ -6832,8 +6913,9 @@ function computeDriveTimeReport(u, opts = {}) {
       max_paid_drive_min: cfg.max_paid_drive_min,
       max_auto_gap_min: cfg.max_auto_gap_min,
       include_split_shift_allowance: cfg.include_split_shift_allowance,
+      rbt_self_view: cfg.rbt_self_view,
       allowed_roles: cfg.allowed_roles,
-      staff_rates: cfg.staff_rates
+      staff_rates: safeRates
     },
     period: { start: startDate, end: endDate },
     totals,
@@ -7185,6 +7267,17 @@ route('GET', '/api/schedule/bundle', (u, b, p, ctx) => {
   clients.forEach((c) => {
     authSummaryByClient[String(c.id)] = computeClientAuthSummary(c.id);
   });
+  const driveCfg = getDriveTimeConfig(uClinic);
+  const canViewDriveTime = canAccessDriveTime(u, driveCfg);
+  const canManageDrive = canManageDriveTime(u, driveCfg);
+  let driveSegments = [];
+  if (canViewDriveTime) {
+    const apptDates = enriched.map((a) => String(a.start || '').slice(0, 10)).filter(Boolean).sort();
+    const dtStart = apptDates.length ? apptDates[0] : undefined;
+    const dtEnd = apptDates.length ? apptDates[apptDates.length - 1] : undefined;
+    const dtReport = computeDriveTimeReport(u, { start: dtStart, end: dtEnd });
+    driveSegments = dtReport.segments || [];
+  }
   return {
     appointments: enriched,
     staff,
@@ -7197,7 +7290,18 @@ route('GET', '/api/schedule/bundle', (u, b, p, ctx) => {
     notifications: myNotifications,
     authSummaryByClient,
     canManageAgency,
-    canViewDriveTime: canAccessDriveTime(u, getDriveTimeConfig(uClinic))
+    canViewDriveTime,
+    canManageDriveTime: canManageDrive,
+    driveTimeConfig: canViewDriveTime ? {
+      enabled: driveCfg.enabled,
+      max_auto_gap_min: driveCfg.max_auto_gap_min,
+      max_paid_drive_min: driveCfg.max_paid_drive_min,
+      hourly_rate: driveCfg.hourly_rate,
+      mileage_rate: driveCfg.mileage_rate,
+      include_split_shift_allowance: driveCfg.include_split_shift_allowance,
+      rbt_self_view: driveCfg.rbt_self_view
+    } : null,
+    driveSegments
   };
 });
 
@@ -8089,7 +8193,7 @@ route('POST', '/api/schedule/notifications/read', (u, b) => {
   return { ok: true };
 });
 
-// Low-Visibility Automatic RBT Drive-Time Compensation Routes (Strictly Hidden from RBTs & Parents; BCBA-Only Default)
+// Automatic Sequential Drive-Time Compensation Routes (Owner/Admin/BCBA Manage · RBT Self Read-Only · Parents Blocked)
 route('GET', '/api/schedule/drive-time', (u, b, p, ctx) => {
   const q = (ctx && ctx.query) || {};
   return computeDriveTimeReport(u, {
@@ -8101,7 +8205,7 @@ route('GET', '/api/schedule/drive-time', (u, b, p, ctx) => {
 });
 
 route('PUT', '/api/schedule/drive-time/settings', (u, b) => {
-  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const { clinicId, cfg } = requireDriveTimeManage(u);
   const next = { ...cfg };
   if (b.enabled !== undefined) next.enabled = Boolean(b.enabled);
   if (b.hourly_rate !== undefined) {
@@ -8126,11 +8230,14 @@ route('PUT', '/api/schedule/drive-time/settings', (u, b) => {
   }
   if (b.max_auto_gap_min !== undefined) {
     const mg = Number(b.max_auto_gap_min);
-    if (!Number.isFinite(mg) || mg < 15 || mg > 360) bad(400, 'Max continuous gap minutes must be between 15 and 360');
+    if (!Number.isFinite(mg) || mg < 15 || mg > 360) bad(400, 'Max sequential gap minutes must be between 15 and 360');
     next.max_auto_gap_min = Math.round(mg);
   }
   if (b.include_split_shift_allowance !== undefined) {
     next.include_split_shift_allowance = Boolean(b.include_split_shift_allowance);
+  }
+  if (b.rbt_self_view !== undefined) {
+    next.rbt_self_view = Boolean(b.rbt_self_view);
   }
   if (Array.isArray(b.allowed_roles)) {
     next.allowed_roles = sanitizeAllowedDriveRoles(b.allowed_roles);
@@ -8147,12 +8254,12 @@ route('PUT', '/api/schedule/drive-time/settings', (u, b) => {
     next.staff_rates = cleanRates;
   }
   const saved = saveDriveTimeConfig(clinicId, next);
-  logAudit(u, { entity_type: 'drive_time_comp', action: 'UPDATE_DRIVE_TIME_SETTINGS', details: `Updated RBT drive-time rules: $${saved.hourly_rate}/hr, $${saved.mileage_rate}/mi, default ${saved.default_drive_min}m, max ${saved.max_paid_drive_min}m, visibility=[${saved.allowed_roles.join(',')}]` });
+  logAudit(u, { entity_type: 'drive_time_comp', action: 'UPDATE_DRIVE_TIME_SETTINGS', details: `Updated sequential drive-time rules: $${saved.hourly_rate}/hr, $${saved.mileage_rate}/mi, maxGap ${saved.max_auto_gap_min}m, maxPaid ${saved.max_paid_drive_min}m, splitShift=${saved.include_split_shift_allowance}, rbtSelf=${saved.rbt_self_view}, roles=[${saved.allowed_roles.join(',')}]` });
   return { ok: true, settings: saved };
 });
 
 route('PUT', '/api/schedule/drive-time/override', (u, b) => {
-  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const { clinicId, cfg } = requireDriveTimeManage(u);
   const segKey = String((b && b.segment_key) || '').trim();
   if (!segKey || !/^\d+:\d+->\d+$/.test(segKey)) bad(400, 'Valid segment_key is required');
   const nextOverrides = { ...(cfg.overrides || {}) };
@@ -8178,7 +8285,7 @@ route('PUT', '/api/schedule/drive-time/override', (u, b) => {
 });
 
 route('POST', '/api/schedule/drive-time/approve-all', (u, b) => {
-  const { clinicId, cfg } = requireDriveTimeAccess(u);
+  const { clinicId, cfg } = requireDriveTimeManage(u);
   const report = computeDriveTimeReport(u, {
     start: b && b.start,
     end: b && b.end,
@@ -8207,6 +8314,7 @@ route('POST', '/api/schedule/drive-time/approve-all', (u, b) => {
 });
 
 route('GET', '/api/schedule/drive-time/export-csv', (u, b, p, ctx) => {
+  requireDriveTimeManage(u);
   const q = (ctx && ctx.query) || {};
   const report = computeDriveTimeReport(u, {
     start: q.start,
