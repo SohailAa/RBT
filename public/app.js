@@ -1663,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_4';
+const EBA_CLIENT_BUILD = '20261214_5';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -2290,83 +2290,69 @@ function renderOwnerKpi(d) {
   const sup = d.supervision || {};
 
   return `
-  <!-- Clear Role Focus Bar -->
-  <div class="card" style="padding:14px 18px;margin-bottom:16px;background:#f0fdfa;border-top:none;border-left:4px solid #059669">
-    <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+  <!-- Unified 4-Column Business Metric Strip -->
+  <div class="kpi-metric-strip">
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Monthly Revenue (MTD)</div>
+      <div class="kpi-metric-val">$${(o.totalRevenueMtd || 0).toLocaleString()}</div>
+      <div class="kpi-metric-foot">Projected full month: <b>$${(o.projectedMonthlyRevenue || 0).toLocaleString()}</b></div>
+    </div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Billable Hours Delivered</div>
+      <div class="kpi-metric-val">${o.totalBillableHours || 0}<span class="kpi-denom">hrs</span></div>
+      <div class="kpi-metric-foot">${o.totalBillableUnits || 0} billing units (15-min)</div>
+    </div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Active Clients</div>
+      <div class="kpi-metric-val">${cap.activeClients}<span class="kpi-denom">/ ${cap.targetCaseload}</span></div>
+      <div class="kpi-metric-foot">${cap.utilizationPct}% clinic capacity filled</div>
+    </div>
+    <div class="kpi-metric-cell is-link" onclick="go('clients')">
+      <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Authorized Units Left</div>
+      <div class="kpi-metric-val">${pipe.remainingUnits || 0}</div>
+      <div class="kpi-metric-foot"><b>${pipe.overallBurnPct || 0}%</b> of ${pipe.totalAuthorizedUnits || 0} units used →</div>
+    </div>
+  </div>
+
+  <!-- BCBA Clinical Quality & Caseload Performance -->
+  <div class="card">
+    <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:14px">
       <div>
-        <div style="font-size:0.75rem;font-weight:700;color:#047857;text-transform:uppercase">Owner View</div>
-        <div style="font-size:0.98rem;font-weight:700;color:var(--slate-900)">Business Revenue, BCBA Clinical Quality, Clinician Productivity & Client Reimbursement</div>
+        <h3 style="margin:0 0 2px">Clinical Quality & Caseload Outcomes</h3>
+        <p style="margin:0;font-size:0.83rem;color:var(--slate-500)">Goal mastery, behavior reduction trends, treatment fidelity, and BACB supervision.</p>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="go('notes')">Notes & Claims</button>
-        <button class="ok" style="padding:6px 12px;font-size:0.8rem" onclick="go('clients')">Clients Directory →</button>
+      <span class="badge">${prod.filter(p => p.role === 'BCBA').length || 1} Active BCBA(s)</span>
+    </div>
+    <div class="kpi-metric-strip" style="margin-bottom:0;box-shadow:none;background:#faf8f4">
+      <div class="kpi-metric-cell is-link" onclick="go('clients')">
+        <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Active Caseload & Goals</div>
+        <div class="kpi-metric-val">${cap.activeClients}</div>
+        <div class="kpi-metric-foot"><b>${prog.activeProgramsCount || 5}</b> active · <b>${prog.masteredCount || 0}</b> mastered (${(prog.criteriaMetAlerts || []).length} ready)</div>
       </div>
-    </div>
-  </div>
-
-  <!-- 4 Simple Business Summary Cards -->
-  <div class="grid">
-    <div class="stat-card ok">
-      <div class="stat-label">Monthly Revenue (MTD)</div>
-      <div class="stat" style="color:var(--ok)">$${(o.totalRevenueMtd || 0).toLocaleString()}</div>
-      <div class="stat-sub">Projected full month: <b>$${(o.projectedMonthlyRevenue || 0).toLocaleString()}</b></div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Billable Hours Delivered</div>
-      <div class="stat" style="color:var(--primary)">${o.totalBillableHours || 0} <span style="font-size:1rem">hrs</span></div>
-      <div class="stat-sub">${o.totalBillableUnits || 0} billing units (15-min)</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Active Clients</div>
-      <div class="stat">${cap.activeClients} <span style="font-size:1rem;color:var(--slate-400)">/ ${cap.targetCaseload}</span></div>
-      <div class="stat-sub">${cap.utilizationPct}% clinic capacity filled</div>
-    </div>
-    <div class="stat-card" onclick="go('clients')" style="cursor:pointer">
-      <div class="stat-label">Authorized Units Remaining</div>
-      <div class="stat" style="color:var(--accent)">${pipe.remainingUnits || 0}</div>
-      <div class="stat-sub"><b>${pipe.overallBurnPct || 0}%</b> of ${pipe.totalAuthorizedUnits || 0} units used →</div>
-    </div>
-  </div>
-
-  <!-- BCBA Clinical Quality & Caseload Performance (For Owner to Monitor How BCBAs Are Doing) -->
-  <div class="card" style="border-top:3px solid #0d9488">
-    <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
-      <div>
-        <h3 style="margin:0 0 2px">BCBA Clinical Performance & Caseload Outcomes</h3>
-        <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">How your BCBAs are performing across client goal mastery, behavior reduction trends, treatment fidelity, and BACB supervision.</p>
+      <div class="kpi-metric-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Behavior Trend</div>
+        <div class="kpi-metric-val">${beh.pctChange || -51}%</div>
+        <div class="kpi-metric-foot"><b>${beh.trendDirection || 'Decreasing'}</b> (${beh.totalMaladaptiveEvents || 12} incidents)</div>
       </div>
-      <span class="badge sen">${prod.filter(p => p.role === 'BCBA').length || 1} Active BCBA(s)</span>
-    </div>
-    <div class="grid" style="margin-bottom:0">
-      <div class="stat-card" onclick="go('clients')" style="cursor:pointer">
-        <div class="stat-label">1. Active Client Caseload & Goals</div>
-        <div class="stat" style="color:var(--primary)">${cap.activeClients}</div>
-        <div class="stat-sub"><b>${prog.activeProgramsCount || 5}</b> active goals · <b>${prog.masteredCount || 0}</b> mastered (${(prog.criteriaMetAlerts || []).length} ready)</div>
+      <div class="kpi-metric-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Treatment Fidelity</div>
+        <div class="kpi-metric-val">${beh.averageTreatmentIntegrityFidelity || 100}%</div>
+        <div class="kpi-metric-foot">IOA Agreement: <b>${beh.averageIoaAgreement || 92}%</b></div>
       </div>
-      <div class="stat-card ok">
-        <div class="stat-label">2. Caseload Behavior Trend</div>
-        <div class="stat" style="color:var(--ok)">${beh.pctChange || -51}%</div>
-        <div class="stat-sub"><b>${beh.trendDirection || 'Decreasing (Improving)'}</b> (${beh.totalMaladaptiveEvents || 12} total incidents)</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">3. Treatment Fidelity & IOA</div>
-        <div class="stat" style="color:var(--sensory)">${beh.averageTreatmentIntegrityFidelity || 100}%</div>
-        <div class="stat-sub">IOA Agreement: <b>${beh.averageIoaAgreement || 92}%</b></div>
-      </div>
-      <div class="stat-card ${sup.compliant !== false ? 'ok' : 'bad'}" onclick="go('supervision')" style="cursor:pointer">
-        <div class="stat-label">4. BCBA 5% RBT Supervision</div>
-        <div class="stat" style="color:${sup.compliant !== false ? 'var(--ok)' : 'var(--bad)'}">${sup.supPct ?? 12.5}%</div>
-        <div class="stat-sub">${sup.compliant !== false ? '✓ BACB ≥5% Compliant' : ' Needs Supervision Hours'} →</div>
+      <div class="kpi-metric-cell is-link" onclick="go('supervision')">
+        <div class="kpi-metric-head"><span class="kpi-dot ${sup.compliant !== false ? 'is-ok' : 'is-bad'}"></span>5% RBT Supervision</div>
+        <div class="kpi-metric-val">${sup.supPct ?? 12.5}%</div>
+        <div class="kpi-metric-foot">${sup.compliant !== false ? 'BACB ≥5% compliant' : 'Needs supervision hours'} →</div>
       </div>
     </div>
   </div>
 
-  <!-- 1. Revenue by Service Code -->
+  <!-- Revenue by Service Code -->
   <div class="card">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
       <div>
-        <h3 style="margin:0 0 2px">1. Revenue Breakdown by Service Code (CPT)</h3>
-        <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">How much revenue each ABA therapy service generated this month.</p>
+        <h3 style="margin:0 0 2px">Revenue Breakdown by Service Code (CPT)</h3>
+        <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Monthly revenue generated across each ABA therapy service code.</p>
       </div>
       <span class="badge ok">Avg $${(o.avgRevenuePerClient || 0).toLocaleString()} / client</span>
     </div>
@@ -2491,7 +2477,7 @@ function renderOwnerKpi(d) {
       <div class="card" style="flex:1.5">
         <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
           <div>
-            <h3 style="margin:0 0 2px">2. Clinician Billable Productivity</h3>
+            <h3 style="margin:0 0 2px">Clinician Billable Productivity</h3>
             <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Monthly billable target utilization, assigned clients, and direct therapy hours delivered.</p>
           </div>
           <span class="badge tan" id="staff_prod_count">${prod.length} of ${prod.length} Clinicians</span>
@@ -2541,7 +2527,7 @@ function renderOwnerKpi(d) {
     <div class="card" style="flex:1">
       <div class="flex-between" style="margin-bottom:8px">
         <div>
-          <h3 style="margin:0 0 2px">3. Insurance Authorizations</h3>
+          <h3 style="margin:0 0 2px">Insurance Authorizations</h3>
           <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Approved insurance units used vs. remaining.</p>
         </div>
         <span class="badge ${pipe.atRiskCount > 0 ? 'bad' : 'ok'}">${pipe.atRiskCount} Near Limit</span>
@@ -2571,7 +2557,7 @@ function renderOwnerKpi(d) {
   </div>
 
   <!-- Client Administrative Billing & Reimbursement Snapshots -->
-  ${renderClientBillingSnapshotsCard(o.clientBillingSnapshots || (d.adminKpi && d.adminKpi.clientBillingSnapshots) || [], '4. Client Billing & Reimbursement Snapshots')}
+  ${renderClientBillingSnapshotsCard(o.clientBillingSnapshots || (d.adminKpi && d.adminKpi.clientBillingSnapshots) || [], 'Client Billing & Reimbursement Snapshots')}
   `;
 }
 
@@ -2686,26 +2672,26 @@ function renderClientBillingSnapshotsCard(snapshots, sectionTitle = 'Client Bill
     </div>
 
     <!-- Aggregate Billing & Reimbursement Strip -->
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
-      <div style="background:var(--slate-50);padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--slate-200)">
-        <div style="font-size:0.72rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Total Billed (Auth Cycle)</div>
-        <div style="font-size:1.25rem;font-weight:700;color:var(--slate-900);margin-top:2px">$${totalBilledAll.toLocaleString()}</div>
-        <div style="font-size:0.75rem;color:var(--slate-500)">Across ${list.length} active client(s)</div>
+    <div class="kpi-metric-strip" style="margin-bottom:14px;box-shadow:none;background:#faf8f4">
+      <div class="kpi-metric-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot"></span>Total Billed (Auth Cycle)</div>
+        <div class="kpi-metric-val" style="font-size:1.38rem">$${totalBilledAll.toLocaleString()}</div>
+        <div class="kpi-metric-foot">Across ${list.length} active client(s)</div>
       </div>
-      <div style="background:#f0fdf4;padding:10px 14px;border-radius:var(--radius-sm);border:1px solid #bbf7d0">
-        <div style="font-size:0.72rem;font-weight:700;color:#047857;text-transform:uppercase">Reimbursed (ERA/EFT Paid)</div>
-        <div style="font-size:1.25rem;font-weight:700;color:var(--ok);margin-top:2px">$${totalReimbursedAll.toLocaleString()}</div>
-        <div style="font-size:0.75rem;color:#065f46"><b>${avgReimbPct}%</b> net payer realization</div>
+      <div class="kpi-metric-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Reimbursed (ERA/EFT Paid)</div>
+        <div class="kpi-metric-val" style="font-size:1.38rem">$${totalReimbursedAll.toLocaleString()}</div>
+        <div class="kpi-metric-foot"><b>${avgReimbPct}%</b> net payer realization</div>
       </div>
-      <div style="background:#f0f9ff;padding:10px 14px;border-radius:var(--radius-sm);border:1px solid #bae6fd">
-        <div style="font-size:0.72rem;font-weight:700;color:#0369a1;text-transform:uppercase">Pending Payer (837P)</div>
-        <div style="font-size:1.25rem;font-weight:700;color:var(--primary);margin-top:2px">$${totalPendingAll.toLocaleString()}</div>
-        <div style="font-size:0.75rem;color:#0369a1">Clean signed claims in clearinghouse</div>
+      <div class="kpi-metric-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Pending Payer (837P)</div>
+        <div class="kpi-metric-val" style="font-size:1.38rem">$${totalPendingAll.toLocaleString()}</div>
+        <div class="kpi-metric-foot">Clean signed claims in clearinghouse</div>
       </div>
-      <div style="background:${totalHeldAll > 0 ? '#fff1f2' : 'var(--slate-50)'};padding:10px 14px;border-radius:var(--radius-sm);border:1px solid ${totalHeldAll > 0 ? '#fecdd3' : 'var(--slate-200)'}">
-        <div style="font-size:0.72rem;font-weight:700;color:${totalHeldAll > 0 ? 'var(--bad)' : 'var(--slate-500)'};text-transform:uppercase">Held (Unsigned / Missing Note)</div>
-        <div style="font-size:1.25rem;font-weight:700;color:${totalHeldAll > 0 ? 'var(--bad)' : 'var(--ok)'};margin-top:2px">$${totalHeldAll.toLocaleString()}</div>
-        <div style="font-size:0.75rem;color:${totalHeldAll > 0 ? 'var(--bad)' : 'var(--slate-500)'}">${totalHeldAll > 0 ? 'Requires RBT note or BCBA co-sign' : 'Zero claims held'}</div>
+      <div class="kpi-metric-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot ${totalHeldAll > 0 ? 'is-bad' : 'is-ok'}"></span>Held (Unsigned / Missing Note)</div>
+        <div class="kpi-metric-val" style="font-size:1.38rem">$${totalHeldAll.toLocaleString()}</div>
+        <div class="kpi-metric-foot">${totalHeldAll > 0 ? 'Requires RBT note or BCBA co-sign' : 'Zero claims held'}</div>
       </div>
     </div>
 
@@ -2864,40 +2850,50 @@ function renderRbtKpi(d) {
   const weekSched = Array.isArray(rbt.weekSchedule) && rbt.weekSchedule.length ? rbt.weekSchedule : tasks;
   const reqs = rbt.dataRequirements || {};
   const train = rbt.trainingAndSupervision || {};
-  const todayIso = rbt.todayDate || calTodayIso();
-  const weekStart = rbt.weekStart || calStartOfWeek(todayIso);
+  const localTodayIso = calTodayIso();
+  const serverTodayIso = rbt.todayDate || localTodayIso;
+  const hasLocalSessions = weekSched.some((x) => (x.date || String(x.start || '').slice(0, 10)) === localTodayIso);
+  const defaultDayIso = hasLocalSessions ? localTodayIso : serverTodayIso;
+  const weekStart = calStartOfWeek(defaultDayIso);
   const weekDates = Array.from({ length: 7 }, (_, i) => calAddDays(weekStart, i));
-  const activeDay = (rbtDashSchedDate && weekDates.includes(rbtDashSchedDate)) ? rbtDashSchedDate : todayIso;
-  const activeDayLabel = activeDay === todayIso
-    ? `Today · ${new Date(activeDay + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}`
-    : new Date(activeDay + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
-  const dayItems = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || todayIso) === activeDay);
+  const activeDay = (rbtDashSchedDate && weekDates.includes(rbtDashSchedDate)) ? rbtDashSchedDate : defaultDayIso;
+  const activeDayFormatted = new Date(activeDay + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const activeDayLabel = activeDay === localTodayIso ? `Today · ${activeDayFormatted}` : activeDayFormatted;
+  const dayItems = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || defaultDayIso) === activeDay);
   const targetRbtId = rbt.rbtId || (me && me.id) || null;
+  const trialTarget = (reqs.requiredTrialsPerSession || 25) * Math.max(1, tasks.length);
+  const completedCount = tasks.filter((t) => t.status === 'Completed').length;
+  const inProgressCount = tasks.filter((t) => t.status === 'In Session').length;
+  const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`;
 
   return `
-  <!-- Compact Main Schedule Widget (First & Scannable) -->
+  <!-- Editorial Agenda Sheet -->
   <div class="rbt-dash-sched">
-    <div class="flex-between" style="gap:8px;flex-wrap:wrap">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <h3 style="margin:0;font-size:1rem">My Schedule</h3>
-        <span class="badge p" style="font-size:0.72rem">${esc(activeDayLabel)}</span>
-        <span style="font-size:0.76rem;color:var(--slate-500);font-weight:500">${dayItems.length} session${dayItems.length === 1 ? '' : 's'}</span>
+    <div class="rbt-sched-head">
+      <div class="rbt-sched-title-wrap">
+        <h3 class="rbt-sched-title">My Schedule</h3>
+        <span class="rbt-sched-date-meta">${esc(activeDayLabel)} · ${dayItems.length} session${dayItems.length === 1 ? '' : 's'}</span>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.openSlotQuickBook('${escJs(activeDay)}','09:00','12:00',${targetRbtId || 'null'})">+ Book</button>
-        <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.setCalDate('${escJs(activeDay)}','day');go('schedule')">Full calendar →</button>
+      <div class="rbt-sched-actions">
+        <button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.openSlotQuickBook('${escJs(activeDay)}','09:00','12:00',${targetRbtId || 'null'})">+ Book</button>
+        <button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.setCalDate('${escJs(activeDay)}','day');go('schedule')">Full calendar →</button>
       </div>
     </div>
 
-    <div class="rbt-mini-week">
+    <div class="rbt-mini-week" role="tablist" aria-label="Week days">
       ${weekDates.map((dStr) => {
-        const cnt = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || todayIso) === dStr).length;
-        const hasBcba = weekSched.some((x) => (x.date || String(x.start || '').slice(0, 10) || todayIso) === dStr && x.bcba_attending);
+        const cnt = weekSched.filter((x) => (x.date || String(x.start || '').slice(0, 10) || defaultDayIso) === dStr).length;
+        const hasBcba = weekSched.some((x) => (x.date || String(x.start || '').slice(0, 10) || defaultDayIso) === dStr && x.bcba_attending);
+        const isToday = dStr === localTodayIso;
+        const isActive = dStr === activeDay;
         return `
-          <button type="button" class="rbt-mini-day ${dStr === activeDay ? 'active' : ''}" onclick="act.setRbtDashDate('${escJs(dStr)}')" title="${dStr === todayIso ? 'Today' : dStr} (${cnt} sessions)">
-            <span>${CAL_DOW_SHORT[calWeekday(dStr)]}</span>
-            <strong style="font-size:0.8rem">${Number(dStr.slice(8, 10))}</strong>
-            ${cnt > 0 ? `<span class="day-cnt">${cnt}${hasBcba ? ' ' : ''}</span>` : '<span style="font-size:0.6rem;opacity:0.45">—</span>'}
+          <button type="button" role="tab" aria-selected="${isActive}" class="rbt-mini-day ${isActive ? 'active' : ''} ${isToday ? 'is-today' : ''}" onclick="act.setRbtDashDate('${escJs(dStr)}')" title="${isToday ? 'Today' : dStr} (${cnt} session${cnt === 1 ? '' : 's'})">
+            <span class="day-dow">${CAL_DOW_SHORT[calWeekday(dStr)]}</span>
+            <span class="day-num">${Number(dStr.slice(8, 10))}</span>
+            <span class="day-dots" aria-hidden="true">
+              ${cnt > 0 ? '<span class="day-dot"></span>' : ''}
+              ${hasBcba ? '<span class="day-dot is-bcba"></span>' : ''}
+            </span>
           </button>`;
       }).join('')}
     </div>
@@ -2907,107 +2903,121 @@ function renderRbtKpi(d) {
         const sHm = String(t.start || '').slice(11, 16);
         const eHm = String(t.end || '').slice(11, 16);
         const timeTxt = (sHm && eHm) ? `${calFmt12(sHm)} – ${calFmt12(eHm)}` : (t.timeWindow || '');
-        const locTxt = t.location_detail ? `${t.setting || 'Clinic'} — ${t.location_detail}` : (t.setting || 'Clinic');
+        const durMin = (sHm && eHm) ? Math.max(0, (Number(eHm.slice(0, 2)) * 60 + Number(eHm.slice(3, 5))) - (Number(sHm.slice(0, 2)) * 60 + Number(sHm.slice(3, 5)))) : 0;
+        const durTxt = durMin ? (durMin % 60 === 0 ? `${durMin / 60}h` : `${(durMin / 60).toFixed(1)}h`) : '';
+        const settingTxt = t.setting || 'Clinic';
+        const locDetail = t.location_detail || '';
         const mapHref = t.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.address)}` : '';
         const canDel = t.note_status !== 'signed';
+        const statusDotCls = t.status === 'Completed' ? 'is-ok' : (t.status === 'In Session' ? 'is-pri' : '');
         return `
           <div class="rbt-mini-sched-row" onclick="act.openAppointmentDetailModal(${t.appointmentId})">
-            <div style="min-width:0;flex:1">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:#166534">${esc(timeTxt)}</span>
-                <strong style="font-size:0.9rem;color:var(--slate-900)">${esc(t.clientName)}</strong>
-                <span class="badge" style="font-size:0.68rem;padding:1px 6px">${esc(locTxt)}</span>
-                <span class="tag ${t.status === 'Completed' ? 'approved' : t.status === 'In Session' ? 'att' : 'draft'}" style="font-size:0.66rem;padding:1px 6px">${esc(t.status)}</span>
-                ${t.bcba_attending ? `<span class="cal-role-pill-bcba" style="font-size:0.66rem" title="${esc(t.bcba_attend_note || 'BCBA supervising this session')}">BCBA: ${esc(t.bcba_name || 'Attending')} (${calFmtShortTime(t.bcba_attend_start)}–${calFmtShortTime(t.bcba_attend_end)})</span>` : ''}
-              </div>
-              <div class="rbt-mini-sched-meta">
-                ${t.address ? `<span>${esc(t.address)}</span> <a class="cal-map-link" href="${mapHref}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Maps</a>` : ''}
-                ${t.meeting_point ? `<span>${esc(t.meeting_point)}</span>` : ''}
-                ${t.bcba_attending && t.bcba_attend_note ? `<span style="color:#5b21b6">${esc(t.bcba_attend_note)}</span>` : ''}
-              </div>
+            <div class="rbt-sched-time-col">
+              <span class="rbt-sched-time-range">${esc(timeTxt)}</span>
+              <span class="rbt-sched-time-sub">${esc([durTxt, settingTxt].filter(Boolean).join(' · '))}</span>
             </div>
-            <div style="display:flex;gap:5px;flex-shrink:0;align-items:center" onclick="event.stopPropagation()">
-              <button class="${t.status === 'Completed' ? 'sec' : 'ok'}" style="padding:4px 9px;font-size:0.74rem;min-height:30px" onclick="act.start(${t.appointmentId}, ${t.clientId || 'null'}, '${escJs(t.clientName || '')}', '${escJs(t.setting || 'Clinic')}', '${escJs(t.start || '')}', '${escJs(t.end || '')}', ${t.userId || targetRbtId || 'null'})">
-                ${t.status === 'In Session' ? ' Resume' : t.status === 'Completed' ? ' Note' : '▶ Start'}
+            <div class="rbt-sched-body">
+              <div class="rbt-sched-primary-line">
+                <span class="rbt-sched-client">${esc(t.clientName)}</span>
+                <span class="rbt-sched-status"><span class="kpi-dot ${statusDotCls}"></span>${esc(t.status)}</span>
+                ${locDetail ? `<span class="rbt-sched-loc">${esc(locDetail)}</span>` : ''}
+              </div>
+              ${t.address ? `
+                <div class="rbt-mini-sched-meta">
+                  <span>${esc(t.address)}</span>
+                  <a class="rbt-sched-dir-link" href="${mapHref}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Directions ↗</a>
+                </div>
+              ` : ''}
+              ${t.meeting_point ? `<div class="rbt-sched-arrival">${esc(t.meeting_point)}</div>` : ''}
+              ${t.bcba_attending ? `
+                <div class="rbt-sched-sup-note">
+                  <span class="kpi-dot is-sup"></span>
+                  <span><b>BCBA overlap:</b> ${esc(t.bcba_name || 'Supervisor')} (${calFmtShortTime(t.bcba_attend_start)}–${calFmtShortTime(t.bcba_attend_end)})${t.bcba_attend_note ? ` — ${esc(t.bcba_attend_note)}` : ''}</span>
+                </div>
+              ` : ''}
+            </div>
+            <div class="rbt-sched-row-actions" onclick="event.stopPropagation()">
+              <button type="button" class="${t.status === 'Completed' ? 'sec' : 'ok'}" style="padding:5px 11px;font-size:0.76rem;min-height:30px" onclick="act.start(${t.appointmentId}, ${t.clientId || 'null'}, '${escJs(t.clientName || '')}', '${escJs(t.setting || 'Clinic')}', '${escJs(t.start || '')}', '${escJs(t.end || '')}', ${t.userId || targetRbtId || 'null'})">
+                ${t.status === 'In Session' ? 'Resume' : t.status === 'Completed' ? 'Open Note' : 'Start Session'}
               </button>
-              <button class="sec" style="padding:4px 7px;font-size:0.74rem;min-height:30px" title="Appointment Details & Edit" onclick="act.openAppointmentDetailModal(${t.appointmentId})">Details</button>
-              ${canDel ? `<button class="bad" style="padding:4px 7px;font-size:0.74rem;min-height:30px" title="Delete appointment" onclick="act.quickDeleteAppointment(${t.appointmentId}, '${escJs(t.clientName || 'Client')}', '${escJs(t.start || '')}', '${escJs(t.series_id || '')}')">Remove</button>` : ''}
+              <button type="button" class="sec" style="padding:5px 9px;font-size:0.76rem;min-height:30px" title="Appointment Details & Edit" onclick="act.openAppointmentDetailModal(${t.appointmentId})">Details</button>
+              ${canDel ? `<button type="button" class="rbt-sched-del" title="Remove appointment" aria-label="Remove appointment for ${esc(t.clientName || 'client')}" onclick="act.quickDeleteAppointment(${t.appointmentId}, '${escJs(t.clientName || 'Client')}', '${escJs(t.start || '')}', '${escJs(t.series_id || '')}')">${trashSvg}</button>` : ''}
             </div>
           </div>`;
       }).join('') : `
-        <div style="text-align:center;padding:12px;color:var(--slate-500);font-size:0.8rem">
-          No sessions scheduled for ${esc(activeDayLabel)}. Tap <b>+ Book</b> or switch days above.
+        <div style="text-align:center;padding:24px 16px;color:#78746a;font-size:0.82rem">
+          No sessions scheduled for ${esc(activeDayLabel)}. Select another day above or tap <b>+ Book</b>.
         </div>`}
     </div>
   </div>
 
-  <!-- 4 Simple Summary Cards -->
-  <div class="grid">
-    <div class="stat-card">
-      <div class="stat-label">1. Assigned Sessions Today</div>
-      <div class="stat" style="color:var(--primary)">${tasks.length}</div>
-      <div class="stat-sub">${tasks.filter(t => t.status === 'Completed').length} completed · ${tasks.filter(t => t.status === 'In Session').length} in progress</div>
+  <!-- Unified 4-Column Architectural Metric Strip -->
+  <div class="kpi-metric-strip">
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Sessions Today</div>
+      <div class="kpi-metric-val">${tasks.length}</div>
+      <div class="kpi-metric-foot">${completedCount} completed · ${inProgressCount} in progress</div>
     </div>
-    <div class="stat-card">
-      <div class="stat-label">2. Daily Trial Goal</div>
-      <div class="stat" style="color:var(--primary)">${reqs.completedTrialsToday || 0} <span style="font-size:1rem;color:var(--slate-400)">/ ${reqs.requiredTrialsPerSession * Math.max(1, tasks.length)}</span></div>
-      <div class="stat-sub">${reqs.pendingTargetCount || 0} active skill goals to score</div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Daily Trial Goal</div>
+      <div class="kpi-metric-val">${reqs.completedTrialsToday || 0}<span class="kpi-denom">/ ${trialTarget}</span></div>
+      <div class="kpi-metric-foot">${reqs.pendingTargetCount || 0} active skill goals to score</div>
     </div>
-    <div class="stat-card ${train.compliant ? 'ok' : 'warn'}">
-      <div class="stat-label">3. 5% Supervision Status</div>
-      <div class="stat" style="color:${train.compliant ? 'var(--ok)' : 'var(--warn)'}">${train.personalSupPct || 0}%</div>
-      <div class="stat-sub">${train.compliant ? '✓ Meets BACB 5% requirement' : `Needs ${train.hoursNeededFor5Pct}h more supervision`}</div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot ${train.compliant ? 'is-ok' : 'is-warn'}"></span>5% Supervision</div>
+      <div class="kpi-metric-val">${train.personalSupPct || 0}%</div>
+      <div class="kpi-metric-foot">${train.compliant ? 'Meets BACB 5% requirement' : `Needs ${train.hoursNeededFor5Pct}h more supervision`}</div>
     </div>
-    <div class="stat-card ok">
-      <div class="stat-label">Training Fidelity Score</div>
-      <div class="stat" style="color:var(--ok)">${train.latestFidelityScore || 100}%</div>
-      <div class="stat-sub">Latest BCBA observation score</div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Treatment Fidelity</div>
+      <div class="kpi-metric-val">${train.latestFidelityScore || 100}%</div>
+      <div class="kpi-metric-foot">Latest BCBA observation score</div>
     </div>
   </div>
 
-  <!-- 2. Data Requirements & 3. Training Progress -->
+  <!-- Data Collection & Supervision Progress -->
   <div class="row">
     <div class="card" style="flex:1">
-      <h3 style="margin:0 0 2px">2. Data Collection Requirements</h3>
-      <p style="margin:0 0 12px;font-size:0.84rem;color:var(--slate-500)">Trials and step-by-step routines required during today's sessions.</p>
+      <h3 style="margin:0 0 2px">Data Collection Requirements</h3>
+      <p style="margin:0 0 12px;font-size:0.83rem;color:var(--slate-500)">Trials and step-by-step routines required during today's sessions.</p>
 
-      <div style="background:var(--slate-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);margin-bottom:12px">
-        <div class="flex-between" style="font-size:0.85rem;margin-bottom:6px">
-          <span>Trial Goal (25 trials per session)</span>
-          <b>${reqs.completedTrialsToday || 0} / ${reqs.requiredTrialsPerSession * Math.max(1, tasks.length)} logged</b>
+      <div style="background:#faf8f4;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #ece7dc;margin-bottom:14px">
+        <div class="flex-between" style="font-size:0.83rem;margin-bottom:6px">
+          <span style="color:#57534e">Trial pace (${reqs.requiredTrialsPerSession || 25} per session)</span>
+          <b style="font-variant-numeric:tabular-nums">${reqs.completedTrialsToday || 0} / ${trialTarget} logged</b>
         </div>
-        <div class="bar" style="height:8px">
-          <div style="width:${Math.min(100, Math.round(((reqs.completedTrialsToday || 0) / (reqs.requiredTrialsPerSession * Math.max(1, tasks.length))) * 100))}%;background:var(--primary)"></div>
+        <div class="bar" style="height:6px">
+          <div style="width:${Math.min(100, Math.round(((reqs.completedTrialsToday || 0) / Math.max(1, trialTarget)) * 100))}%;background:#0f5c5c"></div>
         </div>
       </div>
 
-      <div style="font-size:0.8rem;font-weight:700;color:var(--slate-700);margin-bottom:6px">Task Analysis Routines to Score:</div>
+      <div style="font-size:0.78rem;font-weight:600;color:#57534e;margin-bottom:8px">Task analysis routines</div>
       ${(reqs.taskAnalyses && reqs.taskAnalyses.length) ? reqs.taskAnalyses.map(ta => `
-        <div style="padding:9px 12px;background:var(--slate-50);border-radius:var(--radius-sm);border:1px solid var(--slate-200);display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.85rem">
-          <span><b>${esc(ta.title)}</b> (${esc(ta.clientName)})</span>
-          <span class="badge ok">Active</span>
+        <div style="padding:10px 12px;background:#faf8f4;border-radius:8px;border:1px solid #ece7dc;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.84rem">
+          <span><b>${esc(ta.title)}</b> <span style="color:#78746a">· ${esc(ta.clientName)}</span></span>
+          <span class="rbt-sched-status"><span class="kpi-dot is-ok"></span>Active</span>
         </div>
-      `).join('') : '<p style="color:var(--slate-500);font-size:0.84rem">No task analysis routines pending.</p>'}
+      `).join('') : '<p style="color:var(--slate-500);font-size:0.83rem">No task analysis routines pending.</p>'}
     </div>
 
     <div class="card" style="flex:1">
-      <h3 style="margin:0 0 2px">3. Training & Supervision Progress</h3>
-      <p style="margin:0 0 12px;font-size:0.84rem;color:var(--slate-500)">Your monthly BACB 5% supervision hours and supervisor feedback.</p>
+      <h3 style="margin:0 0 2px">Training & Supervision Progress</h3>
+      <p style="margin:0 0 12px;font-size:0.83rem;color:var(--slate-500)">Monthly BACB 5% supervision hours and latest supervisor observation.</p>
 
-      <div style="background:var(--slate-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);margin-bottom:12px">
-        <div class="flex-between" style="font-size:0.85rem;margin-bottom:6px">
-          <span>Direct Hours: <b>${train.directHours || 0}h</b></span>
-          <span>Supervised: <b>${train.supervisionHours || 0}h (${train.personalSupPct || 0}%)</b></span>
+      <div style="background:#faf8f4;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #ece7dc;margin-bottom:14px">
+        <div class="flex-between" style="font-size:0.83rem;margin-bottom:6px">
+          <span style="color:#57534e">Direct hours: <b style="color:#191815">${train.directHours || 0}h</b></span>
+          <span style="color:#57534e">Supervised: <b style="color:#191815">${train.supervisionHours || 0}h (${train.personalSupPct || 0}%)</b></span>
         </div>
-        <div class="bar" style="height:8px">
-          <div style="width:${Math.min(100, Math.round(((train.personalSupPct || 0) / 5) * 100))}%;background:${train.compliant ? 'var(--ok)' : 'var(--warn)'}"></div>
+        <div class="bar" style="height:6px">
+          <div style="width:${Math.min(100, Math.round(((train.personalSupPct || 0) / 5) * 100))}%;background:${train.compliant ? '#15803d' : '#b45309'}"></div>
         </div>
       </div>
 
-      <div style="background:#f8fcff;border:1px solid #bae6fd;border-left:4px solid var(--sensory);border-radius:var(--radius-sm);padding:10px 12px">
-        <div style="font-size:0.74rem;font-weight:700;color:var(--sensory);text-transform:uppercase">Latest BCBA Supervisor Feedback</div>
-        <p style="margin:4px 0 0;font-size:0.85rem;color:var(--slate-800)">
-          "${esc(train.latestFeedback || 'Great fidelity adherence during trial runs.')}"
+      <div class="rbt-editorial-quote">
+        <div style="font-size:0.74rem;font-weight:600;color:#6b6860">Latest BCBA observation note</div>
+        <p style="margin:5px 0 0;font-size:0.86rem;line-height:1.5;color:#191815">
+          “${esc(train.latestFeedback || 'Great fidelity adherence during trial runs.')}”
         </p>
       </div>
     </div>
@@ -3025,12 +3035,12 @@ function renderAdminKpi(d) {
   const authsAtRisk = bill.authorizationsAtRisk || [];
 
   return `
-  <!-- Clear Role Focus Bar -->
-  <div class="card" style="padding:14px 18px;margin-bottom:16px;background:#f0fdfa;border-top:none;border-left:4px solid #0284c7">
+  <!-- Quiet Operations Action Bar -->
+  <div class="card" style="padding:14px 18px;margin-bottom:16px">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px">
       <div>
-        <div style="font-size:0.75rem;font-weight:700;color:#0369a1;text-transform:uppercase">Administrator View</div>
-        <div style="font-size:0.98rem;font-weight:700;color:var(--slate-900)">Schedule RBT Appointments, Identify Missing Notes, Incomplete Sessions & Billing Issues</div>
+        <div style="font-size:0.94rem;font-weight:600;color:var(--slate-900)">Operations, Scheduling & Claims Readiness</div>
+        <div style="font-size:0.79rem;color:var(--slate-500);margin-top:2px">Manage clinic schedules, resolve missing SOAP notes, and prepare clean billing batches.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="ok" style="padding:6px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal()">+ Schedule RBT Session</button>
@@ -3040,38 +3050,38 @@ function renderAdminKpi(d) {
     </div>
   </div>
 
-  <!-- 4 Simple Summary Cards -->
-  <div class="grid">
-    <div class="stat-card ${delinq.missingNotesCount > 0 ? 'bad' : 'ok'}">
-      <div class="stat-label">1. Missing Session Notes</div>
-      <div class="stat" style="color:${delinq.missingNotesCount > 0 ? 'var(--bad)' : 'var(--ok)'}">${delinq.missingNotesCount || 0}</div>
-      <div class="stat-sub"><b>${missing.filter(n => n.isDelinquent).length}</b> overdue (&gt;24 hours)</div>
+  <!-- Unified 4-Column Operations Metric Strip -->
+  <div class="kpi-metric-strip">
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot ${delinq.missingNotesCount > 0 ? 'is-bad' : 'is-ok'}"></span>Missing Session Notes</div>
+      <div class="kpi-metric-val">${delinq.missingNotesCount || 0}</div>
+      <div class="kpi-metric-foot"><b>${missing.filter(n => n.isDelinquent).length}</b> overdue (&gt;24 hours)</div>
     </div>
-    <div class="stat-card">
-      <div class="stat-label">2. Incomplete Sessions</div>
-      <div class="stat" style="color:${unstarted.length > 0 ? 'var(--warn)' : 'var(--ok)'}">${unstarted.length}</div>
-      <div class="stat-sub">Scheduled sessions not started/finished</div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot ${unstarted.length > 0 ? 'is-warn' : 'is-ok'}"></span>Incomplete Sessions</div>
+      <div class="kpi-metric-val">${unstarted.length}</div>
+      <div class="kpi-metric-foot">Scheduled sessions not started</div>
     </div>
-    <div class="stat-card">
-      <div class="stat-label">Awaiting BCBA Sign-Off</div>
-      <div class="stat" style="color:var(--warn)">${delinq.pendingBcbaSignCount || 0}</div>
-      <div class="stat-sub">Notes waiting for supervisor signature</div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-warn"></span>Awaiting BCBA Sign-Off</div>
+      <div class="kpi-metric-val">${delinq.pendingBcbaSignCount || 0}</div>
+      <div class="kpi-metric-foot">Notes pending supervisor signature</div>
     </div>
-    <div class="stat-card ok">
-      <div class="stat-label">3. Claims Ready to Bill</div>
-      <div class="stat" style="color:var(--ok)">$${(bill.claimsReadyRevenue || 0).toLocaleString()}</div>
-      <div class="stat-sub">${bill.claimsReadyCount || 0} signed notes (${bill.claimsReadyUnits || 0} units)</div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Claims Ready to Bill</div>
+      <div class="kpi-metric-val">$${(bill.claimsReadyRevenue || 0).toLocaleString()}</div>
+      <div class="kpi-metric-foot">${bill.claimsReadyCount || 0} signed notes (${bill.claimsReadyUnits || 0} units)</div>
     </div>
   </div>
 
   <!-- Client Administrative Billing & Reimbursement Snapshots -->
   ${renderClientBillingSnapshotsCard(admin.clientBillingSnapshots || bill.clientBillingSnapshots || [], 'Client Billing & Reimbursement Snapshots')}
 
-  <!-- 1. Missing Notes Table -->
+  <!-- Missing Notes Table -->
   <div class="card">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
       <div>
-        <h3 style="margin:0 0 2px">1. Missing Session Notes</h3>
+        <h3 style="margin:0 0 2px">Missing Session Notes</h3>
         <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Completed therapy sessions that still need a submitted SOAP note.</p>
       </div>
       <span class="badge">Avg Note Turnaround: ${delinq.avgTurnaroundHours || 2.4} hrs</span>
@@ -3109,26 +3119,26 @@ function renderAdminKpi(d) {
           `).join('')}
         </tbody>
       </table>
-    ` : '<p style="color:var(--slate-500);text-align:center;padding:18px">✓ No missing session notes! Every completed session has a note.</p>'}
+    ` : '<p style="color:var(--slate-500);text-align:center;padding:18px">No missing session notes — every completed session has a note.</p>'}
   </div>
 
-  <!-- 2. Incomplete Sessions & 3. Billing Issues -->
+  <!-- Incomplete Sessions & Billing Issues -->
   <div class="row">
     <div class="card" style="flex:1">
       <div class="flex-between" style="margin-bottom:8px">
         <div>
-          <h3 style="margin:0 0 2px">2. Incomplete or Unstarted Sessions</h3>
+          <h3 style="margin:0 0 2px">Incomplete or Unstarted Sessions</h3>
           <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Scheduled appointments missing start or end times.</p>
         </div>
         <span class="badge ${unstarted.length > 0 ? 'bad' : 'ok'}">${unstarted.length} Flagged</span>
       </div>
 
       ${unstarted.length ? unstarted.map(u => `
-        <div style="background:var(--slate-50);padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200);border-left:3px solid var(--bad);margin-bottom:8px">
+        <div style="background:#faf8f4;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #ece7dc;margin-bottom:8px">
           <div class="flex-between" style="gap:8px;flex-wrap:wrap">
             <div>
               <b>${esc(u.clientName)}</b>
-              <span class="badge bad" style="margin-left:6px">Not Started</span>
+              <span class="rbt-sched-status" style="margin-left:8px"><span class="kpi-dot is-bad"></span>Not Started</span>
               <div style="font-size:0.8rem;color:var(--slate-600);margin-top:3px">
                 Therapist: ${esc(u.staffName)} · Scheduled: ${esc(u.scheduledTime)}
               </div>
@@ -3136,29 +3146,29 @@ function renderAdminKpi(d) {
             <button class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.openScheduleRbtModal(null, '${escJs(u.clientName)}')">Schedule / Reassign RBT</button>
           </div>
         </div>
-      `).join('') : '<p style="color:var(--slate-500);font-size:0.84rem;padding:12px 0">✓ All scheduled sessions are properly logged.</p>'}
+      `).join('') : '<p style="color:var(--slate-500);font-size:0.84rem;padding:12px 0">All scheduled sessions are properly logged.</p>'}
     </div>
 
     <div class="card" style="flex:1.2">
       <div class="flex-between" style="margin-bottom:8px">
         <div>
-          <h3 style="margin:0 0 2px">3. Billing & Insurance Issues</h3>
+          <h3 style="margin:0 0 2px">Billing & Insurance Authorizations</h3>
           <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Ready claims batch and insurance authorizations running low.</p>
         </div>
         <span class="badge ok">${bill.claimsReadyCount || 0} Clean Claims</span>
       </div>
 
-      <div style="background:var(--slate-50);padding:12px 14px;border-radius:var(--radius-md);border:1px solid var(--slate-200);margin-bottom:12px">
+      <div style="background:#faf8f4;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #ece7dc;margin-bottom:12px">
         <div class="flex-between">
           <div>
-            <div style="font-size:0.75rem;color:var(--slate-500);font-weight:700;text-transform:uppercase">Ready to Bill</div>
-            <div style="font-size:1.35rem;font-weight:700;color:var(--ok)">$${(bill.claimsReadyRevenue || 0).toLocaleString()} <span style="font-size:0.85rem;color:var(--slate-500);font-weight:500">(${bill.claimsReadyUnits || 0} units)</span></div>
+            <div style="font-size:0.74rem;color:#6b6860;font-weight:600">Ready to Bill</div>
+            <div style="font-size:1.35rem;font-weight:700;color:#191815;font-variant-numeric:tabular-nums">$${(bill.claimsReadyRevenue || 0).toLocaleString()} <span style="font-size:0.84rem;color:var(--slate-500);font-weight:500">(${bill.claimsReadyUnits || 0} units)</span></div>
           </div>
           <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="act.exportClaimsBatch()">Export Billing Batch</button>
         </div>
       </div>
 
-      <div style="font-size:0.78rem;font-weight:700;color:var(--slate-700);margin-bottom:6px">Authorizations Near Limit (≥80% Used):</div>
+      <div style="font-size:0.78rem;font-weight:600;color:var(--slate-700);margin-bottom:6px">Authorizations Near Limit (≥80% Used)</div>
       ${authsAtRisk.length ? authsAtRisk.map(a => `
         <div style="padding:8px 10px;background:#fff8f9;border:1px solid var(--bad-border);border-radius:var(--radius-sm);display:flex;justify-content:space-between;align-items:center;font-size:0.83rem;margin-bottom:6px">
           <span><b>${esc(a.client)}</b> — CPT ${esc(a.code)}</span>
@@ -3179,17 +3189,17 @@ async function dashboardView() {
   }
 
   const personaTitles = {
-    OWNER: 'Owner KPI Dashboard',
+    OWNER: 'Practice Overview',
     BCBA: 'BCBA Clinical Dashboard',
     RBT: 'RBT Daily Dashboard',
-    ADMIN: 'Administrator Operations & Billing Dashboard'
+    ADMIN: 'Operations & Billing'
   };
 
   const personaSubtitles = {
-    OWNER: 'For the Owner: See overall business performance and revenue.',
-    BCBA: 'For the BCBA: Monitor client progress and identify patterns in behavior.',
-    RBT: 'For the RBT: See assigned tasks, data collection requirements, and training progress.',
-    ADMIN: 'For the Administrator: Identify missing notes, incomplete sessions, and billing issues.'
+    OWNER: `Revenue, clinician utilization, and caseload health · ${todayStr}`,
+    BCBA: `Client mastery velocity, behavior trends, and supervision · ${todayStr}`,
+    RBT: `Daily sessions, trial goals, and supervision progress · ${todayStr}`,
+    ADMIN: `Documentation turnaround, scheduling, and clean claims · ${todayStr}`
   };
 
   let deckHtml = '';
@@ -3202,8 +3212,8 @@ async function dashboardView() {
   return `
   <div class="page-header">
     <div>
-      <h1>${personaTitles[kpiPersona] || 'KPI Dashboard'}</h1>
-      <p class="page-sub">${personaSubtitles[kpiPersona] || ''} (${todayStr})</p>
+      <h1>${personaTitles[kpiPersona] || 'Dashboard'}</h1>
+      <p class="page-sub">${personaSubtitles[kpiPersona] || todayStr}</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="sec" onclick="go('clients')">Clients Directory</button>
@@ -3211,34 +3221,26 @@ async function dashboardView() {
     </div>
   </div>
 
-  <!-- Simple 4-Role KPI Switcher -->
-  <div class="kpi-persona-switcher" data-fx-pill-group="kpi-persona">
-    <button class="kpi-persona-tab ${kpiPersona === 'OWNER' ? 'active' : ''}" onclick="act.setKpiPersona('OWNER')">
-      <div class="kpi-tab-icon">01</div>
+  <!-- Quiet Hairline Role Lens Bar -->
+  <div class="kpi-persona-switcher" role="tablist" aria-label="Dashboard role perspective">
+    <button type="button" role="tab" aria-selected="${kpiPersona === 'OWNER'}" class="kpi-persona-tab ${kpiPersona === 'OWNER' ? 'active' : ''}" onclick="act.setKpiPersona('OWNER')">
       <div class="kpi-tab-text">
-        <div class="kpi-tab-title">For the Owner</div>
-        <div class="kpi-tab-sub">Performance & Revenue</div>
+        <div class="kpi-tab-title">Owner</div>
       </div>
     </button>
-    <button class="kpi-persona-tab ${kpiPersona === 'BCBA' ? 'active' : ''}" onclick="act.setKpiPersona('BCBA')">
-      <div class="kpi-tab-icon"></div>
+    <button type="button" role="tab" aria-selected="${kpiPersona === 'BCBA'}" class="kpi-persona-tab ${kpiPersona === 'BCBA' ? 'active' : ''}" onclick="act.setKpiPersona('BCBA')">
       <div class="kpi-tab-text">
-        <div class="kpi-tab-title">For the BCBA</div>
-        <div class="kpi-tab-sub">Progress & Behavior</div>
+        <div class="kpi-tab-title">BCBA</div>
       </div>
     </button>
-    <button class="kpi-persona-tab ${kpiPersona === 'RBT' ? 'active' : ''}" onclick="act.setKpiPersona('RBT')">
-      <div class="kpi-tab-icon"></div>
+    <button type="button" role="tab" aria-selected="${kpiPersona === 'RBT'}" class="kpi-persona-tab ${kpiPersona === 'RBT' ? 'active' : ''}" onclick="act.setKpiPersona('RBT')">
       <div class="kpi-tab-text">
-        <div class="kpi-tab-title">For the RBT</div>
-        <div class="kpi-tab-sub">Tasks, Data & Training</div>
+        <div class="kpi-tab-title">RBT</div>
       </div>
     </button>
-    <button class="kpi-persona-tab ${kpiPersona === 'ADMIN' ? 'active' : ''}" onclick="act.setKpiPersona('ADMIN')">
-      <div class="kpi-tab-icon">04</div>
+    <button type="button" role="tab" aria-selected="${kpiPersona === 'ADMIN'}" class="kpi-persona-tab ${kpiPersona === 'ADMIN' ? 'active' : ''}" onclick="act.setKpiPersona('ADMIN')">
       <div class="kpi-tab-text">
-        <div class="kpi-tab-title">For the Administrator</div>
-        <div class="kpi-tab-sub">Missing Notes & Billing</div>
+        <div class="kpi-tab-title">Administrator</div>
       </div>
     </button>
   </div>
