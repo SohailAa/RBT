@@ -2,6 +2,10 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 process.env.EBA_DISABLE_NETWORK_FIREBASE = '1';
+process.env.EBA_SUPER_ADMIN_EMAIL = process.env.EBA_SUPER_ADMIN_EMAIL || 'platform-admin@eba.test';
+process.env.EBA_SUPER_ADMIN_PASSWORD = process.env.EBA_SUPER_ADMIN_PASSWORD || 'SuperSecure!Admin2026';
+const TEST_SUPER_ADMIN_EMAIL = process.env.EBA_SUPER_ADMIN_EMAIL;
+const TEST_SUPER_ADMIN_PASSWORD = process.env.EBA_SUPER_ADMIN_PASSWORD;
 const { TMP_VAULT_PATH } = require('./lib/firebase');
 ['eba.db', 'eba.db-shm', 'eba.db-wal', 'eba.test.db', 'eba.test.db-shm', 'eba.test.db-wal'].forEach((f) => { try { fs.unlinkSync(path.join(__dirname, f)); } catch {} });
 try { fs.unlinkSync(TMP_VAULT_PATH); } catch {}
@@ -1520,8 +1524,60 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      migFiles.length >= 1 && migFiles[0].sql.includes('trg_audit_logs_immutable'),
      'PostgreSQL Production Adapter: Translates SQLite placeholders, quotes "end", appends RETURNING id, enforces TLS, and loads immutable HIPAA migration SQL');
 
-  // 3. White-Glove HIPAA Pilot Clinic Provisioning (No Payment System) + Owner Invite Acceptance
-  const superAdmin = await login('founder@eba.test');
+  // 3. Super-Admin Availability Lockdown + White-Glove HIPAA Pilot Clinic Provisioning + Owner Invite Acceptance
+  const pubCfgRes = await fetch(base + '/api/config/public').then(async (x) => ({ s: x.status, j: await x.json() }));
+  const demoSaBlocked = await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'founder@eba.test', password: 'password' })
+  }).then(async (x) => ({ s: x.status, j: await x.json() }));
+  const weakSaBlocked = await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: TEST_SUPER_ADMIN_EMAIL, password: 'password' })
+  }).then(async (x) => ({ s: x.status, j: await x.json() }));
+  const forgedVaultUserBlocked = await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'rogue-sa@eba.test',
+      password: 'Rogue!Password123',
+      vaultUser: { email: 'rogue-sa@eba.test', name: 'Rogue', role: 'SUPER_ADMIN', pw: 'fakehash' }
+    })
+  }).then(async (x) => ({ s: x.status, j: await x.json() }));
+  const clinicVaultWrite = await fetch(base + '/api/clients/1/abc', {
+    method: 'POST',
+    headers: {
+      cookie: (await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email: 'bcba@eba.test', password: 'password' }) })).headers.get('set-cookie').split(';')[0],
+      'Content-Type': 'application/json',
+      'X-EBA-Client-Vault': '1'
+    },
+    body: JSON.stringify({
+      antecedent: 'Transition', behavior: 'Vocal protest', consequence: 'Break card', perceived_function: 'Escape',
+      _clientVault: { tables: { users: [{ id: 9999, name: 'Injected SA', email: 'injected-sa@eba.test', pw: 'x', role: 'SUPER_ADMIN', clinic_id: 0 }] } }
+    })
+  }).then(async (x) => ({ s: x.status, j: await x.json() }));
+  const injectedSaLogin = await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'injected-sa@eba.test', password: 'x' })
+  }).then(async (x) => ({ s: x.status, j: await x.json() }));
+  const returnedVaultUsers = (clinicVaultWrite.j && clinicVaultWrite.j._vaultSnapshot && clinicVaultWrite.j._vaultSnapshot.tables && clinicVaultWrite.j._vaultSnapshot.tables.users) || [];
+  const vaultHidesSuperAdmin = returnedVaultUsers.every((uRow) => uRow.role !== 'SUPER_ADMIN' && uRow.email !== TEST_SUPER_ADMIN_EMAIL);
+  const appJsForSaCheck = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  ok(pubCfgRes.s === 200 &&
+     pubCfgRes.j.superAdminDemoVisible === false &&
+     pubCfgRes.j.superAdminConfigured === true &&
+     !JSON.stringify(pubCfgRes.j).includes(TEST_SUPER_ADMIN_EMAIL) &&
+     (demoSaBlocked.s === 401 || demoSaBlocked.s === 403) &&
+     weakSaBlocked.s === 401 &&
+     forgedVaultUserBlocked.s === 403 &&
+     (injectedSaLogin.s === 401 || injectedSaLogin.s === 403) &&
+     vaultHidesSuperAdmin &&
+     appJsForSaCheck.includes('publicAppConfig.superAdminDemoVisible'),
+     'Platform Super-Admin Lockdown: Demo founder@eba.test & weak passwords blocked, vaultUser/_clientVault escalation blocked, client vault strips SUPER_ADMIN rows, and UI gates 1-click SaaS login');
+
+  const superAdmin = await login(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
   const superMe = await superAdmin('GET', '/api/me');
   const provRes = await superAdmin('POST', '/api/clinics/provision', {
     clinic_name: 'Sunrise Pediatric ABA',

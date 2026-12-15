@@ -59,7 +59,7 @@ let assessmentCenterClientId = 1;
 let rbtFullClinicalView = false;
 let showSessionNotesBox = false;
 let loginAuthTab = 'signin';
-let publicAppConfig = { productionMode: false, demoMode: true, allowClientVault: true, hipaaIdleTimeoutMin: 15, dbEngine: 'sqlite', paymentsEnabled: false };
+let publicAppConfig = { productionMode: false, demoMode: true, superAdminDemoVisible: false, superAdminConfigured: false, allowClientVault: true, hipaaIdleTimeoutMin: 15, dbEngine: 'sqlite', paymentsEnabled: false };
 let publicConfigLoaded = false;
 let pendingInviteToken = '';
 let pendingInviteInfo = null;
@@ -1663,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_3';
+const EBA_CLIENT_BUILD = '20261214_4';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -2031,10 +2031,10 @@ function shell(content, route) {
               <span class="user-role-badge">${esc(me.role)}</span>
             </div>
           </div>
-          ${(!publicAppConfig.productionMode && (Number(me.clinic_id) || 0) <= 1) ? `
+          ${(!publicAppConfig.productionMode && me.role !== 'SUPER_ADMIN' && (Number(me.clinic_id) || 0) <= 1) ? `
             <div style="font-size:0.68rem;color:var(--slate-500);font-weight:500;margin-top:2px">Switch demo role</div>
-            <div class="sidebar-role-switcher" style="grid-template-columns: repeat(5, 1fr); gap: 3px;">
-              <button class="role-switch-btn ${me.role === 'SUPER_ADMIN' ? 'active' : ''}" onclick="act.demoLogin('founder@eba.test')" title="Platform Vendor Super-Admin">SaaS</button>
+            <div class="sidebar-role-switcher" style="grid-template-columns: repeat(${publicAppConfig.superAdminDemoVisible ? 5 : 4}, 1fr); gap: 3px;">
+              ${publicAppConfig.superAdminDemoVisible ? `<button class="role-switch-btn ${me.role === 'SUPER_ADMIN' ? 'active' : ''}" onclick="act.demoLogin('founder@eba.test')" title="Platform Vendor Super-Admin">SaaS</button>` : ''}
               <button class="role-switch-btn ${me.role === 'OWNER' ? 'active' : ''}" onclick="act.demoLogin('owner@eba.test')">Owner</button>
               <button class="role-switch-btn ${me.role === 'BCBA' ? 'active' : ''}" onclick="act.demoLogin('bcba@eba.test')">BCBA</button>
               <button class="role-switch-btn ${me.role === 'RBT' ? 'active' : ''}" onclick="act.demoLogin('rbt@eba.test')">RBT</button>
@@ -2139,6 +2139,7 @@ function loginView(err, notice = '') {
       <div style="margin-top:18px;margin-bottom:16px">
         <div style="font-size:0.76rem;font-weight:600;color:var(--slate-500);margin-bottom:6px">Choose a role to enter the demo workspace</div>
         <div class="demo-pills" style="margin-top:0">
+          ${publicAppConfig && publicAppConfig.superAdminDemoVisible ? `
           <div class="demo-pill" onclick="act.demoLogin('founder@eba.test')">
             <div style="display:flex;align-items:center;gap:11px;min-width:0">
               <span class="role-emblem">HQ</span>
@@ -2149,6 +2150,7 @@ function loginView(err, notice = '') {
             </div>
             <span class="badge">Super Admin</span>
           </div>
+          ` : ''}
           <div class="demo-pill" onclick="act.demoLogin('owner@eba.test')">
             <div style="display:flex;align-items:center;gap:11px;min-width:0">
               <span class="role-emblem">SJ</span>

@@ -11,6 +11,26 @@ const PORT = process.env.PORT || 3000;
 const ON_VERCEL = !!process.env.VERCEL;
 const PRODUCTION_MODE = process.env.EBA_PRODUCTION_MODE === '1';
 const DEMO_MODE = !PRODUCTION_MODE && process.env.EBA_DEMO_MODE !== '0';
+const WEAK_SUPER_ADMIN_PASSWORDS = new Set(['password', '123456', '12345678', 'admin', 'admin123', 'superadmin', 'qwerty', 'changeme']);
+const SUPER_ADMIN_ENV_EMAIL = String(process.env.EBA_SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+const SUPER_ADMIN_ENV_PASSWORD = String(process.env.EBA_SUPER_ADMIN_PASSWORD || '').trim();
+const SUPER_ADMIN_ENV_NAME = String(process.env.EBA_SUPER_ADMIN_NAME || 'Aazim — EBA Platform Founder').trim();
+const SUPER_ADMIN_ENV_CONFIGURED = Boolean(
+  SUPER_ADMIN_ENV_EMAIL &&
+  SUPER_ADMIN_ENV_PASSWORD &&
+  SUPER_ADMIN_ENV_PASSWORD.length >= 8 &&
+  !WEAK_SUPER_ADMIN_PASSWORDS.has(SUPER_ADMIN_ENV_PASSWORD.toLowerCase())
+);
+// SECURITY: Demo 1-click Super-Admin is strictly disabled on Vercel, Production, and default client-ready builds.
+const ALLOW_DEMO_SUPER_ADMIN = Boolean(
+  !PRODUCTION_MODE &&
+  !ON_VERCEL &&
+  !SUPER_ADMIN_ENV_CONFIGURED &&
+  process.env.EBA_ALLOW_DEMO_SUPER_ADMIN === '1'
+);
+if (SUPER_ADMIN_ENV_EMAIL && SUPER_ADMIN_ENV_PASSWORD && !SUPER_ADMIN_ENV_CONFIGURED) {
+  console.warn('[SECURITY WARNING] EBA_SUPER_ADMIN_PASSWORD rejected (must be >= 8 chars and not a default/weak password). Super-Admin login remains disabled.');
+}
 const HIPAA_IDLE_TIMEOUT_MIN = Math.max(1, Number(process.env.HIPAA_IDLE_TIMEOUT_MIN) || 15);
 const HIPAA_IDLE_TIMEOUT_MS = HIPAA_IDLE_TIMEOUT_MIN * 60000;
 const SERVER_STARTED_AT = Date.now();
@@ -1021,42 +1041,101 @@ function seedClinicalModules(el, le, bcba = 1, rbt = 2) {
   }
 }
 
+function enforceSuperAdminPolicy() {
+  if (SUPER_ADMIN_ENV_CONFIGURED) {
+    const existing = get('SELECT * FROM users WHERE email=?', SUPER_ADMIN_ENV_EMAIL);
+    if (!existing) {
+      run(
+        'INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)',
+        SUPER_ADMIN_ENV_NAME,
+        SUPER_ADMIN_ENV_EMAIL,
+        hash(SUPER_ADMIN_ENV_PASSWORD),
+        'SUPER_ADMIN',
+        FB.generateFirebaseUid(SUPER_ADMIN_ENV_EMAIL),
+        new Date().toISOString(),
+        0
+      );
+    } else {
+      const pwMatches = verify(SUPER_ADMIN_ENV_PASSWORD, existing.pw);
+      if (existing.role !== 'SUPER_ADMIN' || Number(existing.clinic_id) !== 0 || !pwMatches || existing.name !== SUPER_ADMIN_ENV_NAME) {
+        run(
+          'UPDATE users SET name=?, pw=?, role=?, clinic_id=? WHERE id=?',
+          SUPER_ADMIN_ENV_NAME,
+          pwMatches ? existing.pw : hash(SUPER_ADMIN_ENV_PASSWORD),
+          'SUPER_ADMIN',
+          0,
+          existing.id
+        );
+      }
+    }
+    // Purge any stale demo or rogue SUPER_ADMIN accounts that do not match the configured env email
+    const stale = all("SELECT id,email FROM users WHERE role='SUPER_ADMIN' OR email='founder@eba.test'");
+    for (const sUsr of stale) {
+      if (String(sUsr.email || '').toLowerCase() !== SUPER_ADMIN_ENV_EMAIL) {
+        try { run('DELETE FROM user_sessions WHERE user_id=?', sUsr.id); } catch (e) {}
+        try { run('DELETE FROM users WHERE id=?', sUsr.id); } catch (e) {}
+      }
+    }
+  } else if (ALLOW_DEMO_SUPER_ADMIN) {
+    if (!get("SELECT id FROM users WHERE email='founder@eba.test'")) {
+      run(
+        'INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)',
+        'Aazim — EBA Platform Founder',
+        'founder@eba.test',
+        hash('password'),
+        'SUPER_ADMIN',
+        FB.generateFirebaseUid('founder@eba.test'),
+        new Date().toISOString(),
+        0
+      );
+    }
+  } else {
+    // Neither env Super-Admin nor local-only demo override is enabled -> remove all SUPER_ADMIN accounts
+    const stale = all("SELECT id FROM users WHERE role='SUPER_ADMIN' OR email='founder@eba.test'");
+    for (const sUsr of stale) {
+      try { run('DELETE FROM user_sessions WHERE user_id=?', sUsr.id); } catch (e) {}
+      try { run('DELETE FROM users WHERE id=?', sUsr.id); } catch (e) {}
+    }
+  }
+}
+
+function sanitizeSnapshotForMerge(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || !snapshot.tables) return snapshot;
+  const cleanTables = { ...snapshot.tables };
+  if (Array.isArray(cleanTables.users)) {
+    cleanTables.users = cleanTables.users.filter((usr) => {
+      if (!usr || typeof usr !== 'object') return false;
+      const role = String(usr.role || '').toUpperCase();
+      const em = String(usr.email || '').trim().toLowerCase();
+      if (role === 'SUPER_ADMIN' || em === 'founder@eba.test') return false;
+      if (SUPER_ADMIN_ENV_EMAIL && em === SUPER_ADMIN_ENV_EMAIL) return false;
+      return true;
+    });
+  }
+  return { ...snapshot, tables: cleanTables };
+}
+
+function stripSuperAdminFromClientSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || !snapshot.tables) return snapshot;
+  if (!Array.isArray(snapshot.tables.users)) return snapshot;
+  const filteredUsers = snapshot.tables.users.filter((usr) => {
+    if (!usr || typeof usr !== 'object') return false;
+    return String(usr.role || '').toUpperCase() !== 'SUPER_ADMIN';
+  });
+  return { ...snapshot, tables: { ...snapshot.tables, users: filteredUsers } };
+}
+
 isSeeding = true;
 if (!get('SELECT COUNT(*) c FROM users').c) {
   if (!PRODUCTION_MODE) {
     seed();
-  } else if (process.env.EBA_SUPER_ADMIN_EMAIL && process.env.EBA_SUPER_ADMIN_PASSWORD) {
-    const saEmail = String(process.env.EBA_SUPER_ADMIN_EMAIL).trim().toLowerCase();
-    run(
-      'INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)',
-      process.env.EBA_SUPER_ADMIN_NAME || 'EBA Platform Admin',
-      saEmail,
-      hash(process.env.EBA_SUPER_ADMIN_PASSWORD),
-      'SUPER_ADMIN',
-      FB.generateFirebaseUid(saEmail),
-      new Date().toISOString(),
-      0
-    );
   }
 }
+enforceSuperAdminPolicy();
 
 function upgradeExistingData() {
+  enforceSuperAdminPolicy();
   if (PRODUCTION_MODE) {
-    if (process.env.EBA_SUPER_ADMIN_EMAIL && process.env.EBA_SUPER_ADMIN_PASSWORD) {
-      const saEmail = String(process.env.EBA_SUPER_ADMIN_EMAIL).trim().toLowerCase();
-      if (!get('SELECT id FROM users WHERE email=?', saEmail)) {
-        run(
-          'INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)',
-          process.env.EBA_SUPER_ADMIN_NAME || 'EBA Platform Admin',
-          saEmail,
-          hash(process.env.EBA_SUPER_ADMIN_PASSWORD),
-          'SUPER_ADMIN',
-          FB.generateFirebaseUid(saEmail),
-          new Date().toISOString(),
-          0
-        );
-      }
-    }
     return;
   }
   const el = get('SELECT * FROM clients WHERE name=?', 'Eleanor');
@@ -1155,9 +1234,7 @@ function upgradeExistingData() {
   if (!get("SELECT id FROM users WHERE email='admin@eba.test'")) {
     run('INSERT INTO users(name,email,pw,role,clinic_id) VALUES(?,?,?,?,?)', 'Marcus Vance', 'admin@eba.test', hash('password'), 'ADMIN', 1);
   }
-  if (!get("SELECT id FROM users WHERE email='founder@eba.test'")) {
-    run('INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)', 'Aazim — EBA Platform Founder', 'founder@eba.test', hash('password'), 'SUPER_ADMIN', FB.generateFirebaseUid('founder@eba.test'), new Date().toISOString(), 0);
-  }
+  enforceSuperAdminPolicy();
   // Backfill firebase_uid & created_at on existing users
   all('SELECT * FROM users').forEach((usr) => {
     if (!usr.firebase_uid) {
@@ -1847,7 +1924,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261214_3';
+const EBA_SERVER_BUILD = '20261214_4';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -1862,7 +1939,8 @@ async function pullCloudSnapshotNow({ user, fbtToken, emailHint } = {}) {
   if (!hydrateToken) return null;
   const remoteSnap = await FB.firestorePullSnapshot(hydrateToken);
   if (remoteSnap && typeof db.mergeSnapshot === 'function') {
-    db.mergeSnapshot(remoteSnap);
+    db.mergeSnapshot(sanitizeSnapshotForMerge(remoteSnap));
+    enforceSuperAdminPolicy();
     FB.saveVaultSnapshot(db);
     cloudHydrated = true;
     lastCloudPullAtMs = Date.now();
@@ -1874,35 +1952,63 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
   const emailClean = (b.email || '').trim().toLowerCase();
   const password = String(b.password || '');
   checkRateLimit(`login:${emailClean || (ctx && ctx.ip) || 'anon'}`, PRODUCTION_MODE ? 15 : 120, 60000);
+  enforceSuperAdminPolicy();
   let row = get('SELECT * FROM users WHERE email=?', emailClean);
 
+  const isSuperAdminTarget = Boolean(
+    emailClean === 'founder@eba.test' ||
+    (SUPER_ADMIN_ENV_EMAIL && emailClean === SUPER_ADMIN_ENV_EMAIL) ||
+    (row && row.role === 'SUPER_ADMIN')
+  );
+
+  // SECURITY: Strictly lock Platform Super-Admin behind private env credentials & block default/weak passwords
+  if (isSuperAdminTarget && !ALLOW_DEMO_SUPER_ADMIN) {
+    if (!SUPER_ADMIN_ENV_CONFIGURED) {
+      logAudit({ id: 0, name: emailClean || 'anonymous', role: 'SUPER_ADMIN' }, { entity_type: 'auth', action: 'LOGIN_FAILED', outcome: 'DENIED', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `Blocked Super-Admin login on environment without EBA_SUPER_ADMIN_EMAIL/PASSWORD (${emailClean})` });
+      bad(403, 'Platform Super-Admin login is disabled on this environment.');
+    }
+    if (emailClean !== SUPER_ADMIN_ENV_EMAIL || WEAK_SUPER_ADMIN_PASSWORDS.has(password.toLowerCase())) {
+      logAudit(row || { id: 0, name: emailClean || 'anonymous', role: 'SUPER_ADMIN' }, { entity_type: 'auth', entity_id: row ? row.id : 0, action: 'LOGIN_FAILED', outcome: 'DENIED', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `Blocked unauthorized or weak-password Super-Admin login attempt (${emailClean})` });
+      bad(401, 'Invalid email or password');
+    }
+  }
+
   // If a cold demo serverless instance on Vercel receives a login for a user in the client's synced vault, restore that user first
-  if (!row && ALLOW_CLIENT_VAULT && b.vaultUser && String(b.vaultUser.email || '').toLowerCase() === emailClean && b.vaultUser.pw) {
+  // SECURITY: Never permit client-supplied vaultUser to create or escalate to SUPER_ADMIN
+  if (!row && ALLOW_CLIENT_VAULT && !isSuperAdminTarget && b.vaultUser && String(b.vaultUser.email || '').toLowerCase() === emailClean && b.vaultUser.pw) {
+    const requestedVaultRole = String(b.vaultUser.role || 'BCBA').toUpperCase();
+    if (requestedVaultRole === 'SUPER_ADMIN') {
+      logAudit({ id: 0, name: emailClean, role: 'UNKNOWN' }, { entity_type: 'auth', action: 'VAULT_ROLE_ESCALATION_BLOCKED', outcome: 'DENIED', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `Blocked forged SUPER_ADMIN vaultUser injection for ${emailClean}` });
+      bad(403, 'Unauthorized role escalation.');
+    }
+    const safeVaultRole = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'].includes(requestedVaultRole) ? requestedVaultRole : 'BCBA';
     const r = run('INSERT INTO users(name,email,pw,role,firebase_uid,created_at) VALUES(?,?,?,?,?,?)',
-      b.vaultUser.name || 'Clinician', emailClean, b.vaultUser.pw, b.vaultUser.role || 'BCBA',
+      b.vaultUser.name || 'Clinician', emailClean, b.vaultUser.pw, safeVaultRole,
       b.vaultUser.firebase_uid || FB.generateFirebaseUid(emailClean), b.vaultUser.created_at || new Date().toISOString());
     row = get('SELECT * FROM users WHERE id=?', Number(r.lastInsertRowid));
   }
 
-  // Attempt live Firebase Auth sign-in only when not in PostgreSQL production mode
-  let fbAuth = DB_ENGINE === 'postgres' ? { fallback: true } : await FB.firebaseAuthRequest('accounts:signInWithPassword', { email: emailClean, password });
-  if (DB_ENGINE !== 'postgres' && (!fbAuth || fbAuth.error || !fbAuth.idToken) && row && verify(password, row.pw) && password.length >= 6) {
+  // Attempt live Firebase Auth sign-in only for non-Super-Admin accounts when not in PostgreSQL production mode
+  let fbAuth = (DB_ENGINE === 'postgres' || isSuperAdminTarget) ? { fallback: true } : await FB.firebaseAuthRequest('accounts:signInWithPassword', { email: emailClean, password });
+  if (DB_ENGINE !== 'postgres' && !isSuperAdminTarget && (!fbAuth || fbAuth.error || !fbAuth.idToken) && row && verify(password, row.pw) && password.length >= 6) {
     const signUpAuth = await FB.firebaseAuthRequest('accounts:signUp', { email: emailClean, password, displayName: row.name || 'Clinician' });
     if (signUpAuth && !signUpAuth.error && signUpAuth.idToken) {
       fbAuth = signUpAuth;
     }
   }
-  const liveFirebaseAuthed = Boolean(DB_ENGINE !== 'postgres' && fbAuth && !fbAuth.fallback && !fbAuth.error && fbAuth.idToken && fbAuth.localId);
+  const liveFirebaseAuthed = Boolean(DB_ENGINE !== 'postgres' && !isSuperAdminTarget && fbAuth && !fbAuth.fallback && !fbAuth.error && fbAuth.idToken && fbAuth.localId);
 
   if (liveFirebaseAuthed) {
     const fbUid = fbAuth.localId;
     const fbProfile = await FB.firestoreGetUserProfile(fbAuth.idToken, fbUid);
-    const resolvedRole = (fbProfile && fbProfile.role) || (row && row.role) || 'BCBA';
+    const rawResolvedRole = String((fbProfile && fbProfile.role) || (row && row.role) || 'BCBA').toUpperCase();
+    const resolvedRole = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'].includes(rawResolvedRole) ? rawResolvedRole : 'BCBA';
 
     if (resolvedRole !== 'PARENT' && ALLOW_CLIENT_VAULT) {
       const remoteSnap = await FB.firestorePullSnapshot(fbAuth.idToken);
       if (remoteSnap && typeof db.mergeSnapshot === 'function') {
-        db.mergeSnapshot(remoteSnap);
+        db.mergeSnapshot(sanitizeSnapshotForMerge(remoteSnap));
+        enforceSuperAdminPolicy();
         FB.saveVaultSnapshot(db);
         cloudHydrated = true;
       }
@@ -2347,6 +2453,8 @@ route('GET', '/api/health', () => {
 route('GET', '/api/config/public', () => ({
   productionMode: PRODUCTION_MODE,
   demoMode: DEMO_MODE,
+  superAdminDemoVisible: ALLOW_DEMO_SUPER_ADMIN,
+  superAdminConfigured: SUPER_ADMIN_ENV_CONFIGURED || ALLOW_DEMO_SUPER_ADMIN,
   dbEngine: DB_ENGINE,
   persistentStorage: Boolean(db.isPersistent),
   allowClientVault: ALLOW_CLIENT_VAULT,
@@ -2386,13 +2494,15 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
     if (PRODUCTION_MODE && !isPlatformAdmin(effUser)) {
       bad(403, 'Direct snapshot push is disabled in production mode.');
     }
+    const cleanSnap = sanitizeSnapshotForMerge(b.snapshot);
     if (action === 'push') {
-      db.importSnapshot(b.snapshot);
+      db.importSnapshot(cleanSnap);
     } else if (typeof db.mergeSnapshot === 'function') {
-      db.mergeSnapshot(b.snapshot);
+      db.mergeSnapshot(cleanSnap);
     } else {
-      db.importSnapshot(b.snapshot);
+      db.importSnapshot(cleanSnap);
     }
+    enforceSuperAdminPolicy();
     FB.saveVaultSnapshot(db);
   }
 
@@ -2408,12 +2518,14 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
   if (canSyncCloud && (action === 'pull' || action === 'merge')) {
     const remoteSnap = await FB.firestorePullSnapshot(idToken);
     if (remoteSnap && typeof db.mergeSnapshot === 'function') {
-      db.mergeSnapshot(remoteSnap);
+      db.mergeSnapshot(sanitizeSnapshotForMerge(remoteSnap));
+      enforceSuperAdminPolicy();
       cloudHydrated = true;
     }
   }
 
   let snap = FB.saveVaultSnapshot(db) || (db.exportSnapshot ? db.exportSnapshot() : null);
+  const safeClientSnap = stripSuperAdminFromClientSnapshot(snap);
 
   if (b && b.proxyUrl) {
     const pUrl = new URL(String(b.proxyUrl), 'http://x');
@@ -2425,8 +2537,9 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
       const pCtx = { tok: ctx ? ctx.tok : null, fbt: ctx ? ctx.fbt : null, query: Object.fromEntries(pUrl.searchParams.entries()) };
       const proxiedData = await r.fn(effUser, b.proxyBody || {}, m.groups || {}, pCtx);
       const afterSnap = FB.saveVaultSnapshot(db) || snap;
-      if (canSyncCloud && (action === 'push' || action === 'merge' || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(pMethod)) && afterSnap) {
-        cloudSyncResult = await FB.firestorePushSnapshot(idToken, afterSnap, {
+      const safeAfterSnap = stripSuperAdminFromClientSnapshot(afterSnap);
+      if (canSyncCloud && (action === 'push' || action === 'merge' || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(pMethod)) && safeAfterSnap) {
+        cloudSyncResult = await FB.firestorePushSnapshot(idToken, safeAfterSnap, {
           updatedBy: effUser.email
         });
       }
@@ -2439,13 +2552,13 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
         syncedAt: (cloudSyncResult && cloudSyncResult.syncedAt) || fbStatus.lastSyncedAt,
         cloudSynced: Boolean(cloudSyncResult && cloudSyncResult.ok),
         firebase: fbStatus,
-        snapshot: isPlatformAdmin(effUser) || getUserClinicId(effUser) === 1 ? afterSnap : null
+        snapshot: isPlatformAdmin(effUser) || getUserClinicId(effUser) === 1 ? safeAfterSnap : null
       };
     }
   }
 
-  if (canSyncCloud && snap && (action === 'push' || action === 'merge')) {
-    cloudSyncResult = await FB.firestorePushSnapshot(idToken, snap, {
+  if (canSyncCloud && safeClientSnap && (action === 'push' || action === 'merge')) {
+    cloudSyncResult = await FB.firestorePushSnapshot(idToken, safeClientSnap, {
       updatedBy: effUser.email,
       forceAll: action === 'push'
     });
@@ -2459,7 +2572,7 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
     cloudSynced: Boolean(cloudSyncResult && cloudSyncResult.ok),
     writtenTables: (cloudSyncResult && cloudSyncResult.writtenTables) || 0,
     firebase: fbStatus,
-    snapshot: isPlatformAdmin(effUser) || getUserClinicId(effUser) === 1 ? snap : null
+    snapshot: isPlatformAdmin(effUser) || getUserClinicId(effUser) === 1 ? safeClientSnap : null
   };
 });
 
@@ -9628,7 +9741,8 @@ async function handler(req, res) {
       if (ON_VERCEL && ALLOW_CLIENT_VAULT) {
         const diskSnap = FB.loadVaultSnapshot();
         if (diskSnap && typeof db.mergeSnapshot === 'function') {
-          db.mergeSnapshot(diskSnap);
+          db.mergeSnapshot(sanitizeSnapshotForMerge(diskSnap));
+          enforceSuperAdminPolicy();
         }
       }
       let b = {};
@@ -9665,18 +9779,20 @@ async function handler(req, res) {
       // SECURITY (HIPAA): Never accept client-side vault snapshots in production or persistent PostgreSQL mode
       if (b && b._clientVault && typeof b._clientVault === 'object') {
         if (uid && ALLOW_CLIENT_VAULT) {
+          const cleanClientSnap = sanitizeSnapshotForMerge(b._clientVault);
           if (typeof db.mergeSnapshot === 'function') {
-            db.mergeSnapshot(b._clientVault);
+            db.mergeSnapshot(cleanClientSnap);
           } else if (typeof db.importSnapshot === 'function') {
-            db.importSnapshot(b._clientVault);
+            db.importSnapshot(cleanClientSnap);
           }
+          enforceSuperAdminPolicy();
         }
         delete b._clientVault;
       }
 
       let user = uid ? get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE id=?', uid) : null;
       if (!user && uid && ALLOW_CLIENT_VAULT && req.headers['x-eba-user-email']) {
-        user = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', String(req.headers['x-eba-user-email']).toLowerCase());
+        user = get("SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=? AND role!='SUPER_ADMIN'", String(req.headers['x-eba-user-email']).toLowerCase());
       }
       authedUser = user;
 
@@ -9703,7 +9819,7 @@ async function handler(req, res) {
           if (pulled && !user && uid) {
             user = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE id=?', uid);
             if (!user && req.headers['x-eba-user-email']) {
-              user = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', String(req.headers['x-eba-user-email']).toLowerCase());
+              user = get("SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=? AND role!='SUPER_ADMIN'", String(req.headers['x-eba-user-email']).toLowerCase());
             }
             authedUser = user;
           }
@@ -9751,19 +9867,20 @@ async function handler(req, res) {
         let snap = null;
         if (ALLOW_CLIENT_VAULT && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && url.pathname !== '/api/logout') {
           snap = FB.saveVaultSnapshot(db);
+          const safeSnap = stripSuperAdminFromClientSnapshot(snap);
           const alreadySyncedRoute = ['/api/login', '/api/auth/register', '/api/firebase/sync'].includes(url.pathname);
-          if (!alreadySyncedRoute && snap && user && user.role !== 'PARENT') {
+          if (!alreadySyncedRoute && safeSnap && user && user.role !== 'PARENT') {
             const writeIdToken = await FB.getValidIdToken({
               uid: user.firebase_uid,
               email: user.email,
               refreshToken: fbtToken
             });
             if (writeIdToken) {
-              await FB.firestorePushSnapshot(writeIdToken, snap, { updatedBy: user.email });
+              await FB.firestorePushSnapshot(writeIdToken, safeSnap, { updatedBy: user.email });
             }
           }
-          if (req.headers['x-eba-client-vault'] === '1' && snap && user && (isPlatformAdmin(user) || getUserClinicId(user) === 1) && out && typeof out === 'object' && !Array.isArray(out) && !out.snapshot) {
-            out._vaultSnapshot = snap;
+          if (req.headers['x-eba-client-vault'] === '1' && safeSnap && user && (isPlatformAdmin(user) || getUserClinicId(user) === 1) && out && typeof out === 'object' && !Array.isArray(out) && !out.snapshot) {
+            out._vaultSnapshot = safeSnap;
           }
         }
         const h = {
