@@ -1931,7 +1931,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261214_8';
+const EBA_SERVER_BUILD = '20261214_9';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 

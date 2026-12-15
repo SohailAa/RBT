@@ -3941,113 +3941,244 @@ html, body, #app, .layout {
   background: #e11d48;
 }
 
-/* Positioned Event Cards on Time Grid */
+/* Positioned Event Cards on Time Grid (Swiss-Editorial Hairline Cards — Zero Thick Stripes) */
 .cal-event-block {
   position: absolute;
   z-index: 4;
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 5px 7px;
-  border-left: 4px solid #0f766e;
-  background: #e6faf7;
-  color: #064e3b;
-  box-shadow: 0 2px 6px rgba(4, 29, 36, 0.08);
+  border: 1px solid #d5cfc3;
+  background: #ffffff;
+  color: #191815;
+  box-shadow: 0 1px 2px rgba(25, 24, 21, 0.05);
   cursor: pointer;
   overflow: hidden;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
   box-sizing: border-box;
-  border-top: 1px solid rgba(15, 118, 110, 0.22);
-  border-right: 1px solid rgba(15, 118, 110, 0.22);
-  border-bottom: 1px solid rgba(15, 118, 110, 0.22);
 }
 
 .cal-event-block:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 14px rgba(4, 29, 36, 0.14);
+  box-shadow: 0 6px 14px rgba(25, 24, 21, 0.10);
+  border-color: #a9a295;
   z-index: 8;
 }
 
+.cal-event-block.is-narrow {
+  padding: 4px 5px;
+}
+
 .cal-event-block.st-active {
-  background: #dcfce7;
-  border-left-color: #059669;
-  color: #064e3b;
-  border-color: #34d399;
+  background: #eef9f3;
+  border-color: #88cba3;
+  color: #103824;
 }
 
 .cal-event-block.st-completed {
-  background: #eef2f6;
-  border-left-color: #334155;
-  color: #1e293b;
-  border-color: #cbd5e1;
+  background: #f5f2ec;
+  border-color: #dcd6ca;
+  color: #3f3d38;
 }
 
 .cal-event-block.st-paused {
-  background: #fef3c7;
-  border-left-color: #d97706;
-  color: #78350f;
-  border-color: #fcd34d;
+  background: #fdf9ef;
+  border-color: #e6d1a3;
+  color: #6b4610;
 }
 
 .cal-event-block.st-cancelled {
-  background: #fef2f2;
-  border-left-color: #dc2626;
-  color: #991b1b;
+  background: #fdf7f7;
+  border-color: #ebd0d0;
+  color: #8c2d2d;
   opacity: 0.72;
   text-decoration: line-through;
 }
 
-/* Role Color Coding: RBT Sessions in Crisp Green · BCBA & Supervision Overlap in Indigo/Purple */
+/* Role Subtle Tints: RBT Sessions in Calm Sage Paper · BCBA & Supervision in Soft Lavender Paper */
 .cal-event-block.cal-role-rbt:not(.st-cancelled):not(.st-paused):not(.st-completed) {
-  background: #dcfce7;
-  border-left-color: #16a34a;
-  color: #14532d;
-  border-top-color: #86efac;
-  border-right-color: #86efac;
-  border-bottom-color: #86efac;
+  background: #f6fbf8;
+  border-color: #c5e2d0;
+  color: #143d29;
 }
 
 .cal-event-block.cal-role-rbt.st-active {
-  background: #bbf7d0;
-  border-left-color: #15803d;
-  border-color: #4ade80;
+  background: #edf9f2;
+  border-color: #7cc69a;
+  color: #0f3622;
 }
 
 .cal-event-block.cal-role-bcba:not(.st-cancelled):not(.st-paused):not(.st-completed) {
-  background: #ede9fe;
-  border-left-color: #7c3aed;
-  color: #4c1d95;
-  border-top-color: #c4b5fd;
-  border-right-color: #c4b5fd;
-  border-bottom-color: #c4b5fd;
+  background: #f8f6fe;
+  border-color: #d6cbf5;
+  color: #3a1f73;
 }
 
 .cal-event-block.cal-ev-bcba-overlap {
-  background: linear-gradient(135deg, #ede9fe 0%, #f5f3ff 100%);
-  border-left: 4px solid #7c3aed;
-  border-top: 1.5px dashed #8b5cf6;
-  border-right: 1.5px dashed #8b5cf6;
-  border-bottom: 1.5px dashed #8b5cf6;
-  color: #4c1d95;
+  background: #faf8ff;
+  border: 1px dashed #a48ee6;
+  color: #3a1f73;
   z-index: 5;
 }
 
+.cal-ev-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+  background: #0f5c5c;
+}
+
+.cal-ev-dot.is-rbt { background: #15803d; }
+.cal-ev-dot.is-live { background: #059669; box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.22); }
+.cal-ev-dot.is-bcba { background: #6d28d9; }
+.cal-ev-dot.is-completed { background: #57534e; }
+.cal-ev-dot.is-paused { background: #b45309; }
+.cal-ev-dot.is-cancelled { background: #b91c1c; }
+
+/* Smart Overlap Cluster Card (prevents unreadable crushed slivers when 3+ sessions overlap) */
+.cal-cluster-block {
+  position: absolute;
+  z-index: 6;
+  border-radius: 8px;
+  padding: 5px 7px;
+  background: #ffffff;
+  border: 1px solid #cfc8ba;
+  color: #191815;
+  box-shadow: 0 2px 6px rgba(25, 24, 21, 0.06);
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cal-cluster-block:hover {
+  border-color: #0f5c5c;
+  box-shadow: 0 6px 14px rgba(25, 24, 21, 0.10);
+  z-index: 9;
+}
+
+.cal-cluster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid #efeae0;
+  flex-shrink: 0;
+}
+
+.cal-cluster-time {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: #57534e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-cluster-count {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #0f5c5c;
+  background: #f0f6f5;
+  border: 1px solid #cde2df;
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 15px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cal-cluster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+  flex: 1;
+}
+
+.cal-cluster-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 0.71rem;
+  line-height: 1.25;
+  color: #191815;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.1s ease;
+}
+
+.cal-cluster-row:hover {
+  background: #f4f1ea;
+}
+
+.cal-cluster-row-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-cluster-row-staff {
+  color: #6b6860;
+  font-size: 0.66rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.cal-cluster-more {
+  margin-top: auto;
+  padding: 2px 4px;
+  border: none;
+  background: #faf8f4;
+  border-top: 1px solid #efeae0;
+  color: #0f5c5c;
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 4px;
+  min-height: 20px;
+}
+
+.cal-cluster-more:hover {
+  background: #edf5f4;
+}
+
 .cal-month-chip.cal-role-rbt:not(.st-cancelled):not(.st-paused):not(.st-completed) {
-  background: #dcfce7;
-  border-left-color: #16a34a;
-  color: #14532d;
+  background: #f4fbf6;
+  border-color: #c5e2d0;
+  color: #143d29;
 }
 
 .cal-month-chip.cal-role-bcba:not(.st-cancelled):not(.st-paused):not(.st-completed) {
-  background: #ede9fe;
-  border-left-color: #7c3aed;
-  color: #4c1d95;
+  background: #f8f6fe;
+  border-color: #d6cbf5;
+  color: #3a1f73;
 }
 
 .cal-agenda-card.cal-role-rbt:not(.st-cancelled):not(.st-paused):not(.st-completed) {
-  border-left-color: #16a34a;
+  border-color: #d7e4dc;
 }
 
 .cal-agenda-card.cal-role-bcba:not(.st-cancelled):not(.st-paused):not(.st-completed) {
-  border-left-color: #7c3aed;
+  border-color: #dfd9f0;
 }
 
 .cal-role-pill-rbt {
@@ -4056,11 +4187,11 @@ html, body, #app, .layout {
   gap: 3px;
   padding: 1px 7px;
   border-radius: 99px;
-  background: #dcfce7;
-  border: 1px solid #86efac;
+  background: #f0f9f3;
+  border: 1px solid #c5e2d0;
   color: #166534;
-  font-size: 0.69rem;
-  font-weight: 800;
+  font-size: 0.68rem;
+  font-weight: 700;
 }
 
 .cal-role-pill-bcba {
@@ -4069,11 +4200,11 @@ html, body, #app, .layout {
   gap: 3px;
   padding: 1px 7px;
   border-radius: 99px;
-  background: #ede9fe;
-  border: 1px solid #c4b5fd;
+  background: #f5f3ff;
+  border: 1px solid #d6cbf5;
   color: #5b21b6;
-  font-size: 0.69rem;
-  font-weight: 800;
+  font-size: 0.68rem;
+  font-weight: 700;
 }
 
 .cal-bcba-badge {
@@ -4465,28 +4596,57 @@ html, body, #app, .layout {
 
 .cal-ev-time {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  opacity: 0.9;
+  font-size: 0.67rem;
+  font-weight: 600;
+  opacity: 0.92;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  line-height: 1.25;
 }
 
-.cal-ev-client {
-  font-weight: 800;
-  font-size: 0.82rem;
-  line-height: 1.2;
-  margin-top: 1px;
+.cal-ev-time-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.cal-ev-time-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.cal-event-block.is-narrow .cal-ev-time {
+  font-size: 0.63rem;
+}
+
+.cal-ev-client {
+  font-weight: 700;
+  font-size: 0.8rem;
+  line-height: 1.22;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-event-block.is-narrow .cal-ev-client {
+  font-size: 0.74rem;
+}
+
 .cal-ev-sub {
-  font-size: 0.71rem;
-  opacity: 0.88;
+  font-size: 0.7rem;
+  opacity: 0.82;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4494,35 +4654,46 @@ html, body, #app, .layout {
 }
 
 .cal-ev-loc {
-  font-size: 0.68rem;
-  opacity: 0.84;
+  font-size: 0.67rem;
+  opacity: 0.74;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 1px;
 }
 
+/* Hover-only delete button on spacious time-grid cards (never clips or steals narrow card width) */
 .cal-ev-del {
-  background: rgba(255, 255, 255, 0.72) !important;
-  color: #b91c1c !important;
-  border: 1px solid rgba(220, 38, 38, 0.35) !important;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #8c2d2d !important;
+  border: 1px solid #e6d5d5 !important;
   border-radius: 5px !important;
   padding: 0 5px !important;
   min-height: 18px !important;
   height: 18px;
   line-height: 16px;
-  font-size: 0.66rem !important;
-  font-weight: 800;
+  font-size: 0.64rem !important;
+  font-weight: 700;
   cursor: pointer;
-  box-shadow: none !important;
-  margin-left: 3px;
-  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(25, 24, 21, 0.12) !important;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.cal-event-block:hover .cal-ev-del,
+.cal-event-block:focus-within .cal-ev-del {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .cal-ev-del:hover {
-  background: #dc2626 !important;
+  background: #b91c1c !important;
   color: #ffffff !important;
-  border-color: #b91c1c !important;
+  border-color: #991b1b !important;
 }
 
 .cal-agenda-loc {
@@ -4755,6 +4926,23 @@ html, body, #app, .layout {
 .cal-ev-drive-bridge:hover {
   background: rgba(15, 92, 92, 0.11);
   border-color: #0f5c5c;
+}
+
+.cal-ev-drive-bridge.is-floating {
+  z-index: 7;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: calc(100% - 12px);
+  padding: 0 8px;
+  background: #ffffff;
+  border: 1px solid #0f5c5c;
+  box-shadow: 0 2px 6px rgba(15, 92, 92, 0.14);
+}
+
+.cal-ev-drive-bridge.is-floating:hover {
+  background: #f0f7f6;
 }
 
 /* Owner / Admin Quiet Drive-Time Summary Bar */
@@ -5004,23 +5192,23 @@ html, body, #app, .layout {
 }
 
 .cal-month-chip {
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 3px 6px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  padding: 2px 6px;
   border-radius: 5px;
-  border-left: 3px solid #0f766e;
-  background: #e6faf7;
-  color: #064e3b;
+  border: 1px solid #d5cfc3;
+  background: #ffffff;
+  color: #191815;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 
-.cal-month-chip.st-active { background: #dcfce7; border-left-color: #059669; }
-.cal-month-chip.st-completed { background: #e2e8f0; border-left-color: #334155; color: #1e293b; }
-.cal-month-chip.st-paused { background: #fef3c7; border-left-color: #d97706; color: #78350f; }
-.cal-month-chip.st-cancelled { background: #fee2e2; border-left-color: #dc2626; color: #991b1b; text-decoration: line-through; }
+.cal-month-chip.st-active { background: #eef9f3; border-color: #88cba3; color: #103824; }
+.cal-month-chip.st-completed { background: #f5f2ec; border-color: #dcd6ca; color: #44403c; }
+.cal-month-chip.st-paused { background: #fdf9ef; border-color: #e6d1a3; color: #6b4610; }
+.cal-month-chip.st-cancelled { background: #fdf7f7; border-color: #ebd0d0; color: #8c2d2d; text-decoration: line-through; }
 
 .cal-month-dots {
   display: none;

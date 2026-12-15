@@ -1663,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_8';
+const EBA_CLIENT_BUILD = '20261214_9';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -5432,7 +5432,24 @@ function renderSequentialDriveConnector(prevAppt, nextAppt, driveSegments = [], 
     </div>`;
 }
 
-function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true, expandBcbaOverlaps = true, driveSegments = [] }) {
+function calEvDotClass(ev) {
+  if (ev.is_bcba_overlap || ev.role === 'BCBA') return 'is-bcba';
+  const st = ev.derived_status || ev.status || 'scheduled';
+  if (st === 'cancelled') return 'is-cancelled';
+  if (st === 'paused') return 'is-paused';
+  if (st === 'completed') return 'is-completed';
+  if (st === 'active') return 'is-live';
+  return ev.role === 'RBT' ? 'is-rbt' : '';
+}
+
+function calShortPersonName(fullName) {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '';
+  if (parts.length === 1) return parts[0];
+  return `${parts[0]} ${parts[1].charAt(0)}.`;
+}
+
+function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true, expandBcbaOverlaps = true, driveSegments = [], compactMode = false, maxSideBySide = 3, drillView = 'day' }) {
   const dow = String(calWeekday(dateStr));
   const wh = staffAvail && staffAvail.workingHours ? staffAvail.workingHours[dow] : null;
   const whStartMin = wh && wh.enabled ? calParseMin(wh.start) : null;
@@ -5448,7 +5465,7 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
     const startStr = `${String(hr).padStart(2, '0')}:00`;
     const endStr = `${String(Math.min(20, hr + 2)).padStart(2, '0')}:00`;
     const clickAttr = canBook
-      ? `onclick="act.openSlotQuickBook('${dateStr}','${startStr}','${endStr}',${slotStaffId ? Number(slotStaffId) : 'null'})"`
+      ? `onclick="act.openSlotQuickBook('${escJs(dateStr)}','${startStr}','${endStr}',${slotStaffId ? Number(slotStaffId) : 'null'})"`
       : '';
     slotsHtml.push(`<div class="cal-hour-slot ${isOff ? 'is-offhours' : ''} ${isHoliday ? 'is-holiday' : ''}" ${clickAttr} title="${canBook ? `Click to schedule ${calFmt12(startStr)} on ${dateStr}` : ''}"></div>`);
   }
@@ -5480,44 +5497,44 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
     }
   });
 
-  const laid = calLayoutOverlaps(expandedEvents);
-  const eventsHtml = laid.map(({ ev, sMin, eMin, col, maxCols }) => {
+  const renderSingleBlock = (item, leftPct, widthPct, isNarrow) => {
+    const { ev, sMin, eMin } = item;
     const clampedStart = Math.max(CAL_START_HOUR * 60, sMin);
     const clampedEnd = Math.min(CAL_END_HOUR * 60, Math.max(clampedStart + 30, eMin));
     const topPx = ((clampedStart - CAL_START_HOUR * 60) / 60) * CAL_HOUR_PX + 2;
     const htPx = Math.max(36, ((clampedEnd - clampedStart) / 60) * CAL_HOUR_PX - 4);
-    const widthPct = 100 / maxCols;
-    const leftPct = col * widthPct;
     const sTxt = calFmtShortTime(String(ev.start || '').slice(11, 16));
     const eTxt = calFmtShortTime(String(ev.end || '').slice(11, 16));
+    const dotCls = calEvDotClass(ev);
+    const narrowCls = isNarrow ? 'is-narrow' : '';
 
     if (ev.is_bcba_overlap) {
       const targetId = ev.parent_appt_id || ev.id;
       const tip = `BCBA Supervision Overlap: ${ev.overlap_bcba_name} attending ${ev.client} with ${ev.overlap_rbt_name} (${sTxt}–${eTxt} · ${ev.overlap_mode})${ev.overlap_note ? ` · Note: ${ev.overlap_note}` : ''}`;
       return `
-        <div class="cal-event-block cal-ev-bcba-overlap"
-             style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 3px);width:calc(${widthPct}% - 6px)"
-             onclick="event.stopPropagation();act.openAppointmentDetailModal(${targetId})"
+        <div class="cal-event-block cal-ev-bcba-overlap ${narrowCls}"
+             style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px)"
+             onclick="event.stopPropagation();act.openAppointmentDetailModal(${Number(targetId)})"
              title="${esc(tip)}">
           <div class="cal-ev-time">
-            <span>${sTxt}–${eTxt}</span>
-            <span style="font-size:0.62rem;font-weight:800;opacity:0.9">${ev.overlap_mode === 'Telehealth' ? '' : ''} SUP</span>
+            <span class="cal-ev-time-main"><span class="cal-ev-dot is-bcba"></span>${sTxt}–${eTxt}</span>
+            ${!isNarrow ? '<span class="cal-ev-time-tags" style="font-size:0.6rem;font-weight:700;opacity:0.85">SUP</span>' : ''}
           </div>
           <div class="cal-ev-client">BCBA: ${esc(ev.overlap_bcba_name)}</div>
-          ${htPx >= 52 ? `<div class="cal-ev-sub">Overlap · ${esc(ev.client)} (${esc(ev.overlap_rbt_name)})</div>` : ''}
-          ${htPx >= 72 && ev.overlap_note ? `<div class="cal-ev-loc">${esc(ev.overlap_note)}</div>` : ''}
+          ${htPx >= 52 ? `<div class="cal-ev-sub">${esc(ev.client)} · ${esc(calShortPersonName(ev.overlap_rbt_name))}</div>` : ''}
+          ${htPx >= 74 && !isNarrow && ev.overlap_note ? `<div class="cal-ev-loc">${esc(ev.overlap_note)}</div>` : ''}
         </div>`;
     }
 
     const stClass = `st-${ev.derived_status || ev.status || 'scheduled'}`;
     const roleClass = ev.role === 'RBT' ? 'cal-role-rbt' : (ev.role === 'BCBA' ? 'cal-role-bcba' : '');
-    const recurBadge = ev.series_id ? '<span title="Recurring Series" style="font-family:var(--font-mono);font-weight:700">↻</span>' : '';
-    const bufBadge = Number(ev.buffer_min) > 0 ? `<span style="opacity:0.8">+${Number(ev.buffer_min)}m</span>` : '';
-    const liveDot = ev.derived_status === 'active' ? '<span style="color:#059669;font-weight:900">● LIVE</span>' : '';
-    const bcbaTag = ev.bcba_attending ? `<span class="cal-bcba-badge" title="BCBA attending overlap: ${esc(ev.bcba_name || 'BCBA')} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})">BCBA</span>` : '';
+    const recurBadge = (!isNarrow && ev.series_id) ? '<span title="Recurring Series" style="font-family:var(--font-mono);font-weight:700">↻</span>' : '';
+    const liveTag = (!isNarrow && ev.derived_status === 'active') ? '<span style="color:#047857;font-size:0.6rem;font-weight:700;letter-spacing:0.03em">LIVE</span>' : '';
+    const bcbaTag = (!isNarrow && ev.bcba_attending) ? `<span class="cal-bcba-badge" title="BCBA attending overlap: ${esc(ev.bcba_name || 'BCBA')} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})">BCBA</span>` : '';
     const isSigned = Boolean(ev.session && ev.session.note_status === 'signed');
-    const canDel = canBook && !isSigned;
+    const canDel = canBook && !isSigned && !isNarrow;
     const locLine = ev.location_detail || ev.address || ev.meeting_point || '';
+    const staffShort = showStaffName ? `${calShortPersonName(ev.staff)} · ` : '';
     const tooltipParts = [
       `${ev.client} (${sTxt}–${eTxt})`,
       `${ev.staff} (${ev.role})`,
@@ -5527,18 +5544,97 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
       ev.bcba_attending ? `BCBA Attending: ${ev.bcba_name} (${ev.bcba_attend_start}–${ev.bcba_attend_end} · ${ev.bcba_attend_mode || 'In-Person'})` : ''
     ].filter(Boolean).join(' · ');
     return `
-      <div class="cal-event-block ${stClass} ${roleClass}"
-           style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 3px);width:calc(${widthPct}% - 6px)"
-           onclick="event.stopPropagation();act.openAppointmentDetailModal(${ev.id})"
+      <div class="cal-event-block ${stClass} ${roleClass} ${narrowCls}"
+           style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px)"
+           onclick="event.stopPropagation();act.openAppointmentDetailModal(${Number(ev.id)})"
            title="${esc(tooltipParts)} — Click for full location, BCBA overlap & session details">
+        ${canDel ? `<button type="button" class="cal-ev-del" title="Delete appointment" aria-label="Delete appointment" onclick="event.stopPropagation();act.quickDeleteAppointment(${Number(ev.id)}, '${escJs(ev.client)}', '${escJs(ev.start)}', '${escJs(ev.series_id || '')}')">✕</button>` : ''}
         <div class="cal-ev-time">
-          <span>${sTxt}–${eTxt}</span>
-          <span style="display:inline-flex;align-items:center;gap:2px">${liveDot}${bcbaTag}${recurBadge}${bufBadge}${canDel ? `<button type="button" class="cal-ev-del" title="Delete appointment" onclick="event.stopPropagation();act.quickDeleteAppointment(${ev.id}, '${escJs(ev.client)}', '${escJs(ev.start)}', '${escJs(ev.series_id || '')}')">✕</button>` : ''}</span>
+          <span class="cal-ev-time-main"><span class="cal-ev-dot ${dotCls}"></span>${sTxt}–${eTxt}</span>
+          ${(liveTag || bcbaTag || recurBadge) ? `<span class="cal-ev-time-tags">${liveTag}${bcbaTag}${recurBadge}</span>` : ''}
         </div>
         <div class="cal-ev-client">${esc(ev.client)}</div>
-        ${htPx >= 52 ? `<div class="cal-ev-sub">${showStaffName ? `${esc(ev.staff)} · ` : ''}${esc(ev.setting)}${ev.location_detail ? ` · ${esc(ev.location_detail)}` : ''}</div>` : ''}
-        ${htPx >= 72 && (ev.address || ev.meeting_point) ? `<div class="cal-ev-loc">${esc(ev.address || locLine)}</div>` : ''}
+        ${htPx >= 52 ? `<div class="cal-ev-sub">${esc(staffShort)}${esc(ev.setting)}${!isNarrow && ev.location_detail ? ` · ${esc(ev.location_detail)}` : ''}</div>` : ''}
+        ${htPx >= 74 && !isNarrow && locLine ? `<div class="cal-ev-loc">${esc(ev.address || locLine)}</div>` : ''}
       </div>`;
+  };
+
+  const renderClusterBlock = (items, minStart, maxEnd, leftPct, widthPct, badgeText) => {
+    const clampedStart = Math.max(CAL_START_HOUR * 60, minStart);
+    const clampedEnd = Math.min(CAL_END_HOUR * 60, Math.max(clampedStart + 45, maxEnd));
+    const topPx = ((clampedStart - CAL_START_HOUR * 60) / 60) * CAL_HOUR_PX + 2;
+    const htPx = Math.max(54, ((clampedEnd - clampedStart) / 60) * CAL_HOUR_PX - 4);
+    const fmtMin = (m) => calFmtShortTime(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+    const maxRows = Math.max(2, Math.floor((htPx - 48) / 21));
+    const visibleItems = items.slice(0, maxRows);
+    const hiddenCount = Math.max(0, items.length - visibleItems.length);
+    const viewLabel = drillView === 'agency' ? 'Agency' : 'Day';
+    const moreLabel = hiddenCount > 0
+      ? `+${hiddenCount} more · ${viewLabel} →`
+      : `Open ${viewLabel} view →`;
+
+    return `
+      <div class="cal-cluster-block"
+           style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px)"
+           onclick="event.stopPropagation();act.setCalDate('${escJs(dateStr)}','${escJs(drillView)}')">
+        <div class="cal-cluster-head">
+          <span class="cal-cluster-time">${fmtMin(minStart)}–${fmtMin(maxEnd)}</span>
+          <span class="cal-cluster-count">${esc(badgeText)}</span>
+        </div>
+        <div class="cal-cluster-list">
+          ${visibleItems.map(({ ev }) => {
+            const targetId = Number(ev.is_bcba_overlap ? (ev.parent_appt_id || ev.id) : ev.id);
+            const dotCls = calEvDotClass(ev);
+            const primaryName = ev.is_bcba_overlap ? `BCBA: ${calShortPersonName(ev.overlap_bcba_name)}` : ev.client;
+            const subStaff = ev.is_bcba_overlap ? ev.client : (showStaffName ? calShortPersonName(ev.staff) : (ev.setting || ''));
+            const rowTip = ev.is_bcba_overlap
+              ? `BCBA Overlap: ${ev.overlap_bcba_name} (${ev.client})`
+              : `${ev.client} · ${ev.staff} (${calFmtShortTime(String(ev.start || '').slice(11, 16))}–${calFmtShortTime(String(ev.end || '').slice(11, 16))})`;
+            return `
+              <div class="cal-cluster-row"
+                   onclick="event.stopPropagation();act.openAppointmentDetailModal(${targetId})"
+                   title="${esc(rowTip)}">
+                <span class="cal-ev-dot ${dotCls}"></span>
+                <span class="cal-cluster-row-name">${esc(primaryName)}</span>
+                ${subStaff ? `<span class="cal-cluster-row-staff">· ${esc(subStaff)}</span>` : ''}
+              </div>`;
+          }).join('')}
+        </div>
+        <button type="button" class="cal-cluster-more" onclick="event.stopPropagation();act.setCalDate('${escJs(dateStr)}','${escJs(drillView)}')">${moreLabel}</button>
+      </div>`;
+  };
+
+  const laid = calLayoutOverlaps(expandedEvents);
+  const clusters = [];
+  let curCluster = null;
+  laid.forEach((item) => {
+    if (!curCluster || item.sMin >= curCluster.maxEnd) {
+      curCluster = { items: [item], minStart: item.sMin, maxEnd: item.eMin };
+      clusters.push(curCluster);
+    } else {
+      curCluster.items.push(item);
+      curCluster.maxEnd = Math.max(curCluster.maxEnd, item.eMin);
+    }
+  });
+
+  const eventsHtml = clusters.map((cluster) => {
+    const clusterMaxCols = Math.max(...cluster.items.map((x) => x.col)) + 1;
+    if (clusterMaxCols <= maxSideBySide) {
+      const widthPct = 100 / clusterMaxCols;
+      const isNarrow = compactMode && clusterMaxCols >= 2;
+      return cluster.items.map((item) => renderSingleBlock(item, item.col * widthPct, widthPct, isNarrow)).join('');
+    }
+    if (compactMode) {
+      return renderClusterBlock(cluster.items, cluster.minStart, cluster.maxEnd, 0, 100, `${cluster.items.length} sessions`);
+    }
+    const visibleSlots = Math.max(1, maxSideBySide - 1);
+    const widthPct = 100 / maxSideBySide;
+    const directItems = cluster.items.slice(0, visibleSlots);
+    const overflowItems = cluster.items.slice(visibleSlots);
+    const ovStart = Math.min(...overflowItems.map((x) => x.sMin));
+    const ovEnd = Math.max(...overflowItems.map((x) => x.eMin));
+    return directItems.map((item, idx) => renderSingleBlock(item, idx * widthPct, widthPct, false)).join('') +
+      renderClusterBlock(overflowItems, ovStart, ovEnd, visibleSlots * widthPct, widthPct, `+${overflowItems.length} more`);
   }).join('');
 
   const renderedIds = new Set((events || []).map((ev) => Number(ev.id)));
@@ -5548,16 +5644,17 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
       const sMin = calParseMin(s.from_end);
       const eMin = calParseMin(s.to_start);
       if (sMin < CAL_START_HOUR * 60 || sMin > CAL_END_HOUR * 60) return '';
+      const isZeroGap = eMin <= sMin;
       let topPx = ((sMin - CAL_START_HOUR * 60) / 60) * CAL_HOUR_PX + 1;
-      let htPx = 19;
-      if (eMin > sMin) {
-        htPx = Math.max(19, ((Math.min(CAL_END_HOUR * 60, eMin) - sMin) / 60) * CAL_HOUR_PX - 2);
+      let htPx = 18;
+      if (!isZeroGap) {
+        htPx = Math.max(18, ((Math.min(CAL_END_HOUR * 60, eMin) - sMin) / 60) * CAL_HOUR_PX - 2);
       } else {
         topPx = Math.max(2, topPx - 10);
       }
       const tip = `Sequential Drive (${s.staff_name}): ${s.from_client} → ${s.to_client} · ${s.paid_minutes}m paid · $${Number(s.total_pay || 0).toFixed(2)}`;
       return `
-        <div class="cal-ev-drive-bridge"
+        <div class="cal-ev-drive-bridge${isZeroGap ? ' is-floating' : ''}"
              style="top:${topPx}px;height:${htPx}px"
              onclick="event.stopPropagation();act.openDriveTimeModal('ledger',{start:'${escJs(s.date)}',end:'${escJs(s.date)}',user_id:${Number(s.user_id) || 'null'}})"
              title="${esc(tip)}">
@@ -5642,7 +5739,7 @@ function calRenderAgendaCard(x) {
         : ''}
         <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.openAppointmentDetailModal(${x.id})">Details & Edit</button>
         <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="go('client', ${x.client_id})">Profile →</button>
-        ${canDelete ? `<button class="bad" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.quickDeleteAppointment(${x.id}, '${escJs(x.client)}', '${escJs(x.start)}', '${escJs(x.series_id || '')}')">Delete</button>` : ''}
+        ${canDelete ? `<button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px;color:#8c2d2d;border-color:#e8d3d3" onclick="act.quickDeleteAppointment(${x.id}, '${escJs(x.client)}', '${escJs(x.start)}', '${escJs(x.series_id || '')}')">Delete</button>` : ''}
       </div>
     </div>`;
 }
@@ -5836,7 +5933,10 @@ async function scheduleView() {
               canBook,
               isToday: focusDate === todayIso,
               showStaffName: me.role !== 'RBT',
-              driveSegments: canViewDriveTime ? driveSegments : []
+              driveSegments: canViewDriveTime ? driveSegments : [],
+              compactMode: false,
+              maxSideBySide: 3,
+              drillView: canManage ? 'agency' : 'day'
             })}
           </div>
         </div>`;
@@ -5909,7 +6009,10 @@ async function scheduleView() {
                 canBook,
                 isToday: d === todayIso,
                 showStaffName: me.role !== 'RBT',
-                driveSegments: canViewDriveTime ? driveSegments : []
+                driveSegments: canViewDriveTime ? driveSegments : [],
+                compactMode: true,
+                maxSideBySide: 2,
+                drillView: canManage ? 'agency' : 'day'
               })).join('')}
             </div>
           </div>
@@ -6053,7 +6156,11 @@ async function scheduleView() {
                   canBook: true,
                   isToday: focusDate === todayIso,
                   showStaffName: false,
-                  expandBcbaOverlaps: false
+                  expandBcbaOverlaps: false,
+                  driveSegments: canViewDriveTime ? driveSegments.filter((seg) => Number(seg.user_id) === Number(st.id)) : [],
+                  compactMode: true,
+                  maxSideBySide: 2,
+                  drillView: 'day'
                 });
               }).join('')}
             </div>
