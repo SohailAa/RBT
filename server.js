@@ -1847,7 +1847,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261214_2';
+const EBA_SERVER_BUILD = '20261214_3';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -9152,6 +9152,7 @@ function storyPage(token, providedPin = '') {
     sentences: sentences.map((x) => ({
       scene: x.scene || '',
       type: x.type || 'descriptive',
+      wh_tag: x.wh_tag || '',
       text: x.text || '',
       icon: x.icon || '',
       custom_image: (typeof x.custom_image === 'string' && x.custom_image.startsWith('data:image/')) ? x.custom_image : ''
@@ -9161,87 +9162,133 @@ function storyPage(token, providedPin = '') {
   return {
     status: 200,
     html: `<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>${esc(c.title)} · Caregiver Social Story</title>
+<link rel=preconnect href="https://fonts.googleapis.com"><link rel=preconnect href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel=stylesheet>
 <style>
-:root{--ease-out:cubic-bezier(0.23,1,0.32,1);--pri:#0f5c5c;--ink:#191815;--muted:#57534e;--border:#e5e1d8;--paper:#f6f5f1}
+:root{--ease-out:cubic-bezier(0.23,1,0.32,1);--pri:#0f5c5c;--ink:#191815;--muted:#57534e;--border:#ded8ca;--paper:#f4f1ea;--leaf:#faf8f3}
 *{box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;background:var(--paper);color:var(--ink);margin:0;padding:22px 14px 48px;overflow-x:hidden}
-.shell{max-width:820px;margin:0 auto}
-.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:14px}
-.kicker{font-family:ui-monospace,monospace;font-size:0.72rem;font-weight:600;color:var(--pri);text-transform:uppercase;letter-spacing:0.06em;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pill{font-family:ui-monospace,monospace;font-size:0.68rem;font-weight:600;padding:2px 8px;border-radius:999px;background:#e6f4ee;color:#14532d;border:1px solid #b8dfcb}
-h1{margin:4px 0 0;font-family:Georgia,serif;font-size:1.6rem;font-weight:600;color:var(--ink);line-height:1.2}
-.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.subbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-button{font-family:inherit;font-size:0.82rem;font-weight:600;padding:7px 12px;border-radius:8px;border:1px solid #d4cfc3;background:#fff;color:#292524;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,transform 120ms var(--ease-out)}
-button:active{transform:scale(0.98)}
-button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
-button.on{background:var(--pri);border-color:var(--pri);color:#fff}
-button.sm{padding:4px 10px;font-size:0.74rem}
-button:disabled{opacity:0.45;cursor:not-allowed}
-.card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:22px;box-shadow:0 2px 12px rgba(25,24,21,0.04)}
-.page{display:none;grid-template-columns:minmax(220px,45%) minmax(0,1fr);gap:22px;align-items:center}
-.page.active{display:grid;animation:slideIn 240ms var(--ease-out) both}
+body{font-family:'DM Sans',-apple-system,BlinkMacSystemFont,sans-serif;background:var(--paper);color:var(--ink);margin:0;padding:24px 16px 56px;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+.shell{max-width:900px;margin:0 auto}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:14px}
+.meta-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-family:'IBM Plex Mono',monospace;font-size:0.72rem;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:5px;font-family:'IBM Plex Mono',monospace;font-size:0.7rem;font-weight:600;padding:3px 9px;border-radius:999px;background:#e6f3ee;color:#0f5c5c;border:1px solid #bfd9d2}
+h1{margin:0;font-family:'Fraunces',Georgia,serif;font-size:1.8rem;font-weight:600;color:var(--ink);line-height:1.18;letter-spacing:-0.02em}
+.bar{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.subbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.eba-ico{display:inline-block;vertical-align:-0.14em;flex-shrink:0}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-family:inherit;font-size:0.82rem;font-weight:600;padding:7px 13px;border-radius:8px;border:1px solid #d5cfc0;background:#fff;color:#292524;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,transform 120ms var(--ease-out)}
+button:hover:not(:disabled){border-color:#0f5c5c;background:#f8fbfa}
+button:active:not(:disabled){transform:scale(0.97)}
+button.pri,button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+button.pri:hover:not(:disabled),button.on:hover:not(:disabled){background:#0b4646;border-color:#0b4646}
+button.sm{padding:5px 10px;font-size:0.74rem}
+button:disabled{opacity:0.42;cursor:not-allowed}
+select.v-sel{font-family:inherit;font-size:0.74rem;font-weight:500;padding:5px 8px;border-radius:8px;border:1px solid #d5cfc0;background:#fff;color:var(--ink);max-width:175px}
+.breath{display:none;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 18px;margin-bottom:14px;border-radius:12px;background:#eaf3f0;border:1px solid #c0d9d3}
+.breath.open{display:flex;animation:fadeUp 200ms var(--ease-out) both}
+.b-orb{position:relative;width:54px;height:54px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.b-ring{position:absolute;inset:0;border-radius:50%;background:rgba(15,92,92,0.16);border:1.5px solid rgba(15,92,92,0.36);animation:breathCycle 12s ease-in-out infinite}
+.b-core{width:22px;height:22px;border-radius:50%;background:var(--pri);color:#fff;display:flex;align-items:center;justify-content:center;z-index:1}
+@keyframes breathCycle{0%,100%{transform:scale(0.62);opacity:0.55}33%{transform:scale(1);opacity:0.95}66%{transform:scale(0.9);opacity:0.85}}
+.card{background:var(--leaf);border:1px solid var(--border);border-radius:16px;padding:26px 28px 22px;box-shadow:0 18px 46px -18px rgba(25,24,21,0.16),0 2px 8px rgba(25,24,21,0.04)}
+.page{display:none;grid-template-columns:minmax(260px,48%) minmax(0,1fr);gap:32px;align-items:center;position:relative}
+.page:not(.quiz-page){background-image:linear-gradient(90deg,transparent calc(49.5% - 16px),rgba(25,24,21,0.045) 49.5%,rgba(255,255,255,0.75) calc(49.5% + 1px),transparent calc(49.5% + 20px))}
+.page.active{display:grid;animation:turnIn 240ms var(--ease-out) both}
 .page.quiz-page{grid-template-columns:1fr}
-.all-mode .page{display:grid;margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid #efece6;animation:none}
+.all-mode .page{display:grid;margin-bottom:24px;padding-bottom:24px;border-bottom:1px solid #e6e0d2;animation:none}
 .all-mode .page:last-of-type{border-bottom:none;margin-bottom:0;padding-bottom:0}
-.story-depth-stage{position:relative;width:100%;aspect-ratio:4/3;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--paper)}
+.story-depth-stage,.story-art-plate{position:relative;width:100%;aspect-ratio:4/3;border-radius:11px;overflow:hidden;border:1px solid #dcd5c5;background:#f0ece1;box-shadow:0 8px 24px -14px rgba(25,24,21,0.28)}
 .story-depth-layer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.story-art-img-layer{inset:-2%;width:104%;height:104%}
+.story-art-img{width:100%;height:100%;object-fit:cover;display:block;transition:transform 320ms var(--ease-out),filter 240ms ease}
+.story-art-plate:hover .story-art-img{transform:scale(1.022)}
+.story-style-calm .story-art-img{filter:saturate(0.64) contrast(0.92) brightness(1.04)}
+.story-calm-veil{position:absolute;inset:0;background:rgba(226,237,232,0.16);pointer-events:none;z-index:2}
 .story-depth-layer svg{width:100%;height:100%;display:block}
-.story-style-pecs{background:#fff!important;border:2px solid #191815!important}
-.story-photo-badge{position:absolute;top:8px;left:8px;z-index:2;font-family:ui-monospace,monospace;font-size:0.65rem;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(25,24,21,0.78);color:#fff}
-.ic-mini{display:inline-flex;align-items:center;justify-content:center;padding:1px 6px;border-radius:6px;background:var(--paper);border:1px solid var(--border);font-size:0.82rem;color:var(--ink)}
-.txt{font-family:Georgia,serif;font-size:1.3rem;line-height:1.52;color:var(--ink);margin:8px 0 0}
-.large-text .txt{font-size:1.68rem;line-height:1.42}
+.story-style-pecs{background:#fff!important;border:2px solid #191815!important;box-shadow:none!important}
+.story-folio-pill{position:absolute;top:9px;left:9px;z-index:4;font-family:'IBM Plex Mono',monospace;font-size:0.68rem;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(250,248,243,0.92);color:var(--pri);border:1px solid rgba(15,92,92,0.2)}
+.story-folio-pill.is-pecs{background:#191815;color:#fff;border-color:#191815}
+.story-photo-badge{position:absolute;bottom:9px;left:9px;z-index:4;display:inline-flex;align-items:center;gap:5px;font-family:'IBM Plex Mono',monospace;font-size:0.65rem;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(25,24,21,0.8);color:#fff}
+.leaf-right{display:flex;flex-direction:column;justify-content:space-between;min-height:230px;min-width:0}
+.story-type-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:0.74rem;font-weight:600;border:1px solid transparent;margin-bottom:12px}
+.story-type-badge.is-descriptive{background:#eef5f4;color:#0f5c5c;border-color:#cbe0dc}
+.story-type-badge.is-perspective{background:#edf3f8;color:#234969;border-color:#cbdce9}
+.story-type-badge.is-affirmative{background:#ebf6ee;color:#165934;border-color:#bfe0c9}
+.story-type-badge.is-coaching{background:#fcf4e6;color:#7c470a;border-color:#edd4aa}
+.txt{font-family:'Fraunces',Georgia,serif;font-size:1.42rem;line-height:1.52;color:var(--ink);margin:0 0 18px;letter-spacing:-0.01em}
+.large-text .txt{font-size:1.8rem;line-height:1.42}
 .kw{display:inline;border-radius:4px;padding:0 1px;transition:background-color 110ms ease,color 110ms ease}
-.kw.is-spoken{background:#d7efe9;color:#0b4646}
-.q-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:14px 0}
-.q-opt{text-align:left;padding:12px 14px;border-radius:10px;background:#fff;border:1.5px solid var(--border);display:flex;flex-direction:column;gap:5px}
-.q-opt:hover{border-color:var(--pri);background:#f5faf8}
+.kw.is-spoken{background:#d5ede7;color:#0b4646}
+.prog{height:3px;width:100%;background:#eae4d6;border-radius:999px;overflow:hidden;margin-bottom:10px}
+.prog-fill{height:100%;width:0%;background:var(--pri);border-radius:999px;transition:width 150ms linear}
+.leaf-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.76rem;color:var(--muted);padding-top:10px;border-top:1px solid #eae4d6}
+.leaf-foot>span:last-child{white-space:nowrap;flex-shrink:0}
+.q-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}
+.q-opt{text-align:left;padding:14px 15px;border-radius:11px;background:#fff;border:1.5px solid var(--border);display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.q-opt-hd{display:flex;align-items:center;justify-content:space-between;width:100%}
+.q-ico{width:28px;height:28px;border-radius:8px;background:#eef5f4;color:var(--pri);border:1px solid #cfe2de;display:inline-flex;align-items:center;justify-content:center}
 .q-opt.is-helpful{border-color:#15803d;background:#eefaf2}
+.q-opt.is-helpful .q-ico{background:#15803d;color:#fff;border-color:#15803d}
 .q-opt.is-coach{border-color:#d97706;background:#fffbeb}
-.q-fb{padding:11px 14px;border-radius:9px;font-size:0.9rem;margin-bottom:12px;display:none}
+.q-opt.is-coach .q-ico{background:#d97706;color:#fff;border-color:#d97706}
+.q-fb{padding:12px 14px;border-radius:10px;font-size:0.9rem;margin-bottom:14px;display:none}
 .q-fb.show{display:block}
 .q-fb.is-helpful{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
 .q-fb.is-coach{background:#fffbeb;border:1px solid #fde68a;color:#92400e}
-.home-log{margin-top:14px;padding-top:14px;border-top:1px solid #efece6}
-.home-log-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
-.home-log input{flex:1;min-width:180px;padding:8px 10px;border:1px solid #d4cfc3;border-radius:8px;font-family:inherit;font-size:0.86rem}
-.home-status{font-size:0.82rem;font-weight:600;color:#14532d;margin-top:8px}
-.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:18px;padding-top:14px;border-top:1px solid #efece6;flex-wrap:wrap}
+.home-log{margin-top:14px;padding-top:16px;border-top:1px solid #e6e0d2}
+.home-log-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.home-log input{flex:1;min-width:190px;padding:8px 11px;border:1px solid #d5cfc0;border-radius:8px;font-family:inherit;font-size:0.86rem;background:#fff}
+.home-status{font-size:0.84rem;font-weight:600;color:#14532d;margin-top:8px}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid #e6e0d2;flex-wrap:wrap}
 .all-mode .foot{display:none}
 .dots{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
 .dot{width:8px;height:8px;padding:0;border:none;border-radius:999px;background:#d4cfc3;transition:width 200ms var(--ease-out),background-color 160ms ease}
-.dot.on{width:22px;background:var(--pri)}
-@keyframes slideIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:translateX(0)}}
-@media (max-width:640px){.page,.all-mode .page{grid-template-columns:1fr;gap:14px}.card{padding:16px}h1{font-size:1.35rem}.txt{font-size:1.15rem}}
-@media (prefers-reduced-motion:reduce){.page.active{animation:none}}
-@media print{.bar,.subbar,.foot,.home-log{display:none!important}.page{display:grid!important;margin-bottom:14px;break-inside:avoid}}
+.dot.on{width:24px;background:var(--pri)}
+@keyframes turnIn{from{opacity:0;transform:translateX(14px) scale(0.99)}to{opacity:1;transform:translateX(0) scale(1)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+@media (max-width:720px){.page,.all-mode .page{grid-template-columns:1fr;gap:18px;background-image:none!important}.leaf-right{min-height:0}.card{padding:18px 16px}h1{font-size:1.42rem}.txt{font-size:1.22rem}}
+@media (prefers-reduced-motion:reduce){.page.active,.breath.open,.b-ring{animation:none!important}.story-art-img{transition:none!important}}
+@media print{.bar,.subbar,.foot,.home-log,.breath{display:none!important}.page{display:grid!important;margin-bottom:16px;break-inside:avoid}}
 </style>
-<script src="/story-art.js?v=20261214_2"></script>
+<script src="/story-art.js?v=20261214_3"></script>
 </head><body>
 <div class=shell id=book>
   <div class=hd>
     <div>
-      <div class=kicker>BCBA Approved Social Story <span class=pill>Carol Gray 10.2 · ${audit.ratio}:1</span></div>
       <h1>${esc(c.title)}</h1>
+      <div class=meta-row>
+        <span>BCBA Approved Social Story</span>
+        <span class=pill id=grayPill>Carol Gray 10.2 · ${audit.ratio}:1</span>
+      </div>
     </div>
     <div class=bar>
-      <button type=button class=pri id=speakBtn onclick="speakCurrent()">▶ Read aloud</button>
+      <button type=button class=pri id=speakBtn onclick="speakCurrent()">Read aloud</button>
+      <button type=button id=breathBtn onclick="toggleBreath()">Calm Breath</button>
       <button type=button id=printBtn onclick="printBook()">Print booklet</button>
       <button type=button id=modeBtn onclick="toggleMode()">Show all pages</button>
     </div>
   </div>
   <div class=subbar>
     <div class=bar>
-      <span style="font-family:ui-monospace,monospace;font-size:0.7rem;color:var(--muted)">Style:</span>
-      <button type=button class="sm${initStyle === 'illustrated' ? ' on' : ''}" data-style="illustrated" onclick="setStyle('illustrated')">Illustrated</button>
+      <button type=button class="sm${initStyle === 'illustrated' ? ' on' : ''}" data-style="illustrated" onclick="setStyle('illustrated')">Picture Book</button>
       <button type=button class="sm${initStyle === 'pecs' ? ' on' : ''}" data-style="pecs" onclick="setStyle('pecs')">PECS</button>
-      <button type=button class="sm${initStyle === 'calm_pastel' ? ' on' : ''}" data-style="calm_pastel" onclick="setStyle('calm_pastel')">Calm Pastel</button>
+      <button type=button class="sm${initStyle === 'calm_pastel' ? ' on' : ''}" data-style="calm_pastel" onclick="setStyle('calm_pastel')">Sensory-Calm</button>
     </div>
     <div class=bar>
+      <select id=voiceSel class=v-sel aria-label="Narration voice"><option value="">Auto Calm Voice</option></select>
       <button type=button class=sm id=lgBtn onclick="toggleLarge()">A+ Large Text</button>
-      <button type=button class=sm id=paceBtn onclick="togglePace()">Pace: Normal 0.92×</button>
+      <button type=button class=sm id=paceBtn onclick="togglePace()">Pace 0.92×</button>
     </div>
+  </div>
+  <div id=breathDrawer class=breath role=region aria-label="Calm Breathing Pacer">
+    <div style="display:flex;align-items:center;gap:14px">
+      <div class=b-orb><div class=b-ring></div><div class=b-core id=breathCore></div></div>
+      <div>
+        <div style="font-weight:700;font-size:0.88rem;color:var(--pri)">Co-Regulation Calm Breath (4–4–4)</div>
+        <div id=breathCue style="font-family:'Fraunces',Georgia,serif;font-size:1.05rem;margin-top:2px">Breathe in slowly through your nose…</div>
+      </div>
+    </div>
+    <button type=button class=sm onclick="toggleBreath()">Hide pacer</button>
   </div>
   <div class=card>
     ${sentences.map((x, i) => {
@@ -9249,48 +9296,60 @@ button:disabled{opacity:0.45;cursor:not-allowed}
       const tLbl = rawT === 'directive' ? 'Coaching' : rawT.replace(/^\w/, (ch) => ch.toUpperCase());
       const wordsHtml = String(x.text || '').split(/\s+/).filter(Boolean).map((w, wi) => `<span class=kw data-w="${wi}">${esc(w)}</span>`).join(' ');
       return `
-      <div class="page${i === 0 ? ' active' : ''}" data-idx="${i}">
-        <div class="scene-slot" data-scene-idx="${i}"><div class="story-depth-stage"></div></div>
-        <div>
-          <div class=kicker>Page ${String(i + 1).padStart(2, '0')} · ${esc(tLbl)}${x.icon ? ` <span class=ic-mini>${esc(x.icon)}</span>` : ''}</div>
-          <p class=txt>${wordsHtml}</p>
+      <div class="page${i === 0 ? ' active' : ''}" data-idx="${i}" data-icon-meta="${esc(x.icon || '')}">
+        <div class="scene-slot" data-scene-idx="${i}"><div class="story-art-plate"></div></div>
+        <div class=leaf-right>
+          <div>
+            <div class="type-slot" data-type-idx="${i}"><span class="story-type-badge is-descriptive">${esc(tLbl)}</span></div>
+            <p class=txt>${wordsHtml}</p>
+          </div>
+          <div>
+            <div class=prog><div class=prog-fill data-prog-idx="${i}"></div></div>
+            <div class=leaf-foot>
+              <span>Tap <b>Read aloud</b> to follow along word by word</span>
+              <span style="font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums">Page ${String(i + 1).padStart(2, '0')} / ${String(sentences.length).padStart(2, '0')}</span>
+            </div>
+          </div>
         </div>
       </div>`;
     }).join('')}
     <div class="page quiz-page${sentences.length === 0 ? ' active' : ''}" data-idx="${sentences.length}">
       <div>
-        <div class=kicker>Final Step · Interactive "Try It!" Check-In &amp; Home Log</div>
-        <h2 style="margin:6px 0 4px;font-family:Georgia,serif;font-size:1.3rem">${esc(comp.prompt)}</h2>
-        <div style="font-size:0.84rem;color:var(--muted)">Tap a choice together with your child, then log this home read so your BCBA can track progress across clinic and home.</div>
+        <div id=quizBadgeSlot></div>
+        <h2 style="margin:4px 0 6px;font-family:'Fraunces',Georgia,serif;font-size:1.38rem;font-weight:600">${esc(comp.prompt)}</h2>
+        <div style="font-size:0.86rem;color:var(--muted)">Tap a choice together with your child, then log this home read so your BCBA can track progress across clinic and home.</div>
         <div class=q-grid>
           ${(comp.options || []).map((opt, oi) => `
-            <button type=button class=q-opt data-oid="${esc(opt.id)}" onclick="pickQuiz('${esc(opt.id)}')">
-              <span style="font-family:ui-monospace,monospace;font-size:0.68rem;font-weight:700;color:var(--pri)">CHOICE ${String.fromCharCode(65 + oi)}</span>
-              <span style="font-size:0.92rem;font-weight:600;line-height:1.35">${esc(opt.label)}</span>
+            <button type=button class=q-opt data-oid="${esc(opt.id)}" data-oi="${oi}" onclick="pickQuiz('${esc(opt.id)}')">
+              <div class=q-opt-hd>
+                <span style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;font-weight:700;color:var(--pri)">CHOICE ${String.fromCharCode(65 + oi)}</span>
+                <span class=q-ico data-qico="${oi}"></span>
+              </div>
+              <span style="font-size:0.94rem;font-weight:600;line-height:1.38;color:var(--ink)">${esc(opt.label)}</span>
             </button>`).join('')}
         </div>
         <div id=qFb class=q-fb></div>
         <div class=home-log>
-          <div class=kicker style="margin-bottom:6px">Share Home Practice with Your BCBA (${readStats.homeReads} home read${readStats.homeReads === 1 ? '' : 's'} logged so far)</div>
+          <div style="font-size:0.84rem;font-weight:600;color:var(--ink);margin-bottom:8px">Share Home Practice with Your BCBA <span style="font-family:'IBM Plex Mono',monospace;font-size:0.74rem;color:var(--muted);font-weight:500">(${readStats.homeReads} home read${readStats.homeReads === 1 ? '' : 's'} logged)</span></div>
           <div class=bar>
-            <span style="font-size:0.76rem;color:var(--muted)">How did your child respond?</span>
+            <span style="font-size:0.78rem;color:var(--muted)">How did your child respond?</span>
             ${['Engaged', 'Calm', 'Neutral', 'Needed Break'].map((rec, ri) => `<button type=button class="sm rec-btn${ri === 0 ? ' on' : ''}" data-rec="${esc(rec)}" onclick="setRec('${esc(rec)}')">${esc(rec)}</button>`).join('')}
           </div>
           <div class=home-log-row>
             <input id=homeNote placeholder="Optional note for BCBA (e.g. Read before bedtime, loved the LEGO page)">
-            <button type=button class=pri id=logHomeBtn onclick="logHomeRead()">Log Home Read for BCBA →</button>
+            <button type=button class=pri id=logHomeBtn onclick="logHomeRead()">Log Home Read for BCBA</button>
           </div>
           <div id=homeStatus class=home-status></div>
         </div>
       </div>
     </div>
     <div class=foot>
-      <button type=button id=prevBtn onclick="step(-1)" disabled>← Back</button>
+      <button type=button id=prevBtn onclick="step(-1)" disabled>Back</button>
       <div class=dots>
         ${sentences.map((_, i) => `<button type=button class="dot${i === 0 ? ' on' : ''}" aria-label="Page ${i + 1}" onclick="goPage(${i})"></button>`).join('')}
         <button type=button class="dot${sentences.length === 0 ? ' on' : ''}" aria-label="Try It Check-In" onclick="goPage(${sentences.length})"></button>
       </div>
-      <button type=button class=pri id=nextBtn onclick="step(1)"${sentences.length === 0 ? ' disabled' : ''}>Next page →</button>
+      <button type=button class=pri id=nextBtn onclick="step(1)"${sentences.length === 0 ? ' disabled' : ''}>Next page</button>
     </div>
   </div>
 </div>
@@ -9298,8 +9357,38 @@ button:disabled{opacity:0.45;cursor:not-allowed}
 const STORY=${safeJson(clientPayload)};
 const STORY_TOKEN=${safeJson(String(token))};
 const STORY_PIN=${safeJson(s.access_pin ? String(providedPin || '').trim() : '')};
-let idx=0,curStyle=STORY.visual_style||'illustrated',pace=0.92,rec='Engaged',compPct=null,kTimer=null;
+let idx=0,curStyle=STORY.visual_style||'illustrated',pace=0.92,rec='Engaged',compPct=null,kTimer=null,bTimer=null;
 const pages=[...document.querySelectorAll('.page')],dots=[...document.querySelectorAll('.dot')];
+function ico(name,sz){return window.EbaStoryArt&&window.EbaStoryArt.renderIcon?window.EbaStoryArt.renderIcon(name,sz||14):'';}
+function hydrateChromeIcons(){
+  document.getElementById('grayPill').innerHTML=ico('shield',12)+'<span>Carol Gray 10.2 · ${audit.ratio}:1</span>';
+  document.getElementById('speakBtn').innerHTML=ico('volume',14)+'<span>Read aloud</span>';
+  document.getElementById('breathBtn').innerHTML=ico('wind',14)+'<span>Calm Breath</span>';
+  document.getElementById('printBtn').innerHTML=ico('printer',14)+'<span>Print booklet</span>';
+  document.getElementById('modeBtn').innerHTML=ico('grid',14)+'<span>Show all pages</span>';
+  document.getElementById('prevBtn').innerHTML=ico('arrow_left',14)+'<span>Back</span>';
+  document.getElementById('nextBtn').innerHTML='<span>'+(pages.length===2?'Try It! Check-In':'Next page')+'</span>'+ico('arrow_right',14);
+  document.getElementById('logHomeBtn').innerHTML=ico('home',14)+'<span>Log Home Read for BCBA</span>';
+  document.getElementById('breathCore').innerHTML=ico('wind',12);
+  const qb=document.getElementById('quizBadgeSlot');
+  if(qb&&window.EbaStoryArt)qb.innerHTML=window.EbaStoryArt.renderTypeBadge('affirmative','check','Try It! Check-In');
+  const qIcos=['leaf','headphones','cloud','compass'];
+  document.querySelectorAll('[data-qico]').forEach(el=>{el.innerHTML=ico(qIcos[Number(el.getAttribute('data-qico'))]|| 'leaf',14);});
+  document.querySelectorAll('.type-slot').forEach(slot=>{
+    const i=Number(slot.getAttribute('data-type-idx'));
+    const pg=STORY.sentences[i];
+    if(pg&&window.EbaStoryArt)slot.innerHTML=window.EbaStoryArt.renderTypeBadge(pg.type,pg.icon,pg.wh_tag);
+  });
+}
+function populateVoices(){
+  const sel=document.getElementById('voiceSel');
+  if(!sel||!window.speechSynthesis||!window.speechSynthesis.getVoices)return;
+  const vs=window.speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang||'')).slice(0,12);
+  if(!vs.length)return;
+  const cur=sel.value;
+  sel.innerHTML='<option value="">Auto Calm Voice</option>'+vs.map(v=>'<option value="'+v.name.replace(/"/g,'&quot;')+'">'+v.name.replace(/Microsoft |Google /g,'').slice(0,26)+'</option>').join('');
+  if(cur)sel.value=cur;
+}
 function renderScenes(){
   if(!window.EbaStoryArt)return;
   document.querySelectorAll('.scene-slot').forEach(slot=>{
@@ -9320,12 +9409,25 @@ function toggleLarge(){
 function togglePace(){
   pace=pace<0.85?0.92:0.75;
   const b=document.getElementById('paceBtn');
-  b.textContent=pace<0.85?'Pace: Calm 0.75×':'Pace: Normal 0.92×';
+  b.textContent=pace<0.85?'Pace 0.75× Calm':'Pace 0.92×';
   b.classList.toggle('on',pace<0.85);
+}
+function toggleBreath(){
+  const dr=document.getElementById('breathDrawer');
+  const on=dr.classList.toggle('open');
+  document.getElementById('breathBtn').classList.toggle('on',on);
+  if(bTimer){clearInterval(bTimer);bTimer=null;}
+  if(on){
+    const cues=['Breathe in slowly through your nose… (1 · 2 · 3 · 4)','Hold gently and relax your shoulders… (1 · 2 · 3 · 4)','Breathe out softly like blowing a bubble… (1 · 2 · 3 · 4)'];
+    let step=0;const el=document.getElementById('breathCue');
+    if(el)el.textContent=cues[0];
+    bTimer=setInterval(()=>{step++;if(el)el.textContent=cues[step%cues.length];},4000);
+  }
 }
 function stopSpeech(){
   if(kTimer){clearInterval(kTimer);kTimer=null;}
   document.querySelectorAll('.kw.is-spoken').forEach(el=>el.classList.remove('is-spoken'));
+  document.querySelectorAll('.prog-fill').forEach(el=>el.style.width='0%');
   try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}
 }
 function goPage(n){
@@ -9336,29 +9438,34 @@ function goPage(n){
   document.getElementById('prevBtn').disabled=idx<=0;
   const nb=document.getElementById('nextBtn');
   nb.disabled=idx>=pages.length-1;
-  nb.textContent=idx===pages.length-2?'Try It! Check-In →':'Next page →';
+  nb.innerHTML='<span>'+(idx===pages.length-2?'Try It! Check-In':'Next page')+'</span>'+ico('arrow_right',14);
   document.getElementById('speakBtn').style.display=idx<STORY.sentences.length?'':'none';
 }
 function step(d){goPage(idx+d);}
 function toggleMode(){
   const b=document.getElementById('book');
   const on=b.classList.toggle('all-mode');
-  document.getElementById('modeBtn').textContent=on?'Storybook view':'Show all pages';
+  document.getElementById('modeBtn').innerHTML=ico(on?'book_open':'grid',14)+'<span>'+(on?'Storybook view':'Show all pages')+'</span>';
 }
 function speakCurrent(){
   stopSpeech();
   const p=pages[idx];
   const txtEl=p&&p.querySelector('.txt');
+  const progEl=p&&p.querySelector('.prog-fill');
   if(!txtEl)return;
   const words=[...txtEl.querySelectorAll('.kw')];
   const text=STORY.sentences[idx]?STORY.sentences[idx].text:txtEl.textContent;
+  const markWord=(m)=>{
+    words.forEach((el,i)=>el.classList.toggle('is-spoken',i===m));
+    if(progEl&&words.length)progEl.style.width=Math.round(((m+1)/words.length)*100)+'%';
+  };
   let wi=0,bound=false;
-  if(words.length)words[0].classList.add('is-spoken');
+  if(words.length)markWord(0);
   kTimer=setInterval(()=>{
     if(bound)return;
     wi++;
-    words.forEach((el,i)=>el.classList.toggle('is-spoken',i===wi));
     if(wi>=words.length)stopSpeech();
+    else markWord(wi);
   },Math.max(190,Math.round(330/pace)));
   if(!window.speechSynthesis)return;
   try{
@@ -9367,11 +9474,17 @@ function speakCurrent(){
     toks.forEach(tk=>{const pos=String(text).indexOf(tk,cur);offs.push(pos>=0?pos:cur);cur=(pos>=0?pos:cur)+tk.length;});
     const u=new SpeechSynthesisUtterance(text);
     u.rate=pace;u.pitch=1.02;
+    const vs=window.speechSynthesis.getVoices?window.speechSynthesis.getVoices():[];
+    const chosenName=document.getElementById('voiceSel')?document.getElementById('voiceSel').value:'';
+    if(vs.length){
+      const picked=chosenName?vs.find(v=>v.name===chosenName):(vs.find(v=>/natural|aria|samantha|google us english/i.test(v.name)&&/^en/i.test(v.lang))||vs.find(v=>/^en-US/i.test(v.lang)));
+      if(picked)u.voice=picked;
+    }
     u.onboundary=ev=>{
       if(typeof ev.charIndex!=='number')return;
       bound=true;let m=0;
       for(let i=0;i<offs.length;i++){if(offs[i]<=ev.charIndex)m=i;}
-      words.forEach((el,i)=>el.classList.toggle('is-spoken',i===m));
+      markWord(m);
     };
     u.onend=stopSpeech;u.onerror=stopSpeech;
     window.speechSynthesis.speak(u);
@@ -9401,7 +9514,7 @@ function setRec(r){
 async function logHomeRead(){
   const btn=document.getElementById('logHomeBtn');
   const st=document.getElementById('homeStatus');
-  btn.disabled=true;btn.textContent='Saving...';
+  btn.disabled=true;btn.textContent='Saving…';
   try{
     const res=await fetch('/s/'+encodeURIComponent(STORY_TOKEN)+'/read-log',{
       method:'POST',headers:{'Content-Type':'application/json'},
@@ -9409,16 +9522,19 @@ async function logHomeRead(){
     });
     const d=await res.json();
     if(!res.ok)throw new Error(d.error||'Could not save');
-    st.textContent='✓ Home read logged for your BCBA! Total home reads: '+(d.homeReads!=null?d.homeReads:(d.readStats?d.readStats.homeReads:1));
-    btn.textContent='✓ Logged for BCBA';
+    st.innerHTML=ico('check',14)+' <span>Home read logged for your BCBA! Total home reads: '+(d.homeReads!=null?d.homeReads:(d.readStats?d.readStats.homeReads:1))+'</span>';
+    btn.innerHTML=ico('check',14)+'<span>Logged for BCBA</span>';
   }catch(e){
     st.style.color='#b51f4a';st.textContent='Could not save home read: '+(e.message||'Try again');
-    btn.disabled=false;btn.textContent='Log Home Read for BCBA →';
+    btn.disabled=false;btn.innerHTML=ico('home',14)+'<span>Log Home Read for BCBA</span>';
   }
 }
+hydrateChromeIcons();
 renderScenes();
+populateVoices();
+if(window.speechSynthesis&&window.speechSynthesis.onvoiceschanged!==undefined){window.speechSynthesis.onvoiceschanged=populateVoices;}
 window.addEventListener('keydown',e=>{
-  if(/INPUT|TEXTAREA/.test((document.activeElement&&document.activeElement.tagName)||''))return;
+  if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement&&document.activeElement.tagName)||''))return;
   if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);
 });
 </script></body></html>`
@@ -9426,7 +9542,17 @@ window.addEventListener('keydown',e=>{
 }
 
 // ---------- server ----------
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const MIME = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp'
+};
 
 function isServerBehindClientSignature(clientSig) {
   if (!clientSig || typeof clientSig !== 'string') return false;
@@ -9717,9 +9843,11 @@ async function handler(req, res) {
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) { found = candidate; break; }
     }
     if (!found) { res.writeHead(404, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS }); return res.end('Not found'); }
+    const ext = path.extname(found).toLowerCase();
+    const isStorySceneImg = rel.startsWith('story-scenes/') && (ext === '.jpg' || ext === '.jpeg' || ext === '.png' || ext === '.webp');
     res.writeHead(200, {
-      'Content-Type': MIME[path.extname(found)] || 'text/plain',
-      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      'Content-Type': MIME[ext] || 'text/plain',
+      'Cache-Control': isStorySceneImg ? 'public, max-age=31536000, immutable' : 'no-cache, no-store, must-revalidate',
       ...SECURITY_HEADERS
     });
     res.end(fs.readFileSync(found));

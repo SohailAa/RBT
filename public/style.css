@@ -5979,3 +5979,369 @@ button:active:not(:disabled),
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   EBA PICTURE-BOOK EDITORIAL LAYER — GOUACHE PLATES, SVG ICONS, OPEN-BOOK SPREAD
+   ============================================================================ */
+.eba-ico {
+  display: inline-block;
+  vertical-align: -0.14em;
+  flex-shrink: 0;
+}
+
+.story-btn-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.story-art-plate {
+  position: relative;
+  background: #f4f0e6;
+  border: 1px solid #dcd5c5;
+  box-shadow: inset 0 0 0 1px rgba(25, 24, 21, 0.05);
+}
+
+.story-art-img-layer {
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+}
+
+.story-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 320ms var(--ease-out), filter 260ms ease;
+}
+
+.story-strip.is-active .story-art-plate:hover .story-art-img,
+.story-book-spread .story-art-plate:hover .story-art-img {
+  transform: scale(1.022);
+}
+
+.story-style-calm .story-art-img {
+  filter: saturate(0.64) contrast(0.92) brightness(1.04);
+}
+
+.story-calm-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(226, 237, 232, 0.16);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.story-folio-pill {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  z-index: 4;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(250, 248, 243, 0.92);
+  color: #0f5c5c;
+  border: 1px solid rgba(15, 92, 92, 0.2);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.story-folio-pill.is-pecs {
+  background: #191815;
+  color: #ffffff;
+  border-color: #191815;
+}
+
+.story-photo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  top: auto;
+  bottom: 9px;
+  left: 9px;
+  z-index: 4;
+}
+
+/* Authored Editorial Sentence-Type Pills (Zero Emojis) */
+.story-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+  margin-bottom: 10px;
+}
+
+.story-type-badge.is-descriptive {
+  background: #eef5f4;
+  color: #0f5c5c;
+  border-color: #cbe0dc;
+}
+
+.story-type-badge.is-perspective {
+  background: #edf3f8;
+  color: #234969;
+  border-color: #cbdce9;
+}
+
+.story-type-badge.is-affirmative {
+  background: #ebf6ee;
+  color: #165934;
+  border-color: #bfe0c9;
+}
+
+.story-type-badge.is-coaching {
+  background: #fcf4e6;
+  color: #7c470a;
+  border-color: #edd4aa;
+}
+
+/* Editorial Open-Book Spread Reader */
+.story-reader-shell {
+  max-width: 880px;
+  width: 96%;
+  padding: 22px 26px 20px;
+  background: #f7f5ef;
+  border: 1px solid #ddd7c8;
+  box-shadow: 0 24px 64px -16px rgba(25, 24, 21, 0.24), 0 4px 14px rgba(25, 24, 21, 0.08);
+}
+
+.story-reader-stage.story-book-stage {
+  background: #faf8f3;
+  border: 1px solid #dfd9cb;
+  border-radius: 14px;
+  padding: 0;
+  margin: 12px 0 14px;
+  box-shadow: 0 10px 28px -12px rgba(25, 24, 21, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.story-reader-stage.story-book-stage.eba-fx-host .story-book-spread {
+  background: transparent;
+  border: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 24px 26px;
+}
+
+.story-book-spread {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(270px, 48%) minmax(0, 1fr);
+  gap: 32px;
+  align-items: center;
+  padding: 24px 26px;
+  background-image: linear-gradient(
+    90deg,
+    transparent calc(49.5% - 18px),
+    rgba(25, 24, 21, 0.045) 49.5%,
+    rgba(255, 255, 255, 0.72) calc(49.5% + 1px),
+    transparent calc(49.5% + 22px)
+  );
+}
+
+.story-book-spread.dir-next {
+  animation: bookTurnNext 240ms var(--ease-out) both;
+}
+
+.story-book-spread.dir-prev {
+  animation: bookTurnPrev 240ms var(--ease-out) both;
+}
+
+@keyframes bookTurnNext {
+  from { opacity: 0; transform: translateX(16px) scale(0.99); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes bookTurnPrev {
+  from { opacity: 0; transform: translateX(-16px) scale(0.99); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+.story-book-leaf-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 230px;
+  min-width: 0;
+}
+
+.story-book-prose {
+  font-family: var(--font-serif);
+  font-size: 1.44rem;
+  line-height: 1.5;
+  color: #191815;
+  margin: 0 0 18px;
+  letter-spacing: -0.01em;
+}
+
+.story-reader-shell.is-large-text .story-book-prose {
+  font-size: 1.82rem;
+  line-height: 1.42;
+}
+
+.story-book-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid #eae4d6;
+  font-size: 0.76rem;
+  color: var(--slate-500);
+}
+
+.story-read-progress {
+  height: 3px;
+  width: 100%;
+  background: #eae4d6;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.story-read-progress-fill {
+  height: 100%;
+  background: #0f5c5c;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 160ms linear;
+}
+
+/* Calm Co-Regulation Breathing Pacer inside Storybook */
+.story-breath-drawer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: #eef5f3;
+  border: 1px solid #c6ddd8;
+}
+
+.story-breath-orb-wrap {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.story-breath-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(15, 92, 92, 0.16);
+  border: 1.5px solid rgba(15, 92, 92, 0.36);
+  animation: calmBreathCycle 12s ease-in-out infinite;
+}
+
+.story-breath-core {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #0f5c5c;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+
+@keyframes calmBreathCycle {
+  0%, 100% { transform: scale(0.62); opacity: 0.55; }
+  33% { transform: scale(1); opacity: 0.95; }
+  66% { transform: scale(1); opacity: 0.88; }
+}
+
+.story-voice-select {
+  margin: 0 !important;
+  width: auto !important;
+  max-width: 175px;
+  min-height: 28px !important;
+  padding: 3px 8px !important;
+  font-size: 0.72rem !important;
+  border-radius: 7px !important;
+  background: #ffffff;
+}
+
+.story-quiz-opt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.story-quiz-ico-pill {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #eef5f4;
+  color: #0f5c5c;
+  border: 1px solid #cfe2de;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.story-quiz-opt.is-helpful .story-quiz-ico-pill {
+  background: #15803d;
+  color: #ffffff;
+  border-color: #15803d;
+}
+
+.story-quiz-opt.is-coach .story-quiz-ico-pill {
+  background: #d97706;
+  color: #ffffff;
+  border-color: #d97706;
+}
+
+@media (max-width: 767px) {
+  .story-book-meta-row > span:last-child {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .story-reader-shell {
+    padding: 16px;
+  }
+  .story-book-spread {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 16px;
+    background-image: none;
+  }
+  .story-book-leaf-right {
+    min-height: 0;
+  }
+  .story-book-prose {
+    font-size: 1.24rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-book-spread.dir-next,
+  .story-book-spread.dir-prev,
+  .story-breath-ring {
+    animation: none !important;
+  }
+  .story-art-img {
+    transition: none !important;
+  }
+}

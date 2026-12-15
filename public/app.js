@@ -1663,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_2';
+const EBA_CLIENT_BUILD = '20261214_3';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -4626,11 +4626,13 @@ async function clientView(id) {
       <div class="card" style="background:var(--slate-50)">
         <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
-            <div style="font-family:var(--font-mono);font-size:0.68rem;font-weight:600;color:var(--primary);text-transform:uppercase;letter-spacing:0.06em">Carol Gray 10.2 · Neurodiversity-Affirming · UBHR-Connected</div>
-            <h3 style="margin:2px 0 0">Living Social Story Studio</h3>
-            <p style="font-size:0.82rem;color:var(--slate-500);margin:2px 0 0">Auto-hydrates ${esc(c.name)}'s communication modality, sensory profile, ABC triggers, and BIP replacement words into illustrated 2.5D storybooks with live 10.2 ratio auditing and clinic-to-home comprehension tracking.</p>
+            <h3 style="margin:0;font-family:var(--font-serif);font-size:1.32rem">Living Social Story Studio</h3>
+            <p style="font-size:0.84rem;color:var(--slate-600);margin:3px 0 0">Auto-hydrates ${esc(c.name)}'s communication modality, sensory profile, ABC triggers, and BIP replacement words into hand-painted picture books with Carol Gray 10.2 auditing and clinic-to-home generalization tracking.</p>
           </div>
-          <span class="badge">Draft Guardrail Active</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span class="story-pill-pass">${storyIco('shield', 12)} Carol Gray 10.2</span>
+            <span class="badge">Draft Guardrail</span>
+          </div>
         </div>
 
         <div class="story-ubhr-bar">
@@ -4679,9 +4681,9 @@ async function clientView(id) {
           <div>
             <label>Visual Style</label>
             <select id="sv">
-              <option value="illustrated">Illustrated Storybook (2.5D Layered Art)</option>
-              <option value="pecs">PECS / High-Contrast Visual Symbols</option>
-              <option value="calm_pastel">Sensory-Calm Pastel (Low-Arousal)</option>
+              <option value="illustrated">Picture-Book Gouache Art (Default)</option>
+              <option value="pecs">PECS / High-Contrast AAC Symbols</option>
+              <option value="calm_pastel">Sensory-Calm (Low-Arousal Wash)</option>
             </select>
           </div>
           <div>
@@ -4949,6 +4951,22 @@ const storyEditorOpen = {};
 let storyBuilderIntent = 'support';
 let lastStoryClientContext = null;
 let storyKaraokeTimer = null;
+let storyBreathTimer = null;
+
+function storyIco(name, size = 14) {
+  if (typeof window !== 'undefined' && window.EbaStoryArt && typeof window.EbaStoryArt.renderIcon === 'function') {
+    return window.EbaStoryArt.renderIcon(name, size);
+  }
+  return '';
+}
+
+function storyTypeBadge(type, iconKey, whTag) {
+  if (typeof window !== 'undefined' && window.EbaStoryArt && typeof window.EbaStoryArt.renderTypeBadge === 'function') {
+    return window.EbaStoryArt.renderTypeBadge(type, iconKey, whTag);
+  }
+  const lbl = String(type || 'Descriptive');
+  return `<span class="story-type-badge is-descriptive">${esc(lbl)}${whTag ? ` · ${esc(whTag)}` : ''}</span>`;
+}
 
 const STORY_PRESETS = {
   circle: {
@@ -5029,7 +5047,7 @@ function storyCard(s, B, clientId = null) {
   const mode = storyViewStyle[s.id] || 'accordion';
   const visualStyle = c.visual_style || 'illustrated';
   const intentLabel = c.story_intent === 'applause' ? 'Applause Story' : 'Support & Priming';
-  const styleLabel = visualStyle === 'pecs' ? 'PECS Symbols' : (visualStyle === 'calm_pastel' ? 'Calm Pastel' : 'Illustrated 2.5D');
+  const styleLabel = visualStyle === 'pecs' ? 'PECS Symbols' : (visualStyle === 'calm_pastel' ? 'Sensory-Calm' : 'Picture-Book Art');
   const defaultTypes = ['Descriptive', 'Perspective', 'Affirmative', 'Coaching', 'Affirmative'];
   const audit = getStoryAuditSafe(s);
   const rs = s.readStats || { totalReads: 0, clinicReads: 0, homeReads: 0, avgComprehensionPct: null, latestReceptivity: null };
@@ -5040,32 +5058,32 @@ function storyCard(s, B, clientId = null) {
   <div class="card">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px">
       <div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
-          <span class="badge ${c.story_intent === 'applause' ? 'ok' : 'p'}">${esc(intentLabel)}</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+          <span class="badge ${c.story_intent === 'applause' ? 'ok' : 'p'}">${storyIco(c.story_intent === 'applause' ? 'award' : 'book_open', 12)} ${esc(intentLabel)}</span>
           <span class="badge">${esc(styleLabel)}</span>
           ${c.perspective === 'third' ? '<span class="badge">3rd Person</span>' : '<span class="badge">1st Person ("I")</span>'}
         </div>
-        <h3 style="margin:0;font-family:var(--font-serif);font-size:1.22rem">${esc(c.title)}</h3>
-        <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px">${sentences.length} structured scenes + interactive "Try It!" check-in · Hover, click, or use arrow keys</div>
+        <h3 style="margin:0;font-family:var(--font-serif);font-size:1.28rem">${esc(c.title)}</h3>
+        <div style="font-size:0.78rem;color:var(--slate-500);margin-top:3px">${sentences.length} illustrated scenes with interactive "Try It!" check-in</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <span class="tag ${s.status}">${esc(s.status)}</span>
-        <button type="button" class="sec" style="padding:5px 10px;font-size:0.78rem" onclick="act.printStoryBooklet(${s.id})">Print Booklet</button>
-        <button type="button" class="sec" style="padding:5px 10px;font-size:0.78rem" onclick="act.toggleStoryViewMode(${s.id})">${mode === 'accordion' ? 'List view' : 'Scene view'}</button>
-        <button type="button" style="padding:5px 12px;font-size:0.78rem" onclick="act.openStoryReader(${s.id}, ${activeIdx})">Read Together →</button>
+        <button type="button" class="sec story-btn-ico" style="padding:5px 10px;font-size:0.78rem" onclick="act.printStoryBooklet(${s.id})">${storyIco('printer', 13)}<span>Print Booklet</span></button>
+        <button type="button" class="sec story-btn-ico" style="padding:5px 10px;font-size:0.78rem" onclick="act.toggleStoryViewMode(${s.id})">${storyIco(mode === 'accordion' ? 'grid' : 'book_open', 13)}<span>${mode === 'accordion' ? 'List view' : 'Scene view'}</span></button>
+        <button type="button" class="story-btn-ico" style="padding:6px 13px;font-size:0.78rem" onclick="act.openStoryReader(${s.id}, ${activeIdx})">${storyIco('book_open', 14)}<span>Read Together</span>${storyIco('arrow_right', 13)}</button>
       </div>
     </div>
 
     <!-- Carol Gray 10.2 Clinical Fidelity & Neurodiversity Linter Strip -->
     <div class="story-fidelity-strip">
       <div class="story-fidelity-pills">
-        <span class="${audit.passesRatio ? 'story-pill-pass' : 'story-pill-warn'}">Gray 10.2 Ratio: ${audit.ratio}:1 ${audit.passesRatio ? 'PASS' : 'NEEDS ≥2:1'}</span>
-        <span class="${(audit.lintFlags || []).length === 0 ? 'story-pill-pass' : 'story-pill-warn'}">${(audit.lintFlags || []).length === 0 ? 'Neurodiversity-Affirming ✓' : `${audit.lintFlags.length} Coercive Term(s)`}</span>
+        <span class="${audit.passesRatio ? 'story-pill-pass' : 'story-pill-warn'}">${storyIco('shield', 12)} Gray 10.2 Ratio: ${audit.ratio}:1 ${audit.passesRatio ? 'PASS' : 'NEEDS ≥2:1'}</span>
+        <span class="${(audit.lintFlags || []).length === 0 ? 'story-pill-pass' : 'story-pill-warn'}">${(audit.lintFlags || []).length === 0 ? `${storyIco('check', 12)} Neurodiversity-Affirming` : `${audit.lintFlags.length} Coercive Term(s)`}</span>
         <span class="badge" style="font-family:var(--font-mono)">Fidelity ${audit.score || 0}/100</span>
         ${(audit.whCovered || []).length ? `<span style="color:var(--slate-500)">Wh: ${esc(audit.whCovered.join(' · '))}</span>` : ''}
       </div>
       ${B && (!audit.passesRatio || (audit.lintFlags || []).length > 0) ? `
-        <button type="button" class="sec" style="padding:4px 10px;font-size:0.74rem" onclick="act.balanceStory102(${s.id})">Auto-Balance 10.2 & Soften →</button>
+        <button type="button" class="sec story-btn-ico" style="padding:4px 10px;font-size:0.74rem" onclick="act.balanceStory102(${s.id})">${storyIco('sliders', 13)}<span>Auto-Balance 10.2 & Soften</span></button>
       ` : ''}
     </div>
 
@@ -5091,11 +5109,11 @@ function storyCard(s, B, clientId = null) {
               <div class="story-strip-body">
                 ${renderStoryDepthSceneSvg({ ...x, _idx: idx }, sType, visualStyle)}
                 <div style="min-width:0">
-                  <div class="story-scene-kicker">Scene ${sceneNo} · ${esc(sType)}${x.wh_tag ? ` · ${esc(x.wh_tag)}` : ''}</div>
+                  ${storyTypeBadge(x.type || sType, x.icon, x.wh_tag)}
                   <p class="story-scene-text">${esc(x.text)}</p>
                   <div class="story-scene-actions">
-                    <button type="button" class="sec" style="padding:4px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.speakStorySentence('${escJs(x.text)}')">Read aloud</button>
-                    <button type="button" class="sec" style="padding:4px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.openStoryReader(${s.id}, ${idx})">Full screen</button>
+                    <button type="button" class="sec story-btn-ico" style="padding:5px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.speakStorySentence('${escJs(x.text)}')">${storyIco('volume', 13)}<span>Read aloud</span></button>
+                    <button type="button" class="sec story-btn-ico" style="padding:5px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.openStoryReader(${s.id}, ${idx})">${storyIco('book_open', 13)}<span>Open book</span></button>
                   </div>
                 </div>
               </div>
@@ -5104,33 +5122,36 @@ function storyCard(s, B, clientId = null) {
       </div>
     ` : `
       <div style="margin:14px 0">
-        ${sentences.map((x, idx) => `
-          <div class="sentence">
+        ${sentences.map((x, idx) => {
+          const thumbUrl = (typeof window !== 'undefined' && window.EbaStoryArt && window.EbaStoryArt.getSceneImageUrl) ? window.EbaStoryArt.getSceneImageUrl(x, idx) : '';
+          return `
+          <div class="sentence" style="align-items:center;gap:12px">
+            ${thumbUrl ? `<img src="${esc(thumbUrl)}" alt="" style="width:56px;height:42px;object-fit:cover;border-radius:6px;border:1px solid var(--slate-200);flex-shrink:0">` : ''}
             <span class="badge" style="font-family:var(--font-mono)">${String(idx + 1).padStart(2, '0')}</span>
-            <span class="badge" style="font-size:0.7rem">${esc(x.type === 'directive' ? 'Coaching' : (x.type || 'Descriptive'))}</span>
+            ${storyTypeBadge(x.type, x.icon, '')}
             <span style="font-size:0.94rem;color:var(--slate-800);flex:1">${esc(x.text)}</span>
-            <button type="button" class="sec" style="padding:3px 9px;font-size:0.74rem" onclick="act.speakStorySentence('${escJs(x.text)}')">Read aloud</button>
-          </div>
-        `).join('')}
+            <button type="button" class="sec story-btn-ico" style="padding:4px 9px;font-size:0.74rem" onclick="act.speakStorySentence('${escJs(x.text)}')">${storyIco('volume', 13)}<span>Read aloud</span></button>
+          </div>`;
+        }).join('')}
       </div>
     `}
 
     <!-- Closed-Loop Clinic & Home Generalization Strip -->
     <div class="story-gen-strip">
       <div class="story-gen-metrics">
-        <span>Clinic / School Reads: <b>${rs.clinicReads}</b></span>
-        <span>Home Parent Reads: <b>${rs.homeReads}</b></span>
+        <span class="story-btn-ico">${storyIco('clinic', 13)}<span>Clinic / School Reads: <b>${rs.clinicReads}</b></span></span>
+        <span class="story-btn-ico">${storyIco('home', 13)}<span>Home Parent Reads: <b>${rs.homeReads}</b></span></span>
         <span>Check-In Comprehension: <b>${rs.avgComprehensionPct !== null ? `${rs.avgComprehensionPct}%` : 'Not logged yet'}</b></span>
         ${rs.latestReceptivity ? `<span>Latest Receptivity: <b>${esc(rs.latestReceptivity)}</b></span>` : ''}
       </div>
-      <button type="button" class="sec" style="padding:4px 10px;font-size:0.75rem" onclick="act.openStoryReader(${s.id}, ${sentences.length})">Run "Try It!" Check-In →</button>
+      <button type="button" class="sec story-btn-ico" style="padding:5px 11px;font-size:0.75rem" onclick="act.openStoryReader(${s.id}, ${sentences.length})"><span>Run "Try It!" Check-In</span>${storyIco('arrow_right', 13)}</button>
     </div>
 
     ${B ? `
       <div style="padding-top:12px;border-top:1px solid var(--slate-100);display:flex;flex-direction:column;gap:10px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          ${s.status === 'draft' ? `<button class="ok" onclick="act.approveStory(${s.id})">✓ BCBA Approve Story</button>` : ''}
-          ${s.status !== 'draft' ? `<button onclick="act.shareStory(${s.id})">${s.status === 'shared' ? 'View Parent Link & PIN' : 'Share with Family'}</button>` : ''}
+          ${s.status === 'draft' ? `<button class="ok story-btn-ico" onclick="act.approveStory(${s.id})">${storyIco('check', 14)}<span>BCBA Approve Story</span></button>` : ''}
+          ${s.status !== 'draft' ? `<button class="story-btn-ico" onclick="act.shareStory(${s.id})">${storyIco('home', 14)}<span>${s.status === 'shared' ? 'View Parent Link & PIN' : 'Share with Family'}</span></button>` : ''}
         </div>
         <details style="width:100%" ${storyEditorOpen[s.id] ? 'open' : ''} ontoggle="act.setStoryEditorOpen(${s.id}, this.open)">
           <summary style="cursor:pointer;color:var(--primary);font-weight:600;font-size:0.86rem">Visual Storyboard Editor (${draftPages.length} pages · Scenes, Photos & Linter)</summary>
@@ -5153,20 +5174,20 @@ function storyCard(s, B, clientId = null) {
                     <select onchange="act.editStoryPageField(${s.id}, ${pIdx}, 'scene', this.value)" aria-label="Illustration scene">
                       ${sceneOptions.map((sc) => `<option value="${sc.id}" ${(pg.scene || '') === sc.id ? 'selected' : ''}>${esc(sc.label)}</option>`).join('')}
                     </select>
-                    <label style="margin:0;display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:0.74rem;padding:4px 8px;border:1px solid var(--slate-200);border-radius:6px;background:#fff;text-transform:none;font-weight:600;color:var(--slate-700)">
-                      ${pg.custom_image ? 'Replace Photo' : '+ Real Photo'}
+                    <label style="margin:0;display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-size:0.74rem;padding:4px 9px;border:1px solid var(--slate-200);border-radius:6px;background:#fff;text-transform:none;font-weight:600;color:var(--slate-700)">
+                      ${storyIco('camera', 12)}<span>${pg.custom_image ? 'Replace Photo' : 'Real Photo'}</span>
                       <input type="file" accept="image/*" style="display:none" onchange="act.uploadStoryPagePhoto(${s.id}, ${pIdx}, this)">
                     </label>
                     ${pg.custom_image ? `<button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" onclick="act.editStoryPageField(${s.id}, ${pIdx}, 'custom_image', '')">Use Art</button>` : ''}
                     <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" ${pIdx === 0 ? 'disabled' : ''} onclick="act.moveStoryPage(${s.id}, ${pIdx}, -1)" title="Move page up">↑</button>
                     <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" ${pIdx === draftPages.length - 1 ? 'disabled' : ''} onclick="act.moveStoryPage(${s.id}, ${pIdx}, 1)" title="Move page down">↓</button>
-                    <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem;color:var(--bad)" ${draftPages.length <= 2 ? 'disabled' : ''} onclick="act.deleteStoryPage(${s.id}, ${pIdx})" title="Delete page">✕</button>
+                    <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem;color:var(--bad)" ${draftPages.length <= 2 ? 'disabled' : ''} onclick="act.deleteStoryPage(${s.id}, ${pIdx})" title="Delete page">${storyIco('close', 12)}</button>
                   </div>
                   <textarea rows="2" style="margin:0;font-size:0.86rem" onchange="act.editStoryPageField(${s.id}, ${pIdx}, 'text', this.value)">${esc(pg.text)}</textarea>
                   ${pFlag ? `
                     <div class="story-lint-callout">
                       <span><b>Linter:</b> "${esc(pFlag.term)}" — ${esc(pFlag.suggestion)}</span>
-                      <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem" onclick="act.softenStoryPage(${s.id}, ${pIdx}, '${escJs(pFlag.rewrite)}')">Soften →</button>
+                      <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem" onclick="act.softenStoryPage(${s.id}, ${pIdx}, '${escJs(pFlag.rewrite)}')">Soften</button>
                     </div>
                   ` : ''}
                 </div>
@@ -12826,7 +12847,7 @@ function renderModal() {
   if (activeModal.type === 'story_reader') {
     const st = activeModal.story || { id: 0, content: { title: 'Social Story', sentences: [] } };
     const sentences = (st.content && Array.isArray(st.content.sentences)) ? st.content.sentences : [];
-    const totalSteps = sentences.length + 1; // Last step is interactive "Try It!" Check-In
+    const totalSteps = sentences.length + 1;
     const idx = Math.min(Math.max(0, Number(activeModal.idx || 0)), sentences.length);
     const isCheckin = idx >= sentences.length;
     const cur = !isCheckin ? (sentences[idx] || { type: 'Descriptive', text: 'Story content unavailable.' }) : null;
@@ -12835,6 +12856,7 @@ function renderModal() {
     const sType = rawType === 'directive' ? 'Coaching' : rawType.replace(/^\w/, (ch) => ch.toUpperCase());
     const effStyle = activeModal.styleOverride || (st.content && st.content.visual_style) || 'illustrated';
     const largeText = Boolean(activeModal.largeText);
+    const breathOpen = Boolean(activeModal.breathOpen);
     const pace = Number(activeModal.pace || 0.92);
     const dirCls = activeModal.dir === 'prev' ? 'dir-prev' : (activeModal.dir === 'next' ? 'dir-next' : '');
     const comp = (st.content && st.content.comprehension && Array.isArray(st.content.comprehension.options) && st.content.comprehension.options.length)
@@ -12854,65 +12876,103 @@ function renderModal() {
       ? String(cur.text || '').split(/\s+/).filter(Boolean).map((w, wi) => `<span class="story-karaoke-word" data-kword="${wi}">${esc(w)}</span>`).join(' ')
       : '';
     const styleBtns = [
-      ['illustrated', 'Illustrated'],
+      ['illustrated', 'Picture Book'],
       ['pecs', 'PECS'],
-      ['calm_pastel', 'Calm']
+      ['calm_pastel', 'Sensory-Calm']
     ];
+    const availVoices = (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.getVoices === 'function')
+      ? window.speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang || '')).slice(0, 12)
+      : [];
+    const quizIcons = ['leaf', 'headphones', 'cloud', 'compass'];
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
       <div class="modal-card story-reader-shell ${largeText ? 'is-large-text' : ''}" tabindex="0" onkeydown="if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement&&document.activeElement.tagName)||''))return;if(event.key==='ArrowRight')act.stepStoryReader(1);else if(event.key==='ArrowLeft')act.stepStoryReader(-1);else if(event.key==='Escape')act.closeModal();">
-        <div class="flex-between" style="padding-bottom:10px;border-bottom:1px solid var(--slate-200);gap:10px;flex-wrap:wrap">
+        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid #dfd9cb;gap:10px;flex-wrap:wrap">
           <div style="min-width:0">
-            <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--primary);font-weight:600;text-transform:uppercase">
-              ${isCheckin ? `Interactive "Try It!" Check-In · Final Step (${totalSteps} of ${totalSteps})` : `Living Storybook · Page ${idx + 1} of ${sentences.length || 1}`}
+            <h3 style="margin:0;font-family:var(--font-serif);font-size:1.38rem;letter-spacing:-0.015em;color:#191815">${esc((st.content && st.content.title) || 'Social Story')}</h3>
+            <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--slate-500);margin-top:3px;font-variant-numeric:tabular-nums">
+              ${isCheckin ? `Final step · Interactive "Try It!" Check-In (${totalSteps} / ${totalSteps})` : `Page ${String(idx + 1).padStart(2, '0')} of ${String(sentences.length || 1).padStart(2, '0')} · Carol Gray 10.2 Storybook`}
             </div>
-            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.3rem">${esc((st.content && st.content.title) || 'Social Story')}</h3>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-            ${!isCheckin ? `<button type="button" class="ok" style="padding:6px 11px;font-size:0.78rem" onclick="act.speakStoryCurrent()">▶ Read Aloud</button>` : ''}
-            <button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem" onclick="act.printStoryBooklet(${st.id})">Print</button>
-            <button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem" onclick="act.closeModal()">Close</button>
+            ${!isCheckin ? `<button type="button" class="ok story-btn-ico" style="padding:6px 12px;font-size:0.78rem" onclick="act.speakStoryCurrent()">${storyIco('volume', 14)}<span>Read Aloud</span></button>` : ''}
+            <button type="button" class="${breathOpen ? '' : 'sec'} story-btn-ico" style="padding:6px 10px;font-size:0.78rem" onclick="act.toggleStoryBreath()">${storyIco('wind', 14)}<span>Calm Breath</span></button>
+            <button type="button" class="sec story-btn-ico" style="padding:6px 10px;font-size:0.78rem" onclick="act.printStoryBooklet(${st.id})">${storyIco('printer', 14)}<span>Print</span></button>
+            <button type="button" class="sec story-btn-ico" style="padding:6px 9px;font-size:0.78rem" aria-label="Close storybook" onclick="act.closeModal()">${storyIco('close', 14)}</button>
           </div>
         </div>
 
-        <!-- Sensory & Reading Accessibility Strip -->
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0 2px">
+        <!-- Sensory, Style & Audio Accessibility Strip -->
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0 4px">
           <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
-            <span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--slate-500);margin-right:2px">Style:</span>
             ${styleBtns.map(([sk, sl]) => `
-              <button type="button" class="${effStyle === sk ? '' : 'sec'}" style="padding:3px 9px;font-size:0.72rem" onclick="act.setStoryReaderOpt('styleOverride', '${sk}')">${sl}</button>
+              <button type="button" class="${effStyle === sk ? '' : 'sec'}" style="padding:4px 10px;font-size:0.74rem" onclick="act.setStoryReaderOpt('styleOverride', '${sk}')">${sl}</button>
             `).join('')}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-            <button type="button" class="${largeText ? '' : 'sec'}" style="padding:3px 9px;font-size:0.72rem" onclick="act.setStoryReaderOpt('largeText', ${largeText ? 'false' : 'true'})">A+ Large Text</button>
-            <button type="button" class="${pace < 0.85 ? '' : 'sec'}" style="padding:3px 9px;font-size:0.72rem" onclick="act.setStoryReaderOpt('pace', ${pace < 0.85 ? '0.92' : '0.75'})">${pace < 0.85 ? 'Pace: Calm 0.75×' : 'Pace: Normal 0.92×'}</button>
+            <select id="storyVoiceSelect" class="story-voice-select" aria-label="Narration voice" onchange="act.setStoryReaderOpt('voiceName', this.value, true)">
+              <option value="">Auto Calm Voice</option>
+              ${availVoices.map((v) => `<option value="${esc(v.name)}" ${activeModal.voiceName === v.name ? 'selected' : ''}>${esc(v.name.replace(/Microsoft |Google /g, '').slice(0, 26))}</option>`).join('')}
+            </select>
+            <button type="button" class="${largeText ? '' : 'sec'}" style="padding:4px 9px;font-size:0.74rem" onclick="act.setStoryReaderOpt('largeText', ${largeText ? 'false' : 'true'})">A+ Large Text</button>
+            <button type="button" class="${pace < 0.85 ? '' : 'sec'}" style="padding:4px 9px;font-size:0.74rem" onclick="act.setStoryReaderOpt('pace', ${pace < 0.85 ? '0.92' : '0.75'})">${pace < 0.85 ? 'Pace 0.75× Calm' : 'Pace 0.92×'}</button>
           </div>
         </div>
 
-        <div class="story-reader-stage" data-fx-painterly="${effStyle === 'calm_pastel' ? '' : 'light'}">
-          ${!isCheckin ? `
-            <div class="story-reader-grid ${dirCls}">
-              ${renderStoryDepthSceneSvg({ ...cur, _idx: idx }, sType, effStyle)}
+        ${breathOpen ? `
+          <div class="story-breath-drawer" role="region" aria-label="Calm Breathing Co-Regulation Pacer">
+            <div style="display:flex;align-items:center;gap:14px">
+              <div class="story-breath-orb-wrap">
+                <div class="story-breath-ring"></div>
+                <div class="story-breath-core">${storyIco('wind', 13)}</div>
+              </div>
               <div>
-                <div class="story-scene-kicker">Scene ${String(idx + 1).padStart(2, '0')} · ${esc(sType)}${cur.wh_tag ? ` · ${esc(cur.wh_tag)}` : ''}</div>
-                <p class="story-reader-text" style="font-family:var(--font-serif);font-size:1.38rem;line-height:1.48;color:var(--slate-900);margin:0 0 14px">${karaokeHtml}</p>
-                <div style="font-size:0.78rem;color:var(--slate-500)">Tap <b>▶ Read Aloud</b> for live word-by-word karaoke highlighting, or use arrow keys to move at the child's pace.</div>
+                <div style="font-weight:700;font-size:0.9rem;color:#0f5c5c">Co-Regulation Calm Breath (4–4–4)</div>
+                <div id="storyBreathCue" style="font-family:var(--font-serif);font-size:1.05rem;color:#191815;margin-top:2px">Breathe in slowly through your nose…</div>
+              </div>
+            </div>
+            <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.toggleStoryBreath()">Hide pacer</button>
+          </div>
+        ` : ''}
+
+        <div class="story-reader-stage story-book-stage">
+          ${!isCheckin ? `
+            <div class="story-book-spread ${dirCls}">
+              <div>
+                ${renderStoryDepthSceneSvg({ ...cur, _idx: idx }, sType, effStyle)}
+              </div>
+              <div class="story-book-leaf-right">
+                <div>
+                  ${storyTypeBadge(cur.type || sType, cur.icon, cur.wh_tag)}
+                  <p class="story-book-prose story-reader-text">${karaokeHtml}</p>
+                </div>
+                <div>
+                  <div class="story-read-progress"><div class="story-read-progress-fill" id="storyReadProgressFill"></div></div>
+                  <div class="story-book-meta-row">
+                    <span>Tap <b>Read Aloud</b> for karaoke word highlighting</span>
+                    <span style="font-family:var(--font-mono);font-variant-numeric:tabular-nums">Leaf ${String(idx + 1).padStart(2, '0')} / ${String(sentences.length).padStart(2, '0')}</span>
+                  </div>
+                </div>
               </div>
             </div>
           ` : `
-            <div class="story-quiz-wrap ${dirCls}" style="background:rgba(255,255,255,0.94);border:1px solid rgba(226,221,211,0.95);border-radius:10px;padding:18px">
-              <div class="story-scene-kicker">Interactive "Try It!" Comprehension & Generalization Check-In</div>
-              <h4 style="margin:2px 0 6px;font-family:var(--font-serif);font-size:1.22rem;color:var(--slate-900)">${esc(comp.prompt)}</h4>
-              <div style="font-size:0.8rem;color:var(--slate-500)">Let the learner tap or point to a choice together. Every answer gives calm, supportive coaching.</div>
+            <div class="story-quiz-wrap ${dirCls}" style="padding:22px 24px">
+              ${storyTypeBadge('affirmative', 'check', 'Try It! Check-In')}
+              <h4 style="margin:2px 0 6px;font-family:var(--font-serif);font-size:1.28rem;color:#191815">${esc(comp.prompt)}</h4>
+              <div style="font-size:0.82rem;color:var(--slate-600)">Let the learner tap or point to a choice together. Every answer gives calm, supportive coaching.</div>
 
               <div class="story-quiz-grid">
                 ${(comp.options || []).map((opt, oi) => {
                   const isSel = chosenOpt && String(chosenOpt.id) === String(opt.id);
                   const cls = isSel ? (opt.helpful ? 'is-helpful' : 'is-coach') : '';
+                  const qIco = opt.helpful ? (oi === 0 ? 'leaf' : 'headphones') : 'cloud';
                   return `
                     <button type="button" class="story-quiz-opt ${cls}" onclick="act.answerStoryCheckin('${escJs(opt.id)}')">
-                      <span style="font-family:var(--font-mono);font-size:0.68rem;font-weight:700;color:var(--primary);text-transform:uppercase">Choice ${String.fromCharCode(65 + oi)}${isSel ? (opt.helpful ? ' · Helpful ✓' : ' · Let\'s Try') : ''}</span>
-                      <span style="font-size:0.9rem;font-weight:600;line-height:1.35">${esc(opt.label)}</span>
+                      <div class="story-quiz-opt-head">
+                        <span style="font-family:var(--font-mono);font-size:0.68rem;font-weight:700;color:var(--primary);text-transform:uppercase">Choice ${String.fromCharCode(65 + oi)}${isSel ? (opt.helpful ? ' · Helpful' : ' · Gentle Coach') : ''}</span>
+                        <span class="story-quiz-ico-pill">${storyIco(isSel && opt.helpful ? 'check' : (quizIcons[oi] || qIco), 14)}</span>
+                      </div>
+                      <span style="font-size:0.9rem;font-weight:600;line-height:1.38;color:#191815">${esc(opt.label)}</span>
                     </button>`;
                 }).join('')}
               </div>
@@ -12923,7 +12983,7 @@ function renderModal() {
                 </div>
               ` : ''}
 
-              <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--slate-200)">
+              <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e5dfd2">
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
                   <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
                     <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--slate-500)">Receptivity:</span>
@@ -12939,25 +12999,25 @@ function renderModal() {
                   </div>
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                  <input id="sr_log_note" style="margin:0;flex:1;min-width:190px;padding:7px 10px;font-size:0.82rem" placeholder="Optional note (e.g. Smiled at LEGO page, pointed to break card independently)" value="${esc(activeModal.logNote || '')}" oninput="act.setStoryReaderOpt('logNote', this.value, true)">
+                  <input id="sr_log_note" style="margin:0;flex:1;min-width:190px;padding:7px 10px;font-size:0.82rem" placeholder="Optional clinical note (e.g. Smiled at LEGO page, pointed to break card independently)" value="${esc(activeModal.logNote || '')}" oninput="act.setStoryReaderOpt('logNote', this.value, true)">
                   ${activeModal.readSaved
-                    ? `<span class="story-pill-pass" style="padding:7px 12px;font-size:0.78rem">✓ Logged to Clinical Record</span>`
-                    : `<button type="button" class="ok" style="padding:8px 14px;font-size:0.82rem;white-space:nowrap" ${activeModal.savingRead ? 'disabled' : ''} onclick="act.saveStoryReadLog(${st.id})">${activeModal.savingRead ? 'Saving…' : 'Save Read & Check-In →'}</button>`}
+                    ? `<span class="story-pill-pass story-btn-ico" style="padding:7px 12px;font-size:0.78rem">${storyIco('check', 13)}<span>Logged to Clinical Record</span></span>`
+                    : `<button type="button" class="ok story-btn-ico" style="padding:8px 14px;font-size:0.82rem;white-space:nowrap" ${activeModal.savingRead ? 'disabled' : ''} onclick="act.saveStoryReadLog(${st.id})"><span>${activeModal.savingRead ? 'Saving…' : 'Save Read & Check-In'}</span>${storyIco('arrow_right', 13)}</button>`}
                 </div>
               </div>
             </div>
           `}
         </div>
 
-        <div class="flex-between" style="gap:12px;flex-wrap:wrap;padding-top:6px">
-          <button type="button" class="sec" ${idx <= 0 ? 'disabled' : ''} onclick="act.stepStoryReader(-1)">← Back</button>
+        <div class="flex-between" style="gap:12px;flex-wrap:wrap;padding-top:4px">
+          <button type="button" class="sec story-btn-ico" ${idx <= 0 ? 'disabled' : ''} onclick="act.stepStoryReader(-1)">${storyIco('arrow_left', 14)}<span>Back</span></button>
           <div class="story-reader-dots" role="tablist" aria-label="Story pages">
             ${sentences.map((_, pIdx) => `<button type="button" class="story-reader-dot ${pIdx === idx ? 'active' : ''}" aria-label="Page ${pIdx + 1}" onclick="act.stepStoryReader(${pIdx - idx})"></button>`).join('')}
             <button type="button" class="story-reader-dot ${isCheckin ? 'active' : ''}" aria-label="Try It Check-In" title="Interactive Try It Check-In" onclick="act.stepStoryReader(${sentences.length - idx})"></button>
           </div>
           ${!isCheckin
-            ? `<button type="button" onclick="act.stepStoryReader(1)">${idx === sentences.length - 1 ? 'Try It! Check-In →' : 'Next page →'}</button>`
-            : `<button type="button" class="ok" onclick="act.closeModal()">Done ✓</button>`}
+            ? `<button type="button" class="story-btn-ico" onclick="act.stepStoryReader(1)"><span>${idx === sentences.length - 1 ? 'Try It! Check-In' : 'Next page'}</span>${storyIco('arrow_right', 14)}</button>`
+            : `<button type="button" class="ok story-btn-ico" onclick="act.closeModal()">${storyIco('check', 14)}<span>Done</span></button>`}
         </div>
       </div>
     </div>`;
@@ -15687,6 +15747,7 @@ const act = {
   closeModal: () => {
     const needsRefresh = Boolean(activeModal && activeModal.readSaved);
     if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+    if (storyBreathTimer) { clearInterval(storyBreathTimer); storyBreathTimer = null; }
     try { if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
     activeModal = null;
     const existing = document.querySelector('.modal-bg');
@@ -16234,7 +16295,7 @@ const act = {
       storyDraftEdits[storyId] = (st.content.sentences || []).map((x) => ({ ...x }));
     }
     storyDraftEdits[storyId].push({
-      icon: '•',
+      icon: 'book',
       type: 'descriptive',
       scene: 'classroom_circle',
       wh_tag: 'What',
@@ -16283,6 +16344,18 @@ const act = {
     try {
       bindStoryDepthStages(nextEl);
       if (window.EbaFx && typeof window.EbaFx.mountAll === 'function') window.EbaFx.mountAll(nextEl);
+      if (typeof window !== 'undefined' && window.speechSynthesis && nextEl.querySelector('#storyVoiceSelect')) {
+        const fillVoices = () => {
+          const sel = document.getElementById('storyVoiceSelect');
+          if (!sel || !window.speechSynthesis.getVoices) return;
+          const vs = window.speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang || '')).slice(0, 12);
+          if (!vs.length) return;
+          const cur = (activeModal && activeModal.voiceName) || sel.value || '';
+          sel.innerHTML = '<option value="">Auto Calm Voice</option>' + vs.map((v) => `<option value="${esc(v.name)}" ${cur === v.name ? 'selected' : ''}>${esc(v.name.replace(/Microsoft |Google /g, '').slice(0, 26))}</option>`).join('');
+        };
+        fillVoices();
+        if (window.speechSynthesis.onvoiceschanged !== undefined) window.speechSynthesis.onvoiceschanged = fillVoices;
+      }
     } catch {}
     const shellEl = nextEl.querySelector('.story-reader-shell');
     if (shellEl && document.activeElement && !nextEl.contains(document.activeElement)) {
@@ -16293,6 +16366,7 @@ const act = {
     const story = storyCacheById[storyId] || storyCacheById[Number(storyId)] || Object.values(storyCacheById)[0];
     if (!story) return;
     if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+    if (storyBreathTimer) { clearInterval(storyBreathTimer); storyBreathTimer = null; }
     activeModal = {
       type: 'story_reader',
       story,
@@ -16300,6 +16374,8 @@ const act = {
       dir: '',
       styleOverride: null,
       largeText: false,
+      breathOpen: false,
+      voiceName: '',
       pace: 0.92,
       quizChoice: null,
       receptivity: 'Engaged',
@@ -16310,12 +16386,33 @@ const act = {
     };
     act.syncStoryModalDom();
   },
+  toggleStoryBreath: () => {
+    if (!activeModal || activeModal.type !== 'story_reader') return;
+    activeModal.breathOpen = !activeModal.breathOpen;
+    if (storyBreathTimer) { clearInterval(storyBreathTimer); storyBreathTimer = null; }
+    act.syncStoryModalDom();
+    if (activeModal.breathOpen) {
+      const cues = [
+        'Breathe in slowly through your nose… (1 · 2 · 3 · 4)',
+        'Hold gently and let your shoulders drop… (1 · 2 · 3 · 4)',
+        'Breathe out softly like blowing a bubble… (1 · 2 · 3 · 4)'
+      ];
+      let step = 0;
+      const updateCue = () => {
+        const el = document.getElementById('storyBreathCue');
+        if (!el) { clearInterval(storyBreathTimer); storyBreathTimer = null; return; }
+        el.textContent = cues[step % cues.length];
+      };
+      updateCue();
+      storyBreathTimer = setInterval(() => { step++; updateCue(); }, 4000);
+    }
+  },
   stepStoryReader: (delta) => {
     if (!activeModal || activeModal.type !== 'story_reader') return;
     if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
     try { if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
     const sentences = (activeModal.story && activeModal.story.content && activeModal.story.content.sentences) || [];
-    const maxIdx = sentences.length; // Final index is interactive "Try It!" check-in
+    const maxIdx = sentences.length;
     const next = Math.min(Math.max(0, Number(activeModal.idx || 0) + Number(delta || 0)), maxIdx);
     if (next === activeModal.idx) return;
     activeModal.dir = delta > 0 ? 'next' : 'prev';
@@ -16332,15 +16429,21 @@ const act = {
     const sentences = (activeModal.story && activeModal.story.content && activeModal.story.content.sentences) || [];
     const cur = sentences[activeModal.idx];
     if (!cur || !cur.text) return;
-    act.speakStoryKaraoke(cur.text, Number(activeModal.pace || 0.92));
+    act.speakStoryKaraoke(cur.text, Number(activeModal.pace || 0.92), activeModal.voiceName || '');
   },
-  speakStoryKaraoke: (text, pace = 0.92) => {
+  speakStoryKaraoke: (text, pace = 0.92, voiceName = '') => {
     if (!text) return;
     if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
     const words = Array.from(document.querySelectorAll('.story-karaoke-word'));
-    const clearHighlights = () => words.forEach((el) => el.classList.remove('is-spoken'));
+    const bar = document.getElementById('storyReadProgressFill');
+    const setBar = (pct) => { if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct))}%`; };
+    const clearHighlights = () => {
+      words.forEach((el) => el.classList.remove('is-spoken'));
+      setBar(0);
+    };
     const highlightIdx = (wi) => {
       words.forEach((el, i) => el.classList.toggle('is-spoken', i === wi));
+      if (words.length) setBar(Math.round(((wi + 1) / words.length) * 100));
     };
     clearHighlights();
     const tokens = String(text).split(/\s+/).filter(Boolean);
@@ -16366,7 +16469,13 @@ const act = {
         const utt = new SpeechSynthesisUtterance(String(text));
         utt.rate = pace;
         utt.pitch = 1.02;
-        // Precompute word character offsets for accurate SpeechSynthesis boundary tracking
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        if (voices.length) {
+          const picked = voiceName
+            ? voices.find((v) => v.name === voiceName)
+            : (voices.find((v) => /natural|aria|samantha|google us english/i.test(v.name) && /^en/i.test(v.lang)) || voices.find((v) => /^en-US/i.test(v.lang)));
+          if (picked) utt.voice = picked;
+        }
         const offsets = [];
         let cursor = 0;
         tokens.forEach((tok) => {

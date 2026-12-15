@@ -2546,11 +2546,21 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      trackedStory.readStats.avgComprehensionPct === 100,
      'Closed-Loop Clinic & Home Read-Logs: Logs RBT clinic read, enforces tenant 403 + caregiver PIN 403, logs home read with PIN, and rolls up generalization metrics');
 
-  // Verify Living Social Stories Frontend & Artwork Module Contracts
+  // Verify Living Social Stories Frontend & Artwork Module Contracts (v20261214_3 Zero-Emoji Gouache Picture Book & Calm Breath Edition)
   const storyArtFresh = fs.readFileSync(path.join(__dirname, 'public', 'story-art.js'), 'utf8');
   const appJsFinalFresh = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
   const unsafeOnclickFinal = (appJsFinalFresh.match(/onclick="[^"]*'\$\{esc\((?!JSON\.stringify)[^)]+\)\}'[^"]*"/g) || []).length;
+  const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+  const generatedZeroEmoji = !emojiRegex.test(JSON.stringify(genLiving.j.content)) && !emojiRegex.test(JSON.stringify(genApplause.j.content));
+  const expectedScenes = ['lego_play', 'classroom_circle', 'calm_breath', 'sensory_headphones', 'break_card', 'waiting_timer', 'dentist_visit', 'school_bus', 'fire_drill', 'celebration_star'];
+  const all10PlatesPresent = expectedScenes.every((sc) => fs.existsSync(path.join(__dirname, 'public', 'story-scenes', `${sc}.jpg`)));
+  const plateRes = await fetch(`${base}/story-scenes/lego_play.jpg?v=20261214_3`);
+  const plateBuf = Buffer.from(await plateRes.arrayBuffer());
+  const demoStoryRes = await fetch(`${base}/s/demo-story-eleanor-lego`);
+  const demoStoryHtml = await demoStoryRes.text();
   ok(storyArtFresh.includes('global.EbaStoryArt') &&
+     storyArtFresh.includes('renderIcon') &&
+     storyArtFresh.includes('renderTypeBadge') &&
      storyArtFresh.includes('openPrintableBooklet') &&
      storyArtFresh.includes('story-style-pecs') &&
      storyArtFresh.includes('calm_pastel') &&
@@ -2560,11 +2570,23 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      appJsFinalFresh.includes('balanceStory102') &&
      appJsFinalFresh.includes('saveStoryReadLog') &&
      appJsFinalFresh.includes('speakStoryKaraoke') &&
+     appJsFinalFresh.includes('toggleStoryBreath') &&
+     appJsFinalFresh.includes('story-book-spread') &&
      appJsFinalFresh.includes('session-priming-strip') &&
      serverJsFresh.includes('/story-art.js?') &&
      serverJsFresh.includes('Log Home Read for BCBA') &&
+     serverJsFresh.includes('toggleBreath') &&
+     !serverJsFresh.includes('ic-mini') &&
+     generatedZeroEmoji &&
+     all10PlatesPresent &&
+     plateRes.status === 200 &&
+     String(plateRes.headers.get('content-type') || '').includes('image/jpeg') &&
+     plateBuf.length > 20000 &&
+     demoStoryRes.status === 200 &&
+     demoStoryHtml.includes('Co-Regulation Calm Breath') &&
+     !emojiRegex.test(demoStoryHtml.replace(/data-icon-meta="[^"]*"/g, '').replace(/<script>[\s\S]*?<\/script>/g, '')) &&
      unsafeOnclickFinal === 0,
-     'Living Social Stories UI & Art Contract: 10-scene 2.5D/PECS/Calm artwork engine, printable booklet, storyboard editor, karaoke check-in reader, in-session priming bar & zero unsafe onclick verified');
+     'Living Social Stories UI & Art Contract: 10 bespoke gouache plates served as image/jpeg, 100% zero-emoji clinical SVG iconography, Open-Book Spread, Calm Breath Pacer, PECS/Sensory-Calm & zero unsafe onclick verified');
 
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
