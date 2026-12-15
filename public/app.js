@@ -464,17 +464,17 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                       </div>
                     </td>
                     <td style="padding:10px 12px;font-size:0.77rem">
-                      <div style="background:#eff6ff;border-left:3px solid #2563eb;padding:5px 7px;border-radius:4px;margin-bottom:5px">
-                        <b style="color:#1e40af;font-size:0.69rem;text-transform:uppercase">1. Raw Observations:</b>
-                        <div style="color:var(--slate-800);margin-top:1px">${esc(row.progressMonitoring?.rawObservations || '')}</div>
+                      <div class="eba-callout is-info" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
+                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#0f5c5c"><span class="kpi-dot is-pri"></span>Raw Observations</div>
+                        <div style="color:var(--slate-800);margin-top:2px">${esc(row.progressMonitoring?.rawObservations || '')}</div>
                       </div>
-                      <div style="background:#f0fdf4;border-left:3px solid #16a34a;padding:5px 7px;border-radius:4px;margin-bottom:5px">
-                        <b style="color:#166534;font-size:0.69rem;text-transform:uppercase">2. Calculated Metric (Num/Denom):</b>
-                        <div style="color:var(--slate-800);margin-top:1px">${esc(row.progressMonitoring?.calculatedMetrics || '')}</div>
+                      <div class="eba-callout is-ok" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
+                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#166534"><span class="kpi-dot is-ok"></span>Calculated Metric (Num/Denom)</div>
+                        <div style="color:var(--slate-800);margin-top:2px">${esc(row.progressMonitoring?.calculatedMetrics || '')}</div>
                       </div>
-                      <div style="background:#fffbeb;border-left:3px solid #d97706;padding:5px 7px;border-radius:4px">
-                        <b style="color:#92400e;font-size:0.69rem;text-transform:uppercase">3. AI Narrative Draft:</b>
-                        <div style="color:var(--slate-700);margin-top:1px">${esc(row.progressMonitoring?.aiNarrativeDraft || '')}</div>
+                      <div class="eba-callout is-warn" style="padding:6px 9px;font-size:0.75rem">
+                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#92400e"><span class="kpi-dot is-warn"></span>AI Narrative Draft</div>
+                        <div style="color:var(--slate-700);margin-top:2px">${esc(row.progressMonitoring?.aiNarrativeDraft || '')}</div>
                       </div>
                     </td>
                     <td style="padding:10px 12px;text-align:right">
@@ -522,15 +522,15 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
           ${(populatedRows.length ? populatedRows : filteredRows.slice(0, 4)).map(row => {
             const sampleRows = row.measurementPlan?.sampleRows || [];
             return `
-              <div style="border:1.5px solid #cbd5e1;border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 2px 6px rgba(15,23,42,0.04)">
-                <div style="background:#e6f4f1;border-left:5px solid #0f766e;padding:10px 14px;border-bottom:1px solid #cbd5e1">
+              <div style="border:1px solid #e6e1d6;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 1px 2px rgba(25,24,21,0.03)">
+                <div style="background:#faf8f4;padding:12px 14px;border-bottom:1px solid #ece7dc">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
                     <span class="badge p" style="font-size:0.7rem">${esc(row.instrumentName)} · ${esc(row.domain)}</span>
                     <span class="tag ${row.goalStatus === 'active' || row.goalStatus === 'approved' ? 'approved' : 'draft'}" style="font-size:0.68rem">
                       ${esc(row.progressMonitoring?.clinicianReviewStatus || 'Draft Plan')}
                     </span>
                   </div>
-                  <div style="font-weight:800;color:#113f59;font-size:0.92rem;margin-top:4px">
+                  <div style="font-weight:700;color:#191815;font-size:0.92rem;margin-top:5px">
                     Goal: "${esc(row.goalStatement)}"
                   </div>
                 </div>
@@ -595,7 +595,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                         `).join('')}
                       </tbody>
                     </table>
-                    <div style="margin-top:6px;background:#e6f4f1;border-left:4px solid #0f766e;padding:6px 10px;font-size:0.76rem;color:#065f46">
+                    <div class="eba-callout is-info" style="margin-top:8px;padding:7px 10px;font-size:0.76rem">
                       <b>Summary:</b> ${esc(row.measurementPlan?.sampleSummary || '')}
                     </div>
                   </div>
@@ -862,7 +862,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
           </div>
 
           ${(activeAnalysis.qualityCheck?.vagueFlags && activeAnalysis.qualityCheck.vagueFlags.length) ? `
-            <div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid var(--bad);border-radius:6px;padding:10px 12px;margin-bottom:8px;font-size:0.82rem;color:#991b1b">
+            <div class="eba-callout is-bad" style="margin-bottom:8px;font-size:0.82rem">
               <b>Vague or Subjective Goal Language Flagged:</b>
               <ul style="margin:4px 0 0 18px;padding:0">
                 ${activeAnalysis.qualityCheck.vagueFlags.map(f => `<li><b>"${esc(f.term)}":</b> ${esc(f.issue)}</li>`).join('')}
@@ -1052,7 +1052,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
         </div>
       </div>
       ${smartGoalDrafts.length ? smartGoalDrafts.map(d => `
-        <div style="background:var(--slate-50);border:1.5px solid ${d.status === 'approved' ? '#86efac' : 'var(--slate-200)'};border-left:4px solid ${d.status === 'approved' ? 'var(--ok)' : 'var(--warn)'};border-radius:var(--radius-md);padding:14px;margin-bottom:10px">
+        <div style="background:#ffffff;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px;margin-bottom:10px">
           <div class="flex-between" style="flex-wrap:wrap;gap:8px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span class="tag ${d.status === 'approved' ? 'approved' : 'draft'}">${d.status === 'approved' ? `✓ Approved by ${esc(d.approved_by || 'BCBA')}` : ' Draft (Awaiting BCBA Approval)'}</span>
@@ -1225,7 +1225,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
 
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px">
       ${instruments.map(inst => `
-        <div class="card" style="margin:0;border-top:4px solid ${inst.phaseStatus === 'Phase 1 Supported' ? 'var(--primary)' : 'var(--slate-400)'};display:flex;flex-direction:column;justify-content:space-between">
+        <div class="card" style="margin:0;display:flex;flex-direction:column;justify-content:space-between">
           <div>
             <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
               <span class="badge p">${esc(inst.category)}</span>
@@ -1663,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_5';
+const EBA_CLIENT_BUILD = '20261214_6';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3397,18 +3397,18 @@ async function clientsView() {
         </div>
       </div>
 
-      <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: 1A. GOALS READY TO MASTER & 1B. STALLED / ACTIVE GOALS -->
+      <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: GOALS READY TO MASTER & STALLED / ACTIVE GOALS -->
       <div class="row" style="margin-bottom:14px">
-        <div style="flex:1;background:#f8fafc;border:1px solid var(--slate-200);border-top:3px solid var(--ok);border-radius:var(--radius-md);padding:14px">
+        <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px">
           <div class="flex-between" style="margin-bottom:8px">
             <div>
-              <h3 style="margin:0 0 2px;font-size:0.96rem">1A. Goals Ready to Master (${esc(c.name)})</h3>
+              <h3 style="margin:0 0 2px;font-size:0.96rem;display:flex;align-items:center;gap:7px"><span class="kpi-dot is-ok"></span>Goals Ready to Master (${esc(c.name)})</h3>
               <p style="margin:0;font-size:0.78rem;color:var(--slate-500)">Scored ≥80% independent across 3 consecutive sessions (${gs.masteredCount} already mastered).</p>
             </div>
             <span class="tag approved">${readyGoals.length} Ready</span>
           </div>
           ${readyGoals.length ? readyGoals.map(g => `
-            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200);display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
+            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e6e1d6;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
               <div>
                 <b style="color:var(--primary);font-size:0.86rem">${esc(g.title)}</b>
                 <div style="font-size:0.76rem;color:var(--slate-500)">Independent Score: <b>${g.current}%</b> (${esc(g.indepNumDenom)}) · Target: ${g.target}%</div>
@@ -3418,16 +3418,16 @@ async function clientsView() {
           `).join('') : `<p style="color:var(--slate-500);font-size:0.82rem;padding:8px 0;margin:0">No goals waiting for mastery sign-off right now (${gs.masteredCount} mastered).</p>`}
         </div>
 
-        <div style="flex:1;background:#f8fafc;border:1px solid var(--slate-200);border-top:3px solid var(--warn);border-radius:var(--radius-md);padding:14px">
+        <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px">
           <div class="flex-between" style="margin-bottom:8px">
             <div>
-              <h3 style="margin:0 0 2px;font-size:0.96rem">1B. Stalled & Active Goals (Needs Review)</h3>
+              <h3 style="margin:0 0 2px;font-size:0.96rem;display:flex;align-items:center;gap:7px"><span class="kpi-dot is-warn"></span>Stalled & Active Goals</h3>
               <p style="margin:0;font-size:0.78rem;color:var(--slate-500)">Goals with flat trendlines or active acquisition (${gs.activeCount} active · Avg ${gs.avgSkillPct}%).</p>
             </div>
             <span class="tag draft">${stalledOrActiveGoals.length} Stalled</span>
           </div>
           ${(stalledOrActiveGoals.length ? stalledOrActiveGoals : allActiveGoals.slice(0, 3)).map(g => `
-            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200);display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
+            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e6e1d6;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
               <div>
                 <b style="color:${g.stalled ? 'var(--warn)' : 'var(--slate-800)'};font-size:0.86rem">${esc(g.title)}</b>
                 <div style="font-size:0.76rem;color:var(--slate-500)">Current: <b>${g.current}%</b> (Started at ${g.baseline}% · Target ${g.target}%)</div>
@@ -3438,11 +3438,11 @@ async function clientsView() {
         </div>
       </div>
 
-      <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: 2. PATTERNS IN BEHAVIOR (WHY & WHEN BEHAVIORS HAPPEN) -->
-      <div style="background:#f8fafc;border:1px solid var(--slate-200);border-radius:var(--radius-md);padding:14px;margin-bottom:14px">
+      <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: PATTERNS IN BEHAVIOR -->
+      <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px;margin-bottom:14px">
         <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
           <div>
-            <h3 style="margin:0 0 2px;font-size:0.96rem">2. Patterns in Behavior (Why & When Behaviors Happen — ${esc(c.name)})</h3>
+            <h3 style="margin:0 0 2px;font-size:0.96rem">Patterns in Behavior (${esc(c.name)})</h3>
             <p style="margin:0;font-size:0.78rem;color:var(--slate-500)">Summary of ${b360.abcCount} ABC behavior logs & functional analysis for ${esc(c.name)}.</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
@@ -3451,8 +3451,8 @@ async function clientsView() {
           </div>
         </div>
 
-        <div style="background:#fff;padding:12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200);margin-bottom:10px">
-          <div style="font-size:0.78rem;font-weight:700;color:var(--slate-700);margin-bottom:6px">Why Behaviors Occur (4 Functions of Behavior):</div>
+        <div style="background:#fff;padding:12px;border-radius:var(--radius-sm);border:1px solid #e6e1d6;margin-bottom:10px">
+          <div style="font-size:0.78rem;font-weight:700;color:var(--slate-700);margin-bottom:6px">Why Behaviors Occur (4 Functions of Behavior)</div>
           <div style="display:flex;height:20px;border-radius:6px;overflow:hidden">
             <div style="width:${escPct}%;background:#be123c;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.72rem;font-weight:700">${escPct > 10 ? `Escape ${escPct}%` : ''}</div>
             <div style="width:${attPct}%;background:#0284c7;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.72rem;font-weight:700">${attPct > 10 ? `Attention ${attPct}%` : ''}</div>
@@ -3467,7 +3467,7 @@ async function clientsView() {
           </div>
         </div>
 
-        <div style="background:#f8fcff;border:1px solid #bae6fd;border-left:4px solid var(--accent);border-radius:var(--radius-sm);padding:10px 14px">
+        <div class="eba-callout is-info">
           <div class="flex-between">
             <div>
               <b style="color:var(--slate-900);font-size:0.86rem">Peak Behavior Time: ${esc(peak.label || b360.peakWindow || '11:00 AM')}</b>
@@ -4141,32 +4141,32 @@ async function clientView(id) {
         </div>
       </div>
 
-      <!-- 6-Card Continuous & Interval Calculation Strip -->
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:16px">
-        <div class="fba-kpi-card" style="border:1px solid var(--slate-200)">
-          <div class="fba-kpi-label">Frequency & Rate</div>
-          <div class="fba-kpi-val" style="font-size:1.15rem">${bSum.frequencyCount || 0} events · ${bSum.ratePerHour || 0}/hr</div>
-          <div class="fba-kpi-sub">${bSum.ratePerMinute || 0}/min across ${bSum.sessionMinutes || 180}m observed</div>
+      <!-- Unified 5-Column Measurement Strip -->
+      <div class="kpi-metric-strip is-5" style="margin-bottom:16px">
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Frequency & Rate</div>
+          <div class="kpi-metric-val" style="font-size:1.18rem">${bSum.frequencyCount || 0} <span class="kpi-denom">· ${bSum.ratePerHour || 0}/hr</span></div>
+          <div class="kpi-metric-foot">${bSum.ratePerMinute || 0}/min across ${bSum.sessionMinutes || 180}m observed</div>
         </div>
-        <div class="fba-kpi-card" style="border-left:4px solid var(--warn)">
-          <div class="fba-kpi-label">Duration Recording</div>
-          <div class="fba-kpi-val" style="font-size:1.15rem">Avg ${bSum.avgDurationSec || 0}s</div>
-          <div class="fba-kpi-sub">Total: ${bSum.totalDurationSec || 0}s (${bSum.durationCount || 0} episodes)</div>
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-warn"></span>Duration Recording</div>
+          <div class="kpi-metric-val" style="font-size:1.18rem">Avg ${bSum.avgDurationSec || 0}s</div>
+          <div class="kpi-metric-foot">Total: ${bSum.totalDurationSec || 0}s (${bSum.durationCount || 0} episodes)</div>
         </div>
-        <div class="fba-kpi-card" style="border-left:4px solid var(--sensory)">
-          <div class="fba-kpi-label">Latency from SD</div>
-          <div class="fba-kpi-val" style="font-size:1.15rem">Avg ${bSum.avgLatencySec || 0}s</div>
-          <div class="fba-kpi-sub">${bSum.latencyCount || 0} latency probes recorded</div>
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-sup"></span>Latency from SD</div>
+          <div class="kpi-metric-val" style="font-size:1.18rem">Avg ${bSum.avgLatencySec || 0}s</div>
+          <div class="kpi-metric-foot">${bSum.latencyCount || 0} latency probes recorded</div>
         </div>
-        <div class="fba-kpi-card" style="border-left:4px solid #0284c7">
-          <div class="fba-kpi-label">Inter-Response Time (IRT)</div>
-          <div class="fba-kpi-val" style="font-size:1.15rem">Avg ${bSum.avgIrtSec || 0}s</div>
-          <div class="fba-kpi-sub">${bSum.irtCount || 0} inter-response intervals</div>
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Inter-Response (IRT)</div>
+          <div class="kpi-metric-val" style="font-size:1.18rem">Avg ${bSum.avgIrtSec || 0}s</div>
+          <div class="kpi-metric-foot">${bSum.irtCount || 0} inter-response intervals</div>
         </div>
-        <div class="fba-kpi-card" style="border-left:4px solid var(--ok)">
-          <div class="fba-kpi-label">Partial / Whole / MTS</div>
-          <div class="fba-kpi-val" style="font-size:1.15rem">${bSum.intervalPct ?? 0}% (${esc(bSum.intervalNumDenom || '0/0')})</div>
-          <div class="fba-kpi-sub">Discontinuous interval sampling</div>
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Partial / Whole / MTS</div>
+          <div class="kpi-metric-val" style="font-size:1.18rem">${bSum.intervalPct ?? 0}% <span class="kpi-denom">(${esc(bSum.intervalNumDenom || '0/0')})</span></div>
+          <div class="kpi-metric-foot">Discontinuous interval sampling</div>
         </div>
       </div>
 
@@ -4181,7 +4181,7 @@ async function clientView(id) {
           const streamsList = Array.isArray(bp.data_streams_list) && bp.data_streams_list.length > 0 ? bp.data_streams_list : [];
           const hasIntensityMethod = cfgMethods.some(m => m.method === 'intensity');
           return `
-            <div class="beh-program-card ${isArchived ? 'archived' : ''}" style="background:${isArchived ? '#f8fafc' : '#ffffff'};border:1.5px solid ${isArchived ? 'var(--slate-300)' : 'var(--slate-200)'};border-top:4px solid ${isArchived ? 'var(--slate-400)' : 'var(--primary)'};border-radius:12px;padding:14px;box-shadow:var(--shadow-sm);opacity:${isArchived ? '0.88' : '1'}">
+            <div class="beh-program-card ${isArchived ? 'archived' : ''}" style="background:${isArchived ? '#faf8f4' : '#ffffff'};border:1px solid #e6e1d6;border-radius:12px;padding:15px 16px;box-shadow:0 1px 2px rgba(25,24,21,0.03);opacity:${isArchived ? '0.88' : '1'}">
               <div class="flex-between" style="gap:8px;align-items:flex-start">
                 <div style="flex:1;min-width:0">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -4333,31 +4333,31 @@ async function clientView(id) {
       </div>
 
       <!-- Executive FBA Hypothesis & Behavior Reduction KPI Strip -->
-      <div class="fba-kpi-strip" style="margin-top:16px">
-        <div class="fba-kpi-card" style="border-left:4px solid var(--escape)">
-          <div class="fba-kpi-label">Primary Hypothesized Function</div>
-          <div class="fba-kpi-val" style="color:var(--escape)">${esc(domFn.name)} (${domFn.pct}%)</div>
-          <div class="fba-kpi-sub">${domFn.count} of ${totalAbc} events${domFn.secondaryName ? ` · Secondary: <b>${esc(domFn.secondaryName)} (${domFn.secondaryPct}%)</b>` : ''}</div>
+      <div class="kpi-metric-strip" style="margin-top:16px">
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-bad"></span>Primary Hypothesized Function</div>
+          <div class="kpi-metric-val" style="font-size:1.32rem">${esc(domFn.name)} <span class="kpi-denom">(${domFn.pct}%)</span></div>
+          <div class="kpi-metric-foot">${domFn.count} of ${totalAbc} events${domFn.secondaryName ? ` · Secondary: <b>${esc(domFn.secondaryName)} (${domFn.secondaryPct}%)</b>` : ''}</div>
         </div>
-        <div class="fba-kpi-card" style="border-left:4px solid ${rm.pctChange <= 0 ? 'var(--ok)' : 'var(--warn)'}">
-          <div class="fba-kpi-label">Behavior Reduction Rate</div>
-          <div class="fba-kpi-val" style="color:${rm.pctChange <= 0 ? 'var(--ok)' : 'var(--warn)'}">
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot ${rm.pctChange <= 0 ? 'is-ok' : 'is-warn'}"></span>Behavior Reduction Rate</div>
+          <div class="kpi-metric-val" style="font-size:1.32rem">
             ${rm.baselineRate}/d → ${rm.currentRate}/d
-            <span class="badge ${rm.pctChange <= 0 ? 'tan' : 'esc'}" style="font-size:0.72rem;vertical-align:middle;margin-left:4px">
+            <span class="badge ${rm.pctChange <= 0 ? 'tan' : 'esc'}" style="font-size:0.7rem;vertical-align:middle;margin-left:4px">
               ${rm.pctChange <= 0 ? `↓ ${Math.abs(rm.pctChange)}%` : `↑ ${rm.pctChange}%`}
             </span>
           </div>
-          <div class="fba-kpi-sub">${esc(rm.trendDirection)} across ${rm.observationDays} observation days</div>
+          <div class="kpi-metric-foot">${esc(rm.trendDirection)} across ${rm.observationDays} observation days</div>
         </div>
-        <div class="fba-kpi-card" style="border:1px solid var(--slate-200)">
-          <div class="fba-kpi-label">Top Antecedent Conditional Prob.</div>
-          <div class="fba-kpi-val" style="color:var(--primary);font-size:1.15rem">${topAnt ? `${topAnt.pct}% (${topAnt.count}x)` : '0%'}</div>
-          <div class="fba-kpi-sub" title="${esc(topAnt ? topAnt.antecedent : '')}">${topAnt ? esc(topAnt.antecedent) : 'No antecedents logged'}</div>
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Top Antecedent Probability</div>
+          <div class="kpi-metric-val" style="font-size:1.32rem">${topAnt ? `${topAnt.pct}%` : '0%'} <span class="kpi-denom">${topAnt ? `(${topAnt.count}x)` : ''}</span></div>
+          <div class="kpi-metric-foot" title="${esc(topAnt ? topAnt.antecedent : '')}">${topAnt ? esc(topAnt.antecedent) : 'No antecedents logged'}</div>
         </div>
-        <div class="fba-kpi-card" style="border-left:4px solid var(--ok)">
-          <div class="fba-kpi-label">FCT / De-escalation Success</div>
-          <div class="fba-kpi-val" style="color:var(--ok)">${rm.replacementSuccessRate}%</div>
-          <div class="fba-kpi-sub">Episodes resolved via FCT card / visual schedule</div>
+        <div class="kpi-metric-cell">
+          <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>FCT / De-escalation Success</div>
+          <div class="kpi-metric-val" style="font-size:1.32rem">${rm.replacementSuccessRate}%</div>
+          <div class="kpi-metric-foot">Episodes resolved via FCT card / visual schedule</div>
         </div>
       </div>
 
@@ -4417,10 +4417,10 @@ async function clientView(id) {
                 const pct = totalAbc ? Math.round((cnt / totalAbc) * 100) : 0;
                 const isSelected = fbaFilterFunction === f.key;
                 return `
-                  <div class="fba-fn-row ${isSelected ? 'selected' : ''}" style="border-left:4px solid ${f.color};background:${isSelected ? f.bg : '#FFFDF9'}" onclick="act.setFbaFunction('${f.key}')">
+                  <div class="fba-fn-row ${isSelected ? 'selected' : ''}" style="border:1px solid ${isSelected ? f.color : '#e6e1d6'};background:${isSelected ? f.bg : '#ffffff'}" onclick="act.setFbaFunction('${f.key}')">
                     <div class="flex-between" style="gap:8px">
                       <div>
-                        <span style="font-family:var(--font-serif);font-weight:600;font-size:0.88rem;color:var(--slate-900)">${f.label}</span>
+                        <span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-serif);font-weight:600;font-size:0.88rem;color:var(--slate-900)"><span style="width:7px;height:7px;border-radius:50%;background:${f.color};display:inline-block;flex-shrink:0"></span>${f.label}</span>
                         <div style="font-size:0.71rem;color:var(--slate-500)">${f.desc}</div>
                       </div>
                       <div style="text-align:right;white-space:nowrap;font-family:var(--font-mono)">
@@ -7593,7 +7593,7 @@ async function sessionView(id) {
   ${renderInSessionPrimingBar()}
 
   <!-- Live Behavior Reduction Data Collection Bar (9 Measurement Methods · Build Spec §2) -->
-  <div class="card" style="border-left:4px solid var(--bad)">
+  <div class="card">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px">
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -7761,7 +7761,7 @@ async function sessionView(id) {
     </div>
   ` : `
     ${goals.map((g) => `
-      <div class="card" style="border-left:4px solid ${g.mastery_met ? 'var(--ok)' : g.stalled ? 'var(--warn)' : 'var(--primary)'}">
+      <div class="card">
         <div class="flex-between" style="flex-wrap:wrap;gap:10px">
           <div style="cursor:pointer" onclick="act.openGoalModal(${g.id})" title="Click to review longitudinal data & edit goal">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -8034,29 +8034,73 @@ async function supervisionView() {
   }
 
   const fidLogs = sup.fidelityIoaLogs || [];
+  const monthParts = String(sup.month || '').split('-');
+  const humanMonth = (monthParts.length === 2 && Number(monthParts[0]) && Number(monthParts[1]))
+    ? new Date(Number(monthParts[0]), Number(monthParts[1]) - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' })
+    : String(sup.month || 'Current Month');
+  const directHrs = (Math.round((Number(sup.rbtDirectMinutes || 0) / 60) * 10) / 10).toFixed(1);
+  const supHrs = (Math.round((Number(sup.supMinutes || 0) / 60) * 10) / 10).toFixed(1);
+  const requiredSupMins = Math.ceil(Number(sup.rbtDirectMinutes || 0) * 0.05);
+  const deficitMins = Math.max(0, requiredSupMins - Number(sup.supMinutes || 0));
+  const deficitHrs = (Math.round((deficitMins / 60) * 10) / 10).toFixed(1);
+  const gaugePct = Math.min(100, Math.max(0, Math.round((Number(sup.supPct || 0) / 10) * 100)));
 
   return `
   <div class="page-header">
     <div>
-      <h1>BACB Monthly Supervision, Fidelity & IOA Tracking</h1>
-      <p class="page-sub">Mandatory 5% Minimum RBT Supervision, Procedural Treatment Integrity & Interobserver Agreement (IOA)</p>
+      <h1>BACB Supervision, Fidelity & IOA</h1>
+      <p class="page-sub">Monthly 5% minimum RBT supervision threshold, procedural treatment integrity, and interobserver agreement.</p>
     </div>
   </div>
 
-  <div class="card" style="border-left:5px solid ${sup.compliant ? 'var(--ok)' : 'var(--warn)'}">
-    <div class="flex-between">
+  <div class="sup-compliance-sheet">
+    <div class="sup-sheet-head">
       <div>
-        <h2 style="margin:0;font-size:1.4rem">Month: ${esc(sup.month)}</h2>
-        <p style="margin:4px 0 0;color:var(--slate-500)">BACB Rule: BCBA supervision must constitute at least 5% of monthly direct therapy hours.</p>
+        <h2 class="sup-sheet-month">${esc(humanMonth)}</h2>
+        <p class="sup-sheet-rule">BACB requirement · BCBA supervision must constitute at least 5% of monthly RBT direct therapy hours.</p>
       </div>
-      <div style="text-align:right">
-        <div class="stat" style="color:${sup.compliant ? 'var(--ok)' : 'var(--warn)'}">${sup.supPct}%</div>
-        <span class="tag ${sup.compliant ? 'approved' : 'draft'}">${sup.compliant ? '✓ Compliant ≥5%' : ' Action Needed'}</span>
+      <span class="sup-status-pill ${sup.compliant ? 'is-ok' : 'is-warn'}">
+        <span class="kpi-dot ${sup.compliant ? 'is-ok' : 'is-warn'}"></span>
+        ${sup.compliant ? 'Compliant · ≥ 5% Target Met' : 'Action Needed · Below 5%'}
+      </span>
+    </div>
+
+    <div class="sup-gauge-wrap">
+      <div class="sup-gauge-meta">
+        <span>Monthly progress toward <b>5% BACB threshold</b></span>
+        <span style="font-variant-numeric:tabular-nums">
+          ${sup.compliant
+            ? `<b style="color:#15803d">${sup.supPct}% achieved</b> (${Number(sup.supMinutes || 0) - requiredSupMins} mins above minimum)`
+            : `<b style="color:#b45309">Need ${deficitHrs} hrs (${deficitMins} mins)</b> more supervision this month`}
+        </span>
+      </div>
+      <div class="sup-gauge-track" role="progressbar" aria-valuenow="${Number(sup.supPct || 0)}" aria-valuemin="0" aria-valuemax="10" aria-label="BACB monthly supervision percentage">
+        <div class="sup-gauge-fill ${sup.compliant ? 'is-ok' : 'is-warn'}" style="width:${gaugePct}%"></div>
+        <div class="sup-gauge-target" title="5% BACB Minimum Threshold"></div>
+      </div>
+      <div class="sup-gauge-scale">
+        <span>0%</span>
+        <span style="color:#191815;font-weight:600">5% BACB Minimum</span>
+        <span>10%+</span>
       </div>
     </div>
-    <div style="margin-top:16px;display:flex;gap:24px;flex-wrap:wrap">
-      <div>RBT Direct 97153 Hours: <b>${Math.round(sup.rbtDirectMinutes / 60 * 10) / 10} hrs</b> (${sup.rbtDirectMinutes} mins)</div>
-      <div>Supervised 97155 Hours: <b>${Math.round(sup.supMinutes / 60 * 10) / 10} hrs</b> (${sup.supMinutes} mins)</div>
+
+    <div class="sup-sheet-metrics">
+      <div class="sup-sheet-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot ${sup.compliant ? 'is-ok' : 'is-warn'}"></span>Supervision Ratio</div>
+        <div class="sup-sheet-val ${sup.compliant ? 'is-ok' : 'is-warn'}">${sup.supPct}%</div>
+        <div class="kpi-metric-foot">${sup.compliant ? 'Exceeds 5% monthly standard' : `Minimum required: ${requiredSupMins} mins`}</div>
+      </div>
+      <div class="sup-sheet-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>RBT Direct (CPT 97153)</div>
+        <div class="sup-sheet-val">${directHrs} <span class="kpi-denom">hrs</span></div>
+        <div class="kpi-metric-foot">${Number(sup.rbtDirectMinutes || 0).toLocaleString()} minutes logged in ${esc(sup.month)}</div>
+      </div>
+      <div class="sup-sheet-cell">
+        <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>BCBA Supervised (CPT 97155)</div>
+        <div class="sup-sheet-val">${supHrs} <span class="kpi-denom">hrs</span></div>
+        <div class="kpi-metric-foot">${Number(sup.supMinutes || 0).toLocaleString()} supervised minutes logged</div>
+      </div>
     </div>
   </div>
   ${form}
@@ -10760,7 +10804,7 @@ function renderModal() {
         <div class="modal-scroll-body">
 
         ${isEdit ? `
-          <div style="background:#f0fdf4;border:1px solid #86efac;border-left:4px solid var(--ok);border-radius:8px;padding:8px 12px;margin-top:10px;font-size:0.78rem;color:#14532d">
+          <div class="eba-callout is-ok" style="margin-top:10px;font-size:0.78rem">
             <b>Historical Clinical Data Protected:</b> Saving changes creates <b>Version v${ver + 1}</b> and logs the author, timestamp, and diff. Previously collected data (<b>${histCount} observation${histCount === 1 ? '' : 's'}</b>) will <b>NOT</b> be erased or recalculated, and remains permanently associated with the definition & measurement method used at the time of collection.
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
@@ -10846,7 +10890,7 @@ function renderModal() {
           </div>
 
           <!-- Clinical Guidance Callout (from RBT Sepia Multiple Measurement Methods Spec) -->
-          <div style="background:#eef6fa;border:1px solid #bae6fd;border-left:4px solid #113f59;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:0.76rem;color:#0f172a;line-height:1.45">
+          <div class="eba-callout is-info" style="margin-bottom:10px;font-size:0.76rem">
             <b>Clinical guidance:</b> Select measurement methods based on the behavior's operational definition and the clinical question being answered. Not every behavior needs multiple methods, and intensity ratings should use clearly defined, observable anchors. <b>Never combine different measurement dimensions into one numeric field or one graph.</b>
           </div>
 
@@ -10882,8 +10926,8 @@ function renderModal() {
               const spec = CLIENT_MEASUREMENT_METHODS_SPEC[m.method] || CLIENT_MEASUREMENT_METHODS_SPEC.frequency;
               const unitOptions = spec.validUnits.includes(m.unit) ? spec.validUnits : [m.unit, ...spec.validUnits];
               return `
-                <div style="background:#ffffff;border:1.5px solid #94a3b8;border-left:5px solid #0f766e;border-radius:10px;padding:12px">
-                  <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px dashed #e2e8f0">
+                <div style="background:#ffffff;border:1px solid #e6e1d6;border-radius:10px;padding:12px 14px">
+                  <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #efebe2">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                       <span class="badge p">Method #${idx + 1}${idx === 0 ? ' (Primary)' : ''}</span>
                       <b style="font-size:0.88rem;color:#113f59">${esc(spec.label)}</b>
@@ -11034,7 +11078,7 @@ function renderModal() {
             const changes = Array.isArray(entry.changes) ? entry.changes : [];
             const isLatest = idx === 0;
             return `
-              <div style="background:#fff;border:1.5px solid ${isLatest ? 'var(--primary)' : 'var(--slate-200)'};border-left:4px solid ${isLatest ? 'var(--primary)' : 'var(--slate-400)'};border-radius:10px;padding:12px 14px">
+              <div style="background:#fff;border:1px solid ${isLatest ? '#0f5c5c' : '#e6e1d6'};border-radius:10px;padding:12px 14px">
                 <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:6px">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <span class="badge ${isLatest ? 'p' : 'att'}">Version v${entry.version || (history.length - idx)}</span>
@@ -11116,7 +11160,7 @@ function renderModal() {
         </div>
 
         ${histCount > 0 ? `
-          <div style="background:#fffbeb;border:1.5px solid #fcd34d;border-left:4px solid var(--warn);border-radius:8px;padding:12px;margin-bottom:14px;font-size:0.82rem;color:#78350f">
+          <div class="eba-callout is-warn" style="margin-bottom:14px;font-size:0.82rem">
             <b>Clinical Safeguard Active (${histCount} Historical Observation${histCount === 1 ? '' : 's'} Linked):</b><br>
             This behavior has <b>${histCount} recorded clinical observation(s)</b>. To comply with clinical record-retention standards and protect historical data:
             <ul style="margin:6px 0 0 18px;padding:0">
@@ -12156,27 +12200,27 @@ function renderModal() {
           </div>
         </div>
 
-        <!-- 1A & 1B: Goals Ready to Master vs Stalled -->
+        <!-- Goals Ready to Master vs Stalled -->
         <div class="row" style="margin-bottom:14px">
-          <div style="flex:1;background:#f8fafc;border:1px solid var(--slate-200);border-top:3px solid var(--ok);border-radius:var(--radius-md);padding:12px">
+          <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:12px 14px">
             <div class="flex-between" style="margin-bottom:6px">
-              <b style="font-size:0.88rem">1A. Goals Ready to Master</b>
+              <b style="font-size:0.88rem;display:inline-flex;align-items:center;gap:6px"><span class="kpi-dot is-ok"></span>Goals Ready to Master</b>
               <span class="tag approved">${readyGoals.length} Ready</span>
             </div>
             ${readyGoals.length ? readyGoals.map(g => `
-              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid var(--slate-200);font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
+              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e6e1d6;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
                 <span><b>${esc(g.title)}</b> (${g.current ?? 85}%)</span>
                 <button class="ok" style="padding:4px 8px;font-size:0.74rem" onclick="act.closeModal();act.quickMasterGoal(${g.id})">✓ Master</button>
               </div>
             `).join('') : '<div style="font-size:0.8rem;color:var(--slate-500)">No goals waiting for mastery sign-off.</div>'}
           </div>
-          <div style="flex:1;background:#f8fafc;border:1px solid var(--slate-200);border-top:3px solid var(--warn);border-radius:var(--radius-md);padding:12px">
+          <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:12px 14px">
             <div class="flex-between" style="margin-bottom:6px">
-              <b style="font-size:0.88rem">1B. Stalled / Active Goals</b>
+              <b style="font-size:0.88rem;display:inline-flex;align-items:center;gap:6px"><span class="kpi-dot is-warn"></span>Stalled / Active Goals</b>
               <span class="tag draft">${stalledGoals.length} Stalled</span>
             </div>
             ${(stalledGoals.length ? stalledGoals : activeGoals.slice(0, 2)).map(g => `
-              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid var(--slate-200);font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
+              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e6e1d6;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
                 <span><b>${esc(g.title)}</b> (${g.current ?? g.baseline ?? 20}% / ${g.target ?? 80}%)</span>
                 <button class="sec" style="padding:4px 8px;font-size:0.74rem" onclick="act.closeModal();act.quickPillar(${c.id}, 'skills')">View →</button>
               </div>
@@ -12184,10 +12228,10 @@ function renderModal() {
           </div>
         </div>
 
-        <!-- 2. Patterns in Behavior -->
-        <div style="background:#f8fafc;border:1px solid var(--slate-200);border-radius:var(--radius-md);padding:12px;margin-bottom:14px">
+        <!-- Patterns in Behavior -->
+        <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:12px 14px;margin-bottom:14px">
           <div class="flex-between" style="margin-bottom:8px">
-            <b style="font-size:0.88rem">2. Patterns in Behavior (Why & When Behaviors Happen)</b>
+            <b style="font-size:0.88rem">Patterns in Behavior (Why & When Behaviors Happen)</b>
             <span class="badge esc">Peak: ${esc(peak.label || '11:00 AM')}</span>
           </div>
           <div style="display:flex;height:18px;border-radius:6px;overflow:hidden;margin-bottom:8px">
@@ -17749,13 +17793,12 @@ async function assessmentCenterView(id) {
   const c = data.client;
   const B = ['BCBA', 'OWNER'].includes(me.role);
   return `
-    <div class="card" style="padding:14px 18px;margin-bottom:14px;background:#f8fafc;border-left:5px solid #0f766e">
+    <div class="card" style="padding:16px 20px;margin-bottom:16px">
       <div class="flex-between" style="flex-wrap:wrap;gap:12px">
         <div>
-          <span class="badge p">ABA Assessment Center · Auto-Populated Report Templates & Smart Goal Builder</span>
-          <h2 style="margin:4px 0 2px;font-size:1.35rem;color:#113f59">ABA Assessment & Clinical Planning Center</h2>
+          <h2 style="margin:0 0 4px;font-family:var(--font-serif);font-size:1.38rem;color:#191815">ABA Assessment & Clinical Planning Center</h2>
           <div style="font-size:0.83rem;color:var(--slate-600)">
-            Select a learner below to view or auto-populate their <b>VB-MAPP</b>, <b>ABLLS-R</b>, <b>AFLS</b>, <b>Essential for Living (EFL)</b>, and <b>Vineland-3</b> domain report templates, build operational definitions, or generate measurement plans.
+            View or auto-populate <b>VB-MAPP</b>, <b>ABLLS-R</b>, <b>AFLS</b>, <b>Essential for Living (EFL)</b>, and <b>Vineland-3</b> report templates, build operational definitions, and configure measurement plans.
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
