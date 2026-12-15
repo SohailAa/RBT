@@ -1931,7 +1931,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261214_7';
+const EBA_SERVER_BUILD = '20261214_8';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -6569,8 +6569,10 @@ function saveScheduleConfig(cfg) {
 }
 
 // ---------- Automatic Sequential Drive-Time Compensation (Gap <= 60m default · Owner/Admin/BCBA Manage · RBT Self Read-Only) ----------
+const DRIVE_TIME_POLICY_VERSION = 2;
 function defaultDriveTimeConfig() {
   return {
+    policy_version: DRIVE_TIME_POLICY_VERSION,
     enabled: true,
     hourly_rate: 20.0,
     mileage_rate: 0.67,
@@ -6604,16 +6606,20 @@ function getDriveTimeConfig(clinicId) {
   const parsed = row && row.value_json ? parse(row.value_json) : null;
   const def = defaultDriveTimeConfig();
   if (!parsed || typeof parsed !== 'object') return def;
+  const isLegacyV1 = !Number.isFinite(Number(parsed.policy_version)) || Number(parsed.policy_version) < DRIVE_TIME_POLICY_VERSION;
+  const rawGap = Number.isFinite(Number(parsed.max_auto_gap_min)) ? Math.max(15, Math.min(360, Number(parsed.max_auto_gap_min))) : def.max_auto_gap_min;
   return {
+    policy_version: DRIVE_TIME_POLICY_VERSION,
     enabled: parsed.enabled !== false,
     hourly_rate: Number.isFinite(Number(parsed.hourly_rate)) ? Math.max(0, Number(parsed.hourly_rate)) : def.hourly_rate,
     mileage_rate: Number.isFinite(Number(parsed.mileage_rate)) ? Math.max(0, Number(parsed.mileage_rate)) : def.mileage_rate,
     default_drive_min: Number.isFinite(Number(parsed.default_drive_min)) ? Math.max(0, Math.min(180, Number(parsed.default_drive_min))) : def.default_drive_min,
     max_paid_drive_min: Number.isFinite(Number(parsed.max_paid_drive_min)) ? Math.max(5, Math.min(240, Number(parsed.max_paid_drive_min))) : def.max_paid_drive_min,
-    max_auto_gap_min: Number.isFinite(Number(parsed.max_auto_gap_min)) ? Math.max(15, Math.min(360, Number(parsed.max_auto_gap_min))) : def.max_auto_gap_min,
-    include_split_shift_allowance: parsed.include_split_shift_allowance === true,
-    rbt_self_view: parsed.rbt_self_view !== false,
-    allowed_roles: sanitizeAllowedDriveRoles(parsed.allowed_roles),
+    // Migrate legacy v1 (90m gap, split-shift=true, BCBA-only) onto strict v2 sequential defaults while preserving custom rates & overrides
+    max_auto_gap_min: isLegacyV1 ? Math.min(rawGap, def.max_auto_gap_min) : rawGap,
+    include_split_shift_allowance: isLegacyV1 ? false : (parsed.include_split_shift_allowance === true),
+    rbt_self_view: isLegacyV1 ? true : (parsed.rbt_self_view !== false),
+    allowed_roles: isLegacyV1 ? def.allowed_roles.slice() : sanitizeAllowedDriveRoles(parsed.allowed_roles),
     staff_rates: (parsed.staff_rates && typeof parsed.staff_rates === 'object') ? parsed.staff_rates : {},
     overrides: (parsed.overrides && typeof parsed.overrides === 'object') ? parsed.overrides : {}
   };
@@ -6624,6 +6630,7 @@ function saveDriveTimeConfig(clinicId, cfg) {
   const normalized = {
     ...defaultDriveTimeConfig(),
     ...cfg,
+    policy_version: DRIVE_TIME_POLICY_VERSION,
     include_split_shift_allowance: Boolean(cfg && cfg.include_split_shift_allowance === true),
     rbt_self_view: cfg && cfg.rbt_self_view !== undefined ? Boolean(cfg.rbt_self_view) : true,
     allowed_roles: sanitizeAllowedDriveRoles(cfg && cfg.allowed_roles)
