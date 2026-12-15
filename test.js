@@ -2445,6 +2445,127 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      websiteHtmlFresh.includes('data-spiral-gallery'),
      'EbaFx Library: WebGL2 OKLab Contour & Painterly shaders, FLIP spring pills, odometer rolls, spotlight, sensory-safe Kid Mode bursts, #05 Spiral Ecosystem & #10 Bayer Dither verified');
 
+  // Verify EBA Living Social Stories (Carol Gray 10.2 Fidelity, UBHR Hydration, Coercive Linter + Auto-Balance, Clinic/Home Generalization Read-Logs & Illustrated 2.5D/PECS/Calm Art)
+  const c1StoriesBefore = await b('GET', '/api/clients/1');
+  const sCtxBefore = c1StoriesBefore.j && c1StoriesBefore.j.storyContext;
+  ok(c1StoriesBefore.s === 200 &&
+     sCtxBefore &&
+     Boolean(sCtxBefore.communication) &&
+     Boolean(sCtxBefore.sensory) &&
+     typeof sCtxBefore.applausePct === 'number' &&
+     (c1StoriesBefore.j.stories || []).some((st) => st.audit && st.audit.passesGray102 === true),
+     'Living Social Stories UBHR Context: GET /api/clients/1 hydrates communication/sensory/ABC/BIP context, Carol Gray 10.2 audit, and Criterion 2 Applause balance');
+
+  const genLiving = await b('POST', '/api/clients/1/stories/generate', {
+    situation: 'Transitioning from LEGO play to lunch',
+    challenge: 'Stopping a fun build when the timer rings',
+    goal: 'Use my break card and save my LEGO tower on the shelf',
+    interest: 'LEGO castles',
+    visual_style: 'illustrated',
+    perspective: 'first',
+    reading_level: 'emerging',
+    story_intent: 'support'
+  });
+  const livingId = genLiving.j && genLiving.j.id;
+  const livingAudit = genLiving.j && genLiving.j.audit;
+  const livingComp = genLiving.j && genLiving.j.content && genLiving.j.content.comprehension;
+  ok(genLiving.s === 200 &&
+     livingId > 0 &&
+     livingAudit && livingAudit.ratio >= 2.0 && livingAudit.passesGray102 === true &&
+     (livingAudit.lintFlags || []).length === 0 &&
+     livingComp && Array.isArray(livingComp.options) && livingComp.options.length >= 2 &&
+     (genLiving.j.content.sentences || []).every((pg) => Boolean(pg.scene)),
+     'Living Social Stories Generator: Produces Carol Gray 10.2 compliant draft (ratio >= 2:1, zero coercive flags, semantic scenes, and interactive Try It check-in)');
+
+  const genApplause = await b('POST', '/api/clients/1/stories/generate', {
+    situation: 'Asking for a calm break independently',
+    goal: 'Show my break card when rooms get loud',
+    visual_style: 'pecs',
+    perspective: 'third',
+    story_intent: 'applause'
+  });
+  const c1AfterApplause = await b('GET', '/api/clients/1');
+  ok(genApplause.s === 200 &&
+     genApplause.j.content && genApplause.j.content.story_intent === 'applause' &&
+     genApplause.j.content.visual_style === 'pecs' &&
+     genApplause.j.audit && genApplause.j.audit.passesGray102 === true &&
+     c1AfterApplause.j.storyContext.applauseCount > sCtxBefore.applauseCount,
+     'Living Social Stories Applause Intent: Generates PECS 3rd-person Applause Story and updates Criterion 2 Applause count');
+
+  // Inject coercive compliance language & directive imbalance, verify linter catches it and POST /balance repairs it + enforces tenant isolation
+  const coercivePut = await b('PUT', `/api/stories/${livingId}`, {
+    content: {
+      ...genLiving.j.content,
+      sentences: [
+        { type: 'coaching', scene: 'classroom_circle', text: 'You must keep quiet hands and never yell in class.' },
+        { type: 'coaching', scene: 'waiting_timer', text: 'You have to sit still and stop crying right now.' },
+        { type: 'descriptive', scene: 'lego_play', text: 'LEGO time ends before lunch.' }
+      ]
+    }
+  });
+  const c2BalanceBlocked = await bcba2('POST', `/api/stories/${livingId}/balance`, {});
+  const balancedRes = await b('POST', `/api/stories/${livingId}/balance`, {});
+  ok(coercivePut.s === 200 &&
+     coercivePut.j.audit && coercivePut.j.audit.passesGray102 === false &&
+     (coercivePut.j.audit.lintFlags || []).length >= 2 &&
+     c2BalanceBlocked.s === 403 &&
+     balancedRes.s === 200 &&
+     balancedRes.j.audit && balancedRes.j.audit.passesGray102 === true &&
+     (balancedRes.j.audit.lintFlags || []).length === 0,
+     'Carol Gray 10.2 Linter & Auto-Balance: Detects coercive phrasing/ratio failure, enforces cross-tenant 403, and auto-softens & rebalances to >= 2:1');
+
+  // Closed-Loop Clinic & Caregiver Home Read-Logs (including PIN protection on /s/:token/read-log)
+  const clinicRead = await r('POST', `/api/stories/${livingId}/read-log`, {
+    setting: 'Clinic',
+    comprehension_pct: 100,
+    receptivity: 'Engaged',
+    notes: 'Read before tabletop transition'
+  });
+  const c2ReadBlocked = await bcba2('POST', `/api/stories/${livingId}/read-log`, { setting: 'Clinic', receptivity: 'Calm' });
+  await b('POST', `/api/stories/${livingId}/approve`, {});
+  const pinShare = await b('POST', `/api/stories/${livingId}/share`, { access_pin: '7391', expires_days: 7 });
+  const pinToken = String((pinShare.j && pinShare.j.url) || '').replace('/s/', '');
+  const homeNoPin = await fetch(`${base}/s/${pinToken}/read-log`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ comprehension_pct: 100, receptivity: 'Calm' })
+  });
+  const homeWithPin = await fetch(`${base}/s/${pinToken}/read-log`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: '7391', comprehension_pct: 100, receptivity: 'Calm', notes: 'Bedtime review' })
+  });
+  const homeWithPinJson = await homeWithPin.json();
+  const c1AfterReads = await b('GET', '/api/clients/1');
+  const trackedStory = (c1AfterReads.j.stories || []).find((st) => Number(st.id) === Number(livingId));
+  ok(clinicRead.s === 200 && clinicRead.j.ok === true &&
+     c2ReadBlocked.s === 403 &&
+     homeNoPin.status === 403 &&
+     homeWithPin.status === 200 && homeWithPinJson.ok === true && homeWithPinJson.homeReads === 1 &&
+     trackedStory && trackedStory.readStats &&
+     trackedStory.readStats.clinicReads === 1 &&
+     trackedStory.readStats.homeReads === 1 &&
+     trackedStory.readStats.avgComprehensionPct === 100,
+     'Closed-Loop Clinic & Home Read-Logs: Logs RBT clinic read, enforces tenant 403 + caregiver PIN 403, logs home read with PIN, and rolls up generalization metrics');
+
+  // Verify Living Social Stories Frontend & Artwork Module Contracts
+  const storyArtFresh = fs.readFileSync(path.join(__dirname, 'public', 'story-art.js'), 'utf8');
+  const appJsFinalFresh = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  const unsafeOnclickFinal = (appJsFinalFresh.match(/onclick="[^"]*'\$\{esc\((?!JSON\.stringify)[^)]+\)\}'[^"]*"/g) || []).length;
+  ok(storyArtFresh.includes('global.EbaStoryArt') &&
+     storyArtFresh.includes('openPrintableBooklet') &&
+     storyArtFresh.includes('story-style-pecs') &&
+     storyArtFresh.includes('calm_pastel') &&
+     indexHtmlFresh.includes('/story-art.js?') &&
+     appJsFinalFresh.includes('Living Social Story Studio') &&
+     appJsFinalFresh.includes('hydrateStoryFromClient360') &&
+     appJsFinalFresh.includes('balanceStory102') &&
+     appJsFinalFresh.includes('saveStoryReadLog') &&
+     appJsFinalFresh.includes('speakStoryKaraoke') &&
+     appJsFinalFresh.includes('session-priming-strip') &&
+     serverJsFresh.includes('/story-art.js?') &&
+     serverJsFresh.includes('Log Home Read for BCBA') &&
+     unsafeOnclickFinal === 0,
+     'Living Social Stories UI & Art Contract: 10-scene 2.5D/PECS/Calm artwork engine, printable booklet, storyboard editor, karaoke check-in reader, in-session priming bar & zero unsafe onclick verified');
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

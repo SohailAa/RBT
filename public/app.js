@@ -1663,7 +1663,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_1';
+const EBA_CLIENT_BUILD = '20261214_2';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -4604,18 +4604,59 @@ async function clientView(id) {
     ${plans.map((p) => planCard(p, B)).join('') || '<div class="card">No behavior plans formulated yet.</div>'}`;
   }
 
-  // Tab: Social Stories Studio (#07 Scene Accordion + #09 2.5D Depth Parallax + Directional Reader)
+  // Tab: Living Social Stories Studio (UBHR-Connected + Carol Gray 10.2 + Illustrated 2.5D + Closed-Loop Generalization)
   else if (tab === 'stories') {
+    const sCtx = data.storyContext || {
+      communication: c.communication || '',
+      sensory: c.sensory || '',
+      triggers: c.triggers || '',
+      reinforcers: c.reinforcers || '',
+      school: c.school || '',
+      topAbcAntecedent: c.triggers || '',
+      topAbcFunction: '',
+      bipReplacement: '',
+      applauseCount: 0,
+      totalCount: stories.length,
+      applausePct: 0
+    };
+    lastStoryClientContext = sCtx;
+    const applauseOk = sCtx.totalCount > 0 && sCtx.applausePct >= 50;
     body = `
     ${B ? `
       <div class="card" style="background:var(--slate-50)">
-        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
-            <h3 style="margin:0">Visual Social Story Studio</h3>
-            <p style="font-size:0.83rem;color:var(--slate-500);margin:2px 0 0">Drafts Carol Gray's structured scenes (Descriptive, Perspective, Directive, Affirmative) with interactive storybook preview. Stories remain draft until BCBA approval.</p>
+            <div style="font-family:var(--font-mono);font-size:0.68rem;font-weight:600;color:var(--primary);text-transform:uppercase;letter-spacing:0.06em">Carol Gray 10.2 · Neurodiversity-Affirming · UBHR-Connected</div>
+            <h3 style="margin:2px 0 0">Living Social Story Studio</h3>
+            <p style="font-size:0.82rem;color:var(--slate-500);margin:2px 0 0">Auto-hydrates ${esc(c.name)}'s communication modality, sensory profile, ABC triggers, and BIP replacement words into illustrated 2.5D storybooks with live 10.2 ratio auditing and clinic-to-home comprehension tracking.</p>
           </div>
           <span class="badge">Draft Guardrail Active</span>
         </div>
+
+        <div class="story-ubhr-bar">
+          <div class="story-ubhr-chips">
+            <span class="story-ubhr-chip"><b>Comm:</b> ${esc(sCtx.communication || 'Vocal / Visual')}</span>
+            <span class="story-ubhr-chip"><b>Sensory:</b> ${esc(((sCtx.sensory || 'Not set').split('.')[0]).length > 48 ? (sCtx.sensory || '').split('.')[0].slice(0, 47) + '…' : ((sCtx.sensory || 'Not set').split('.')[0]))}</span>
+            ${sCtx.topAbcAntecedent ? `<span class="story-ubhr-chip"><b>Top ABC Trigger:</b> ${esc(sCtx.topAbcAntecedent.length > 46 ? sCtx.topAbcAntecedent.slice(0, 45) + '…' : sCtx.topAbcAntecedent)}</span>` : ''}
+            ${sCtx.bipReplacement ? `<span class="story-ubhr-chip"><b>BIP FCT:</b> ${esc(sCtx.bipReplacement.length > 48 ? sCtx.bipReplacement.slice(0, 47) + '…' : sCtx.bipReplacement)}</span>` : ''}
+          </div>
+          <button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem;white-space:nowrap" onclick="act.hydrateStoryFromClient360()">Auto-Fill from Client 360 & ABC</button>
+        </div>
+
+        <div class="story-applause-meter">
+          <div class="story-applause-track"><div class="story-applause-fill" style="width:${Math.min(100, sCtx.applausePct || 0)}%"></div></div>
+          <span><b>Carol Gray Criterion 2 Balance:</b> ${sCtx.applauseCount}/${sCtx.totalCount} stories applaud strengths (${sCtx.applausePct}% · goal ≥50% Applause Stories)</span>
+          ${!applauseOk ? `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem;margin-left:auto" onclick="act.setStoryIntent('applause');act.applyStoryPreset('applause')">Draft Strength Story →</button>` : `<span class="story-pill-pass" style="margin-left:auto">Balanced ≥50%</span>`}
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+          <div class="story-intent-switch" role="group" aria-label="Story purpose">
+            <button type="button" id="siBtn_support" class="story-intent-btn ${storyBuilderIntent !== 'applause' ? 'active' : ''}" onclick="act.setStoryIntent('support')">Support & Priming Story</button>
+            <button type="button" id="siBtn_applause" class="story-intent-btn ${storyBuilderIntent === 'applause' ? 'active' : ''}" onclick="act.setStoryIntent('applause')">Applause & Strengths Story</button>
+          </div>
+          <div style="font-size:0.74rem;color:var(--slate-500)">Ratio enforced: ≥2:1 Descriptive / Perspective / Affirmative to Coaching</div>
+        </div>
+
         <div style="font-size:0.74rem;font-weight:600;color:var(--slate-500);margin-bottom:6px">Quick clinical presets</div>
         <div class="story-preset-row">
           <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('circle')">Circle time transitions</button>
@@ -4623,20 +4664,46 @@ async function clientView(id) {
           <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('waiting')">Waiting for a turn</button>
           <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('noise')">Loud noises / fire drill</button>
           <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('bus')">School bus routine</button>
+          <button type="button" class="story-preset-chip" onclick="act.applyStoryPreset('applause')">Applause: Using calm words</button>
+        </div>
+
+        <div class="row">
+          <div><label>Activity / Situation</label><input id="ss" placeholder="e.g. Sharing the LEGO table at school"></div>
+          <div><label>Sensory or Emotional Challenge (optional for Applause)</label><input id="sc" placeholder="e.g. Loud rooms or peers reaching near my build"></div>
         </div>
         <div class="row">
-          <div><label>Activity / Situation</label><input id="ss" placeholder="e.g. Turn taking during circle time"></div>
-          <div><label>Emotional Challenge</label><input id="sc" placeholder="e.g. Frustrated when waiting for turn"></div>
+          <div><label>Helpful Tool / Replacement Skill (FCT)</label><input id="sg" placeholder="e.g. Show my break card and take three slow breaths"></div>
+          <div><label>Child Special Interest / Reinforcer</label><input id="si" value="${esc((sCtx.reinforcers || '').split(',')[0].trim())}" placeholder="e.g. LEGO castles, Trains"></div>
         </div>
         <div class="row">
-          <div><label>Coping Goal</label><input id="sg" placeholder="e.g. Ask for visual wait card calmly"></div>
-          <div><label>Child Special Interest</label><input id="si" placeholder="e.g. LEGO bricks, Trains"></div>
-          <div><label>Visual Style</label><select id="sv"><option>Cartoon</option><option>Photos</option><option>Simple icons</option></select></div>
+          <div>
+            <label>Visual Style</label>
+            <select id="sv">
+              <option value="illustrated">Illustrated Storybook (2.5D Layered Art)</option>
+              <option value="pecs">PECS / High-Contrast Visual Symbols</option>
+              <option value="calm_pastel">Sensory-Calm Pastel (Low-Arousal)</option>
+            </select>
+          </div>
+          <div>
+            <label>Perspective (Carol Gray Criterion 5)</label>
+            <select id="spersp">
+              <option value="first">First-Person ("I can try...")</option>
+              <option value="third">Third-Person ("${esc(c.name)} can try...")</option>
+            </select>
+          </div>
+          <div>
+            <label>Reading Level</label>
+            <select id="slevel">
+              <option value="early">Early / Pre-Reader (Short literal)</option>
+              <option value="emerging" selected>Emerging Reader (1–2 sentences)</option>
+              <option value="fluent">Fluent Reader (Detailed perspective)</option>
+            </select>
+          </div>
         </div>
-        <button class="ok" onclick="act.genStory(${c.id})">Generate Draft Social Story</button>
+        <button class="ok" onclick="act.genStory(${c.id})">Generate Carol Gray 10.2 Draft Story</button>
       </div>
     ` : ''}
-    ${stories.map((s) => storyCard(s, B)).join('') || '<div class="card">No social stories drafted yet.</div>'}`;
+    ${stories.map((s) => storyCard(s, B, c.id)).join('') || '<div class="card">No social stories drafted yet.</div>'}`;
   }
 
   // Tab: Profile & Vitals
@@ -4877,103 +4944,129 @@ function planCard(p, B) {
 const storyAccordionActive = {};
 const storyViewStyle = {};
 const storyCacheById = {};
+const storyDraftEdits = {};
+const storyEditorOpen = {};
+let storyBuilderIntent = 'support';
+let lastStoryClientContext = null;
+let storyKaraokeTimer = null;
 
 const STORY_PRESETS = {
   circle: {
+    intent: 'support',
     situation: 'Transitioning to circle time',
-    challenge: 'Feeling frustrated when stopping preferred play',
+    challenge: 'Stopping a favorite building activity when the timer chimes',
     goal: 'Take three calm breaths and walk to my floor spot',
     interest: 'LEGO bricks'
   },
   dentist: {
+    intent: 'support',
     situation: 'Visiting the dentist or getting a haircut',
     challenge: 'Bright lights and unfamiliar humming sounds',
     goal: 'Wear my comfort headphones and hold my break card',
     interest: 'Space rockets'
   },
   waiting: {
+    intent: 'support',
     situation: 'Waiting for my turn in a group game',
     challenge: 'Wanting to go first right away',
-    goal: 'Use my visual wait card and count slowly to five',
+    goal: 'Use my visual wait timer and count slowly to five',
     interest: 'Trains'
   },
   noise: {
+    intent: 'support',
     situation: 'Hearing loud sounds or a school fire drill',
-    challenge: 'Sudden noise feels overwhelming to my ears',
-    goal: 'Put on noise-canceling headphones and stay with my teacher',
+    challenge: 'Sudden loud noise feels overwhelming to my ears',
+    goal: 'Put on noise-canceling headphones and walk with my teacher',
     interest: 'Dinosaurs'
   },
   bus: {
+    intent: 'support',
     situation: 'Riding the school bus in the morning',
     challenge: 'Bumpy rides and noisy seats',
     goal: 'Keep my seatbelt buckled and look at my picture schedule',
     interest: 'Super trains'
+  },
+  applause: {
+    intent: 'applause',
+    situation: 'Using My Calm Words During Busy Transitions',
+    challenge: '',
+    goal: 'Ask for a calm sensory break when my body needs space',
+    interest: 'LEGO castles'
   }
 };
 
-function renderStoryDepthSceneSvg(idx, sentenceType) {
-  const step = idx % 5;
-  const palettes = [
-    { sky: '#efeae0', hill: '#dce7e3', accent: '#0f5c5c', warm: '#d97706', soft: '#c7ddd9' },
-    { sky: '#edf3f2', hill: '#d7e6e4', accent: '#1d4d53', warm: '#c26d3a', soft: '#bfd8d5' },
-    { sky: '#f2eee6', hill: '#dfeadf', accent: '#156347', warm: '#b45309', soft: '#c8dfd1' },
-    { sky: '#edf2ef', hill: '#d9e8e1', accent: '#0f5c5c', warm: '#0d7a68', soft: '#c0dad2' },
-    { sky: '#f4efe6', hill: '#e3e9dd', accent: '#156347', warm: '#d97706', soft: '#cfe0cf' }
-  ];
-  const p = palettes[step];
-  const midArt = [
-    `<rect x="52" y="48" width="136" height="86" rx="12" fill="#ffffff" stroke="${p.accent}" stroke-width="2"/><path d="M52 74H188" stroke="${p.soft}" stroke-width="2"/><circle cx="76" cy="61" r="4" fill="${p.accent}"/><circle cx="90" cy="61" r="4" fill="${p.warm}"/><rect x="70" y="88" width="44" height="28" rx="6" fill="${p.soft}"/><rect x="124" y="88" width="44" height="28" rx="6" fill="${p.sky}"/>`,
-    `<circle cx="120" cy="88" r="38" fill="#ffffff" stroke="${p.accent}" stroke-width="2"/><path d="M98 92C104 102 136 102 142 92" stroke="${p.accent}" stroke-width="2.5" stroke-linecap="round" fill="none"/><circle cx="107" cy="80" r="3.5" fill="${p.accent}"/><circle cx="133" cy="80" r="3.5" fill="${p.accent}"/><path d="M84 58C96 48 144 48 156 58" stroke="${p.warm}" stroke-width="2" stroke-linecap="round" fill="none"/>`,
-    `<circle cx="120" cy="90" r="42" fill="#ffffff" stroke="${p.accent}" stroke-width="2" stroke-dasharray="5 5"/><circle cx="120" cy="90" r="28" fill="${p.soft}" opacity="0.65"/><circle cx="120" cy="90" r="14" fill="${p.accent}"/><path d="M70 90H84M156 90H170M120 40V54M120 126V140" stroke="${p.accent}" stroke-width="2" stroke-linecap="round"/>`,
-    `<rect x="64" y="54" width="112" height="72" rx="12" fill="#ffffff" stroke="${p.accent}" stroke-width="2"/><path d="M92 90L110 106L148 72" stroke="${p.accent}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="174" cy="56" r="10" fill="${p.warm}" opacity="0.85"/>`,
-    `<polygon points="120,42 132,74 166,76 139,96 148,130 120,111 92,130 101,96 74,76 108,74" fill="#ffffff" stroke="${p.accent}" stroke-width="2.2"/><circle cx="120" cy="90" r="10" fill="${p.warm}"/>`
-  ][step];
-
-  return `
-  <div class="story-depth-stage" data-story-depth-stage aria-hidden="true">
-    <div class="story-depth-layer" data-depth="0.16">
-      <svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid slice">
-        <rect width="240" height="180" fill="${p.sky}"/>
-        <circle cx="192" cy="36" r="26" fill="${p.soft}" opacity="0.75"/>
-        <path d="M0 128 Q64 98 132 124 T240 116 L240 180 L0 180 Z" fill="${p.hill}"/>
-      </svg>
-    </div>
-    <div class="story-depth-layer" data-depth="0.50">
-      <svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid meet">
-        ${midArt}
-      </svg>
-    </div>
-    <div class="story-depth-layer" data-depth="0.86">
-      <svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid meet">
-        <circle cx="38" cy="142" r="12" fill="${p.accent}" opacity="0.16"/>
-        <circle cx="204" cy="144" r="16" fill="${p.warm}" opacity="0.18"/>
-        <rect x="24" y="24" width="46" height="16" rx="8" fill="#ffffff" opacity="0.85" stroke="${p.soft}" stroke-width="1"/>
-        <text x="47" y="35" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="600" fill="${p.accent}">${String(idx + 1).padStart(2, '0')}</text>
-      </svg>
-    </div>
-  </div>`;
+function renderStoryDepthSceneSvg(pageOrIdx, sentenceType, visualStyle) {
+  const isObj = pageOrIdx && typeof pageOrIdx === 'object';
+  const idx = isObj ? Number(pageOrIdx._idx || 0) : Number(pageOrIdx || 0);
+  const page = isObj ? pageOrIdx : { text: '', scene: null };
+  if (typeof window !== 'undefined' && window.EbaStoryArt && typeof window.EbaStoryArt.renderScene === 'function') {
+    return window.EbaStoryArt.renderScene(page, idx, visualStyle || 'illustrated');
+  }
+  const sceneNo = String(idx + 1).padStart(2, '0');
+  return `<div class="story-depth-stage" data-story-depth-stage aria-hidden="true"><div class="story-depth-layer" data-depth="0.50"><svg viewBox="0 0 240 180"><rect width="240" height="180" fill="#f6f5f1"/><text x="120" y="95" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" fill="#0f5c5c">Scene ${sceneNo}</text></svg></div></div>`;
 }
 
-function storyCard(s, B) {
+function getStoryAuditSafe(s) {
+  if (s && s.audit && typeof s.audit.ratio === 'number') return s.audit;
+  const c = (s && s.content) || {};
+  if (c.audit && typeof c.audit.ratio === 'number') return c.audit;
+  const sentences = Array.isArray(c.sentences) ? c.sentences : [];
+  let nonC = 0; let coach = 0;
+  sentences.forEach((x) => {
+    const t = String((x && x.type) || 'descriptive').toLowerCase();
+    if (t === 'directive' || t === 'coaching') coach++;
+    else nonC++;
+  });
+  const ratio = Math.round((nonC / Math.max(1, coach)) * 10) / 10;
+  return { ratio, passesRatio: ratio >= 2.0, passesGray102: ratio >= 2.0, lintFlags: [], whCovered: [], score: ratio >= 2.0 ? 85 : 55 };
+}
+
+function storyCard(s, B, clientId = null) {
   const c = s.content || { title: 'Social Story', sentences: [] };
   const sentences = Array.isArray(c.sentences) ? c.sentences : [];
   storyCacheById[s.id] = s;
   const activeIdx = Math.min(Math.max(0, Number(storyAccordionActive[s.id] || 0)), Math.max(0, sentences.length - 1));
   const mode = storyViewStyle[s.id] || 'accordion';
-  const defaultTypes = ['Descriptive', 'Perspective', 'Directive', 'Affirmative', 'Reinforcement'];
+  const visualStyle = c.visual_style || 'illustrated';
+  const intentLabel = c.story_intent === 'applause' ? 'Applause Story' : 'Support & Priming';
+  const styleLabel = visualStyle === 'pecs' ? 'PECS Symbols' : (visualStyle === 'calm_pastel' ? 'Calm Pastel' : 'Illustrated 2.5D');
+  const defaultTypes = ['Descriptive', 'Perspective', 'Affirmative', 'Coaching', 'Affirmative'];
+  const audit = getStoryAuditSafe(s);
+  const rs = s.readStats || { totalReads: 0, clinicReads: 0, homeReads: 0, avgComprehensionPct: null, latestReceptivity: null };
+  const draftPages = storyDraftEdits[s.id] || sentences;
+  const sceneOptions = (typeof window !== 'undefined' && window.EbaStoryArt && window.EbaStoryArt.SCENES) || [];
 
   return `
   <div class="card">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px">
       <div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+          <span class="badge ${c.story_intent === 'applause' ? 'ok' : 'p'}">${esc(intentLabel)}</span>
+          <span class="badge">${esc(styleLabel)}</span>
+          ${c.perspective === 'third' ? '<span class="badge">3rd Person</span>' : '<span class="badge">1st Person ("I")</span>'}
+        </div>
         <h3 style="margin:0;font-family:var(--font-serif);font-size:1.22rem">${esc(c.title)}</h3>
-        <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px">${sentences.length} structured scenes · Hover, click, or use arrow keys to explore each scene</div>
+        <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px">${sentences.length} structured scenes + interactive "Try It!" check-in · Hover, click, or use arrow keys</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <span class="tag ${s.status}">${esc(s.status)}</span>
+        <button type="button" class="sec" style="padding:5px 10px;font-size:0.78rem" onclick="act.printStoryBooklet(${s.id})">Print Booklet</button>
         <button type="button" class="sec" style="padding:5px 10px;font-size:0.78rem" onclick="act.toggleStoryViewMode(${s.id})">${mode === 'accordion' ? 'List view' : 'Scene view'}</button>
         <button type="button" style="padding:5px 12px;font-size:0.78rem" onclick="act.openStoryReader(${s.id}, ${activeIdx})">Read Together →</button>
       </div>
+    </div>
+
+    <!-- Carol Gray 10.2 Clinical Fidelity & Neurodiversity Linter Strip -->
+    <div class="story-fidelity-strip">
+      <div class="story-fidelity-pills">
+        <span class="${audit.passesRatio ? 'story-pill-pass' : 'story-pill-warn'}">Gray 10.2 Ratio: ${audit.ratio}:1 ${audit.passesRatio ? 'PASS' : 'NEEDS ≥2:1'}</span>
+        <span class="${(audit.lintFlags || []).length === 0 ? 'story-pill-pass' : 'story-pill-warn'}">${(audit.lintFlags || []).length === 0 ? 'Neurodiversity-Affirming ✓' : `${audit.lintFlags.length} Coercive Term(s)`}</span>
+        <span class="badge" style="font-family:var(--font-mono)">Fidelity ${audit.score || 0}/100</span>
+        ${(audit.whCovered || []).length ? `<span style="color:var(--slate-500)">Wh: ${esc(audit.whCovered.join(' · '))}</span>` : ''}
+      </div>
+      ${B && (!audit.passesRatio || (audit.lintFlags || []).length > 0) ? `
+        <button type="button" class="sec" style="padding:4px 10px;font-size:0.74rem" onclick="act.balanceStory102(${s.id})">Auto-Balance 10.2 & Soften →</button>
+      ` : ''}
     </div>
 
     ${mode === 'accordion' && sentences.length ? `
@@ -4981,7 +5074,8 @@ function storyCard(s, B) {
         ${sentences.map((x, idx) => {
           const isAct = idx === activeIdx;
           const sceneNo = String(idx + 1).padStart(2, '0');
-          const sType = x.type ? String(x.type).replace(/^\w/, (ch) => ch.toUpperCase()) : (defaultTypes[idx % defaultTypes.length]);
+          const rawT = String(x.type || defaultTypes[idx % defaultTypes.length]);
+          const sType = rawT === 'directive' ? 'Coaching' : rawT.replace(/^\w/, (ch) => ch.toUpperCase());
           return `
             <div
               class="story-strip scene-tone-${idx % 5} ${isAct ? 'is-active' : ''}"
@@ -4995,9 +5089,9 @@ function storyCard(s, B) {
               <span class="story-strip-vlabel">${esc(sType)}</span>
               <span class="story-strip-num">${sceneNo}</span>
               <div class="story-strip-body">
-                ${renderStoryDepthSceneSvg(idx, sType)}
+                ${renderStoryDepthSceneSvg({ ...x, _idx: idx }, sType, visualStyle)}
                 <div style="min-width:0">
-                  <div class="story-scene-kicker">Scene ${sceneNo} · ${esc(sType)}</div>
+                  <div class="story-scene-kicker">Scene ${sceneNo} · ${esc(sType)}${x.wh_tag ? ` · ${esc(x.wh_tag)}` : ''}</div>
                   <p class="story-scene-text">${esc(x.text)}</p>
                   <div class="story-scene-actions">
                     <button type="button" class="sec" style="padding:4px 10px;font-size:0.76rem" onclick="event.stopPropagation();act.speakStorySentence('${escJs(x.text)}')">Read aloud</button>
@@ -5013,6 +5107,7 @@ function storyCard(s, B) {
         ${sentences.map((x, idx) => `
           <div class="sentence">
             <span class="badge" style="font-family:var(--font-mono)">${String(idx + 1).padStart(2, '0')}</span>
+            <span class="badge" style="font-size:0.7rem">${esc(x.type === 'directive' ? 'Coaching' : (x.type || 'Descriptive'))}</span>
             <span style="font-size:0.94rem;color:var(--slate-800);flex:1">${esc(x.text)}</span>
             <button type="button" class="sec" style="padding:3px 9px;font-size:0.74rem" onclick="act.speakStorySentence('${escJs(x.text)}')">Read aloud</button>
           </div>
@@ -5020,15 +5115,67 @@ function storyCard(s, B) {
       </div>
     `}
 
+    <!-- Closed-Loop Clinic & Home Generalization Strip -->
+    <div class="story-gen-strip">
+      <div class="story-gen-metrics">
+        <span>Clinic / School Reads: <b>${rs.clinicReads}</b></span>
+        <span>Home Parent Reads: <b>${rs.homeReads}</b></span>
+        <span>Check-In Comprehension: <b>${rs.avgComprehensionPct !== null ? `${rs.avgComprehensionPct}%` : 'Not logged yet'}</b></span>
+        ${rs.latestReceptivity ? `<span>Latest Receptivity: <b>${esc(rs.latestReceptivity)}</b></span>` : ''}
+      </div>
+      <button type="button" class="sec" style="padding:4px 10px;font-size:0.75rem" onclick="act.openStoryReader(${s.id}, ${sentences.length})">Run "Try It!" Check-In →</button>
+    </div>
+
     ${B ? `
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--slate-100)">
-        ${s.status === 'draft' ? `<button class="ok" onclick="act.approveStory(${s.id})">✓ BCBA Approve Story</button>` : ''}
-        ${s.status !== 'draft' ? `<button onclick="act.shareStory(${s.id})">${s.status === 'shared' ? 'View Parent Link' : 'Share with Family'}</button>` : ''}
-        <details style="flex:1;min-width:200px">
-          <summary style="cursor:pointer;color:var(--primary);font-weight:600;font-size:0.86rem">Edit Story Sentences</summary>
-          <div style="margin-top:8px">
-            <textarea id="st${s.id}" rows="5">${esc(sentences.map((x) => x.text).join('\n'))}</textarea>
-            <button class="sec" style="margin-top:6px" onclick="act.saveStory(${s.id})">Save Changes (Resets to Draft)</button>
+      <div style="padding-top:12px;border-top:1px solid var(--slate-100);display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${s.status === 'draft' ? `<button class="ok" onclick="act.approveStory(${s.id})">✓ BCBA Approve Story</button>` : ''}
+          ${s.status !== 'draft' ? `<button onclick="act.shareStory(${s.id})">${s.status === 'shared' ? 'View Parent Link & PIN' : 'Share with Family'}</button>` : ''}
+        </div>
+        <details style="width:100%" ${storyEditorOpen[s.id] ? 'open' : ''} ontoggle="act.setStoryEditorOpen(${s.id}, this.open)">
+          <summary style="cursor:pointer;color:var(--primary);font-weight:600;font-size:0.86rem">Visual Storyboard Editor (${draftPages.length} pages · Scenes, Photos & Linter)</summary>
+          <div class="story-editor-list">
+            ${draftPages.map((pg, pIdx) => {
+              const pFlag = (audit.lintFlags || []).find((f) => Number(f.pageIdx) === Number(pIdx));
+              return `
+              <div class="story-editor-page">
+                <div>
+                  ${renderStoryDepthSceneSvg({ ...pg, _idx: pIdx }, pg.type, visualStyle)}
+                </div>
+                <div style="min-width:0">
+                  <div class="story-editor-controls">
+                    <span class="badge" style="font-family:var(--font-mono)">Page ${String(pIdx + 1).padStart(2, '0')}</span>
+                    <select onchange="act.editStoryPageField(${s.id}, ${pIdx}, 'type', this.value)" aria-label="Sentence type">
+                      ${[['descriptive', 'Descriptive'], ['perspective', 'Perspective'], ['affirmative', 'Affirmative'], ['coaching', 'Coaching']].map(([k, lbl]) => `
+                        <option value="${k}" ${(pg.type === k || (k === 'coaching' && pg.type === 'directive')) ? 'selected' : ''}>${lbl}</option>
+                      `).join('')}
+                    </select>
+                    <select onchange="act.editStoryPageField(${s.id}, ${pIdx}, 'scene', this.value)" aria-label="Illustration scene">
+                      ${sceneOptions.map((sc) => `<option value="${sc.id}" ${(pg.scene || '') === sc.id ? 'selected' : ''}>${esc(sc.label)}</option>`).join('')}
+                    </select>
+                    <label style="margin:0;display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:0.74rem;padding:4px 8px;border:1px solid var(--slate-200);border-radius:6px;background:#fff;text-transform:none;font-weight:600;color:var(--slate-700)">
+                      ${pg.custom_image ? 'Replace Photo' : '+ Real Photo'}
+                      <input type="file" accept="image/*" style="display:none" onchange="act.uploadStoryPagePhoto(${s.id}, ${pIdx}, this)">
+                    </label>
+                    ${pg.custom_image ? `<button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" onclick="act.editStoryPageField(${s.id}, ${pIdx}, 'custom_image', '')">Use Art</button>` : ''}
+                    <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" ${pIdx === 0 ? 'disabled' : ''} onclick="act.moveStoryPage(${s.id}, ${pIdx}, -1)" title="Move page up">↑</button>
+                    <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" ${pIdx === draftPages.length - 1 ? 'disabled' : ''} onclick="act.moveStoryPage(${s.id}, ${pIdx}, 1)" title="Move page down">↓</button>
+                    <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem;color:var(--bad)" ${draftPages.length <= 2 ? 'disabled' : ''} onclick="act.deleteStoryPage(${s.id}, ${pIdx})" title="Delete page">✕</button>
+                  </div>
+                  <textarea rows="2" style="margin:0;font-size:0.86rem" onchange="act.editStoryPageField(${s.id}, ${pIdx}, 'text', this.value)">${esc(pg.text)}</textarea>
+                  ${pFlag ? `
+                    <div class="story-lint-callout">
+                      <span><b>Linter:</b> "${esc(pFlag.term)}" — ${esc(pFlag.suggestion)}</span>
+                      <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem" onclick="act.softenStoryPage(${s.id}, ${pIdx}, '${escJs(pFlag.rewrite)}')">Soften →</button>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="sec" onclick="act.addStoryPage(${s.id})">+ Add Scene Page</button>
+            <button type="button" class="ok" onclick="act.saveStoryBoard(${s.id})">Save Storyboard Changes (Resets to Draft)</button>
           </div>
         </details>
       </div>
@@ -6079,6 +6226,7 @@ async function sessionView(id) {
   const isClinicalSupervisor = Boolean(me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
   if (!isClinicalSupervisor && rbtFullClinicalView) rbtFullClinicalView = false;
   behaviorPrograms.forEach((bp) => { bpNameMap[bp.id] = bp.name; });
+  (Array.isArray(stories) ? stories : []).forEach((st) => { if (st && st.id) storyCacheById[st.id] = st; });
   const behaviorSummary = mergeAndSummarizeBehaviorEvents(behaviorEvents, client.id, s.id, (rawBehaviorSummary && rawBehaviorSummary.sessionMinutes) || 60);
   const masteredGoals = (allGoals || []).filter((g) => g.status !== 'active');
   const ended = !!s.end;
@@ -6539,6 +6687,30 @@ async function sessionView(id) {
     `;
   };
 
+  const renderInSessionPrimingBar = () => {
+    const readyStories = (Array.isArray(stories) ? stories : []).filter((st) => st && st.content && (st.status !== 'draft' || isClinicalSupervisor));
+    if (!readyStories.length) return '';
+    return `
+      <div class="session-priming-strip" aria-label="Antecedent Social Story Priming">
+        <div style="min-width:200px;flex:1">
+          <div style="font-family:var(--font-mono);font-size:0.68rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.06em">Antecedent Social Story Priming</div>
+          <div style="font-size:0.82rem;color:var(--slate-600);margin-top:2px">Read a 60-second visual story before transitions or demands — logs clinic read & comprehension directly to ${esc(client.name)}'s record.</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          ${readyStories.slice(0, 3).map((st) => {
+            const title = (st.content && st.content.title) || 'Social Story';
+            const rs = st.readStats || { totalReads: 0 };
+            return `
+              <button type="button" class="sec" style="padding:7px 12px;font-size:0.78rem;border-color:#93c5be;color:#0f5c5c;background:#f5faf9;font-weight:600"
+                onclick="act.openStoryReader(${st.id}, 0, ${s.id})">
+                Read: ${esc(title.length > 34 ? title.slice(0, 33) + '…' : title)}${rs.totalReads ? ` (${rs.totalReads})` : ''} →
+              </button>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  };
+
   if (!rbtFullClinicalView) {
     const statusCls = ended ? 'ended' : (pauseActive ? 'paused' : (breakActive ? 'on-break' : 'active'));
     const statusTxt = ended ? '✓ COMPLETED' : (pauseActive ? '⏸ PAUSED' : (breakActive ? ' ON BREAK' : '● ACTIVE'));
@@ -6637,6 +6809,8 @@ async function sessionView(id) {
           <div class="sess-kpi-sub">${esc(kpiIndepSub)}</div>
         </div>
       </div>
+
+      ${renderInSessionPrimingBar()}
 
       <!-- Section 1: 1. BEHAVIOR TRACKING -->
       <div class="sess-section-bar">
@@ -7390,6 +7564,8 @@ async function sessionView(id) {
       </div>
     </details>
   ` : ''}
+
+  ${renderInSessionPrimingBar()}
 
   <!-- Live Behavior Reduction Data Collection Bar (9 Measurement Methods · Build Spec §2) -->
   <div class="card" style="border-left:4px solid var(--bad)">
@@ -12648,46 +12824,140 @@ function renderModal() {
   }
 
   if (activeModal.type === 'story_reader') {
-    const st = activeModal.story || { content: { title: 'Social Story', sentences: [] } };
+    const st = activeModal.story || { id: 0, content: { title: 'Social Story', sentences: [] } };
     const sentences = (st.content && Array.isArray(st.content.sentences)) ? st.content.sentences : [];
-    const idx = Math.min(Math.max(0, Number(activeModal.idx || 0)), Math.max(0, sentences.length - 1));
-    const cur = sentences[idx] || { type: 'Descriptive', text: 'Story content unavailable.' };
-    const defaultTypes = ['Descriptive', 'Perspective', 'Directive', 'Affirmative', 'Reinforcement'];
-    const sType = cur.type ? String(cur.type).replace(/^\w/, (ch) => ch.toUpperCase()) : (defaultTypes[idx % defaultTypes.length]);
+    const totalSteps = sentences.length + 1; // Last step is interactive "Try It!" Check-In
+    const idx = Math.min(Math.max(0, Number(activeModal.idx || 0)), sentences.length);
+    const isCheckin = idx >= sentences.length;
+    const cur = !isCheckin ? (sentences[idx] || { type: 'Descriptive', text: 'Story content unavailable.' }) : null;
+    const defaultTypes = ['Descriptive', 'Perspective', 'Affirmative', 'Coaching', 'Affirmative'];
+    const rawType = cur && cur.type ? String(cur.type) : (defaultTypes[idx % defaultTypes.length]);
+    const sType = rawType === 'directive' ? 'Coaching' : rawType.replace(/^\w/, (ch) => ch.toUpperCase());
+    const effStyle = activeModal.styleOverride || (st.content && st.content.visual_style) || 'illustrated';
+    const largeText = Boolean(activeModal.largeText);
+    const pace = Number(activeModal.pace || 0.92);
     const dirCls = activeModal.dir === 'prev' ? 'dir-prev' : (activeModal.dir === 'next' ? 'dir-next' : '');
+    const comp = (st.content && st.content.comprehension && Array.isArray(st.content.comprehension.options) && st.content.comprehension.options.length)
+      ? st.content.comprehension
+      : {
+          prompt: 'After reading this story, what is a calm, helpful tool to try?',
+          options: [
+            { id: 'a', label: 'Use my calm words, break card, or take three slow breaths', helpful: true, feedback: 'Wonderful choice! Asking for what helps keeps our body calm and safe.' },
+            { id: 'b', label: 'Ask a trusted adult for help or extra time', helpful: true, feedback: 'Great thinking! Trusted adults are always ready to help when things feel tricky.' },
+            { id: 'c', label: 'Hold all the big feelings inside without telling anyone', helpful: false, feedback: 'Big feelings are okay, and using our calm words or break card helps us feel supported.' }
+          ]
+        };
+    const chosenOpt = (comp.options || []).find((o) => String(o.id) === String(activeModal.quizChoice || '')) || null;
+    const curReceptivity = activeModal.receptivity || 'Engaged';
+    const curSetting = activeModal.setting || (activeModal.sessionId ? 'Clinic' : (me && me.role === 'PARENT' ? 'Home' : 'Clinic'));
+    const karaokeHtml = cur
+      ? String(cur.text || '').split(/\s+/).filter(Boolean).map((w, wi) => `<span class="story-karaoke-word" data-kword="${wi}">${esc(w)}</span>`).join(' ')
+      : '';
+    const styleBtns = [
+      ['illustrated', 'Illustrated'],
+      ['pecs', 'PECS'],
+      ['calm_pastel', 'Calm']
+    ];
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
-      <div class="modal-card story-reader-shell" tabindex="0" onkeydown="if(event.key==='ArrowRight')act.stepStoryReader(1);else if(event.key==='ArrowLeft')act.stepStoryReader(-1);else if(event.key==='Escape')act.closeModal();">
-        <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid var(--slate-200)">
-          <div>
-            <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--primary);font-weight:600;text-transform:uppercase">Interactive Storybook · Page ${idx + 1} of ${sentences.length || 1}</div>
-            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.35rem">${esc((st.content && st.content.title) || 'Social Story')}</h3>
+      <div class="modal-card story-reader-shell ${largeText ? 'is-large-text' : ''}" tabindex="0" onkeydown="if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement&&document.activeElement.tagName)||''))return;if(event.key==='ArrowRight')act.stepStoryReader(1);else if(event.key==='ArrowLeft')act.stepStoryReader(-1);else if(event.key==='Escape')act.closeModal();">
+        <div class="flex-between" style="padding-bottom:10px;border-bottom:1px solid var(--slate-200);gap:10px;flex-wrap:wrap">
+          <div style="min-width:0">
+            <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--primary);font-weight:600;text-transform:uppercase">
+              ${isCheckin ? `Interactive "Try It!" Check-In · Final Step (${totalSteps} of ${totalSteps})` : `Living Storybook · Page ${idx + 1} of ${sentences.length || 1}`}
+            </div>
+            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.3rem">${esc((st.content && st.content.title) || 'Social Story')}</h3>
           </div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <button type="button" class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.speakStorySentence('${escJs(cur.text)}')">Read aloud</button>
-            <button type="button" class="sec" style="padding:6px 10px" onclick="act.closeModal()">Close</button>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            ${!isCheckin ? `<button type="button" class="ok" style="padding:6px 11px;font-size:0.78rem" onclick="act.speakStoryCurrent()">▶ Read Aloud</button>` : ''}
+            <button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem" onclick="act.printStoryBooklet(${st.id})">Print</button>
+            <button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem" onclick="act.closeModal()">Close</button>
           </div>
         </div>
 
-        <div class="story-reader-stage" data-fx-painterly="light">
-          <div class="story-reader-grid ${dirCls}">
-            ${renderStoryDepthSceneSvg(idx, sType)}
-            <div>
-              <div class="story-scene-kicker">Scene ${String(idx + 1).padStart(2, '0')} · ${esc(sType)}</div>
-              <p style="font-family:var(--font-serif);font-size:1.4rem;line-height:1.45;color:var(--slate-900);margin:0 0 16px">${esc(cur.text)}</p>
-              <div style="font-size:0.8rem;color:var(--slate-500)">Use Next / Back or left and right arrow keys to read together at the child's pace.</div>
-            </div>
+        <!-- Sensory & Reading Accessibility Strip -->
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0 2px">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+            <span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--slate-500);margin-right:2px">Style:</span>
+            ${styleBtns.map(([sk, sl]) => `
+              <button type="button" class="${effStyle === sk ? '' : 'sec'}" style="padding:3px 9px;font-size:0.72rem" onclick="act.setStoryReaderOpt('styleOverride', '${sk}')">${sl}</button>
+            `).join('')}
           </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="${largeText ? '' : 'sec'}" style="padding:3px 9px;font-size:0.72rem" onclick="act.setStoryReaderOpt('largeText', ${largeText ? 'false' : 'true'})">A+ Large Text</button>
+            <button type="button" class="${pace < 0.85 ? '' : 'sec'}" style="padding:3px 9px;font-size:0.72rem" onclick="act.setStoryReaderOpt('pace', ${pace < 0.85 ? '0.92' : '0.75'})">${pace < 0.85 ? 'Pace: Calm 0.75×' : 'Pace: Normal 0.92×'}</button>
+          </div>
+        </div>
+
+        <div class="story-reader-stage" data-fx-painterly="${effStyle === 'calm_pastel' ? '' : 'light'}">
+          ${!isCheckin ? `
+            <div class="story-reader-grid ${dirCls}">
+              ${renderStoryDepthSceneSvg({ ...cur, _idx: idx }, sType, effStyle)}
+              <div>
+                <div class="story-scene-kicker">Scene ${String(idx + 1).padStart(2, '0')} · ${esc(sType)}${cur.wh_tag ? ` · ${esc(cur.wh_tag)}` : ''}</div>
+                <p class="story-reader-text" style="font-family:var(--font-serif);font-size:1.38rem;line-height:1.48;color:var(--slate-900);margin:0 0 14px">${karaokeHtml}</p>
+                <div style="font-size:0.78rem;color:var(--slate-500)">Tap <b>▶ Read Aloud</b> for live word-by-word karaoke highlighting, or use arrow keys to move at the child's pace.</div>
+              </div>
+            </div>
+          ` : `
+            <div class="story-quiz-wrap ${dirCls}" style="background:rgba(255,255,255,0.94);border:1px solid rgba(226,221,211,0.95);border-radius:10px;padding:18px">
+              <div class="story-scene-kicker">Interactive "Try It!" Comprehension & Generalization Check-In</div>
+              <h4 style="margin:2px 0 6px;font-family:var(--font-serif);font-size:1.22rem;color:var(--slate-900)">${esc(comp.prompt)}</h4>
+              <div style="font-size:0.8rem;color:var(--slate-500)">Let the learner tap or point to a choice together. Every answer gives calm, supportive coaching.</div>
+
+              <div class="story-quiz-grid">
+                ${(comp.options || []).map((opt, oi) => {
+                  const isSel = chosenOpt && String(chosenOpt.id) === String(opt.id);
+                  const cls = isSel ? (opt.helpful ? 'is-helpful' : 'is-coach') : '';
+                  return `
+                    <button type="button" class="story-quiz-opt ${cls}" onclick="act.answerStoryCheckin('${escJs(opt.id)}')">
+                      <span style="font-family:var(--font-mono);font-size:0.68rem;font-weight:700;color:var(--primary);text-transform:uppercase">Choice ${String.fromCharCode(65 + oi)}${isSel ? (opt.helpful ? ' · Helpful ✓' : ' · Let\'s Try') : ''}</span>
+                      <span style="font-size:0.9rem;font-weight:600;line-height:1.35">${esc(opt.label)}</span>
+                    </button>`;
+                }).join('')}
+              </div>
+
+              ${chosenOpt ? `
+                <div class="story-quiz-feedback ${chosenOpt.helpful ? 'is-helpful' : 'is-coach'}">
+                  ${esc(chosenOpt.feedback)}
+                </div>
+              ` : ''}
+
+              <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--slate-200)">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                    <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--slate-500)">Receptivity:</span>
+                    ${['Engaged', 'Calm', 'Neutral', 'Needed Break'].map((rec) => `
+                      <button type="button" class="${curReceptivity === rec ? '' : 'sec'}" style="padding:4px 9px;font-size:0.74rem" onclick="act.setStoryReaderOpt('receptivity', '${escJs(rec)}')">${rec}</button>
+                    `).join('')}
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--slate-500)">Setting:</span>
+                    <select style="margin:0;width:auto;min-height:30px;padding:3px 8px;font-size:0.76rem" onchange="act.setStoryReaderOpt('setting', this.value)">
+                      ${['Clinic', 'School', 'Home', 'Community'].map((setOpt) => `<option value="${setOpt}" ${curSetting === setOpt ? 'selected' : ''}>${setOpt}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                  <input id="sr_log_note" style="margin:0;flex:1;min-width:190px;padding:7px 10px;font-size:0.82rem" placeholder="Optional note (e.g. Smiled at LEGO page, pointed to break card independently)" value="${esc(activeModal.logNote || '')}" oninput="act.setStoryReaderOpt('logNote', this.value, true)">
+                  ${activeModal.readSaved
+                    ? `<span class="story-pill-pass" style="padding:7px 12px;font-size:0.78rem">✓ Logged to Clinical Record</span>`
+                    : `<button type="button" class="ok" style="padding:8px 14px;font-size:0.82rem;white-space:nowrap" ${activeModal.savingRead ? 'disabled' : ''} onclick="act.saveStoryReadLog(${st.id})">${activeModal.savingRead ? 'Saving…' : 'Save Read & Check-In →'}</button>`}
+                </div>
+              </div>
+            </div>
+          `}
         </div>
 
         <div class="flex-between" style="gap:12px;flex-wrap:wrap;padding-top:6px">
           <button type="button" class="sec" ${idx <= 0 ? 'disabled' : ''} onclick="act.stepStoryReader(-1)">← Back</button>
           <div class="story-reader-dots" role="tablist" aria-label="Story pages">
             ${sentences.map((_, pIdx) => `<button type="button" class="story-reader-dot ${pIdx === idx ? 'active' : ''}" aria-label="Page ${pIdx + 1}" onclick="act.stepStoryReader(${pIdx - idx})"></button>`).join('')}
+            <button type="button" class="story-reader-dot ${isCheckin ? 'active' : ''}" aria-label="Try It Check-In" title="Interactive Try It Check-In" onclick="act.stepStoryReader(${sentences.length - idx})"></button>
           </div>
-          ${idx < sentences.length - 1
-            ? `<button type="button" onclick="act.stepStoryReader(1)">Next page →</button>`
-            : `<button type="button" class="ok" onclick="act.closeModal()">Finish story ✓</button>`}
+          ${!isCheckin
+            ? `<button type="button" onclick="act.stepStoryReader(1)">${idx === sentences.length - 1 ? 'Try It! Check-In →' : 'Next page →'}</button>`
+            : `<button type="button" class="ok" onclick="act.closeModal()">Done ✓</button>`}
         </div>
       </div>
     </div>`;
@@ -15414,7 +15684,18 @@ const act = {
     fbaFilterHour = null;
     render();
   },
-  closeModal: () => { activeModal = null; render(); },
+  closeModal: () => {
+    const needsRefresh = Boolean(activeModal && activeModal.readSaved);
+    if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+    try { if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
+    activeModal = null;
+    const existing = document.querySelector('.modal-bg');
+    if (existing && !needsRefresh) {
+      existing.remove();
+    } else {
+      render();
+    }
+  },
   submitAbcModal: safe(async (cid, sid) => {
     const behIdVal = val('m_behavior_id');
     const payload = {
@@ -15808,9 +16089,30 @@ const act = {
     render();
   }),
   approvePlan: safe(async (id) => { await api('POST', `/api/plans/${id}/approve`); render(); }),
+  hydrateStoryFromClient360: () => {
+    const ctx = lastStoryClientContext;
+    if (!ctx) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+    const trig = ctx.topAbcAntecedent || ctx.triggers || '';
+    const goal = ctx.bipReplacement || 'Use my calm words or show my break card when I need space';
+    const fav = String(ctx.reinforcers || '').split(',')[0].trim();
+    const sit = trig ? `Handling ${trig.toLowerCase()} at ${ctx.school || 'clinic and home'}` : `Calm daily routines at ${ctx.school || 'school'}`;
+    set('ss', sit);
+    set('sc', ctx.sensory ? `${ctx.sensory.split('.')[0]}` : trig);
+    set('sg', goal);
+    if (fav) set('si', fav);
+  },
+  setStoryIntent: (intent) => {
+    storyBuilderIntent = intent === 'applause' ? 'applause' : 'support';
+    const bSup = document.getElementById('siBtn_support');
+    const bApp = document.getElementById('siBtn_applause');
+    if (bSup) bSup.classList.toggle('active', storyBuilderIntent !== 'applause');
+    if (bApp) bApp.classList.toggle('active', storyBuilderIntent === 'applause');
+  },
   applyStoryPreset: (key) => {
     const p = STORY_PRESETS[key];
     if (!p) return;
+    act.setStoryIntent(p.intent || 'support');
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     set('ss', p.situation);
     set('sc', p.challenge);
@@ -15854,20 +16156,244 @@ const act = {
     storyViewStyle[storyId] = (storyViewStyle[storyId] || 'accordion') === 'accordion' ? 'list' : 'accordion';
     render();
   },
-  openStoryReader: (storyId, startIdx = 0) => {
-    const story = storyCacheById[storyId];
+  setStoryEditorOpen: (storyId, isOpen) => {
+    storyEditorOpen[storyId] = Boolean(isOpen);
+  },
+  printStoryBooklet: (storyId) => {
+    const story = storyCacheById[storyId] || (activeModal && activeModal.story);
     if (!story) return;
-    activeModal = { type: 'story_reader', story, idx: Number(startIdx) || 0, dir: '' };
+    if (typeof window !== 'undefined' && window.EbaStoryArt && typeof window.EbaStoryArt.openPrintableBooklet === 'function') {
+      window.EbaStoryArt.openPrintableBooklet(story);
+    } else {
+      window.print();
+    }
+  },
+  balanceStory102: safe(async (storyId) => {
+    await api('POST', `/api/stories/${storyId}/balance`);
+    delete storyDraftEdits[storyId];
     render();
+  }),
+  editStoryPageField: (storyId, pageIdx, field, value) => {
+    const st = storyCacheById[storyId];
+    if (!st || !st.content) return;
+    if (!storyDraftEdits[storyId]) {
+      storyDraftEdits[storyId] = (st.content.sentences || []).map((x) => ({ ...x }));
+    }
+    const pg = storyDraftEdits[storyId][pageIdx];
+    if (!pg) return;
+    pg[field] = value;
+    storyEditorOpen[storyId] = true;
+    if (field !== 'text') render();
+  },
+  uploadStoryPagePhoto: (storyId, pageIdx, inputEl) => {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file || !/^image\//i.test(file.type)) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 480;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 320) * scale));
+          const h = Math.max(1, Math.round((img.height || 240) * scale));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = cv.toDataURL('image/jpeg', 0.78);
+          act.editStoryPageField(storyId, pageIdx, 'custom_image', dataUrl);
+        } catch {
+          if (typeof reader.result === 'string' && reader.result.length < 90000) {
+            act.editStoryPageField(storyId, pageIdx, 'custom_image', reader.result);
+          }
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  },
+  moveStoryPage: (storyId, pageIdx, delta) => {
+    const st = storyCacheById[storyId];
+    if (!st || !st.content) return;
+    if (!storyDraftEdits[storyId]) {
+      storyDraftEdits[storyId] = (st.content.sentences || []).map((x) => ({ ...x }));
+    }
+    const arr = storyDraftEdits[storyId];
+    const target = pageIdx + delta;
+    if (target < 0 || target >= arr.length) return;
+    const [item] = arr.splice(pageIdx, 1);
+    arr.splice(target, 0, item);
+    storyEditorOpen[storyId] = true;
+    render();
+  },
+  addStoryPage: (storyId) => {
+    const st = storyCacheById[storyId];
+    if (!st || !st.content) return;
+    if (!storyDraftEdits[storyId]) {
+      storyDraftEdits[storyId] = (st.content.sentences || []).map((x) => ({ ...x }));
+    }
+    storyDraftEdits[storyId].push({
+      icon: '•',
+      type: 'descriptive',
+      scene: 'classroom_circle',
+      wh_tag: 'What',
+      text: 'I can take my time and look at my visual schedule to see what comes next.'
+    });
+    storyEditorOpen[storyId] = true;
+    render();
+  },
+  deleteStoryPage: (storyId, pageIdx) => {
+    const st = storyCacheById[storyId];
+    if (!st || !st.content) return;
+    if (!storyDraftEdits[storyId]) {
+      storyDraftEdits[storyId] = (st.content.sentences || []).map((x) => ({ ...x }));
+    }
+    if (storyDraftEdits[storyId].length <= 2) return;
+    storyDraftEdits[storyId].splice(pageIdx, 1);
+    storyEditorOpen[storyId] = true;
+    render();
+  },
+  softenStoryPage: (storyId, pageIdx, rewriteText) => {
+    act.editStoryPageField(storyId, pageIdx, 'text', rewriteText);
+    storyEditorOpen[storyId] = true;
+    render();
+  },
+  saveStoryBoard: safe(async (storyId) => {
+    const st = storyCacheById[storyId];
+    if (!st || !st.content) return;
+    const pages = storyDraftEdits[storyId] || st.content.sentences || [];
+    const nextContent = { ...st.content, sentences: pages.filter((p) => p && String(p.text || '').trim()) };
+    await api('PUT', `/api/stories/${storyId}`, { content: nextContent });
+    delete storyDraftEdits[storyId];
+    storyEditorOpen[storyId] = false;
+    render();
+  }),
+  syncStoryModalDom: () => {
+    if (!activeModal || !$app) return;
+    const html = renderModal();
+    if (!html) return;
+    const existing = $app.querySelector('.modal-bg');
+    const wrap = document.createElement('div');
+    wrap.innerHTML = html.trim();
+    const nextEl = wrap.firstElementChild;
+    if (!nextEl) return;
+    if (existing) existing.replaceWith(nextEl);
+    else $app.appendChild(nextEl);
+    try {
+      bindStoryDepthStages(nextEl);
+      if (window.EbaFx && typeof window.EbaFx.mountAll === 'function') window.EbaFx.mountAll(nextEl);
+    } catch {}
+    const shellEl = nextEl.querySelector('.story-reader-shell');
+    if (shellEl && document.activeElement && !nextEl.contains(document.activeElement)) {
+      try { shellEl.focus({ preventScroll: true }); } catch {}
+    }
+  },
+  openStoryReader: (storyId, startIdx = 0, sessionId = null) => {
+    const story = storyCacheById[storyId] || storyCacheById[Number(storyId)] || Object.values(storyCacheById)[0];
+    if (!story) return;
+    if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+    activeModal = {
+      type: 'story_reader',
+      story,
+      idx: Math.max(0, Number(startIdx) || 0),
+      dir: '',
+      styleOverride: null,
+      largeText: false,
+      pace: 0.92,
+      quizChoice: null,
+      receptivity: 'Engaged',
+      setting: sessionId ? 'Clinic' : (me && me.role === 'PARENT' ? 'Home' : 'Clinic'),
+      sessionId: sessionId ? Number(sessionId) : null,
+      logNote: '',
+      readSaved: false
+    };
+    act.syncStoryModalDom();
   },
   stepStoryReader: (delta) => {
     if (!activeModal || activeModal.type !== 'story_reader') return;
+    if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+    try { if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
     const sentences = (activeModal.story && activeModal.story.content && activeModal.story.content.sentences) || [];
-    const next = Math.min(Math.max(0, Number(activeModal.idx || 0) + Number(delta || 0)), Math.max(0, sentences.length - 1));
+    const maxIdx = sentences.length; // Final index is interactive "Try It!" check-in
+    const next = Math.min(Math.max(0, Number(activeModal.idx || 0) + Number(delta || 0)), maxIdx);
     if (next === activeModal.idx) return;
     activeModal.dir = delta > 0 ? 'next' : 'prev';
     activeModal.idx = next;
-    render();
+    act.syncStoryModalDom();
+  },
+  setStoryReaderOpt: (key, value, silent = false) => {
+    if (!activeModal || activeModal.type !== 'story_reader') return;
+    activeModal[key] = value;
+    if (!silent) act.syncStoryModalDom();
+  },
+  speakStoryCurrent: () => {
+    if (!activeModal || activeModal.type !== 'story_reader') return;
+    const sentences = (activeModal.story && activeModal.story.content && activeModal.story.content.sentences) || [];
+    const cur = sentences[activeModal.idx];
+    if (!cur || !cur.text) return;
+    act.speakStoryKaraoke(cur.text, Number(activeModal.pace || 0.92));
+  },
+  speakStoryKaraoke: (text, pace = 0.92) => {
+    if (!text) return;
+    if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+    const words = Array.from(document.querySelectorAll('.story-karaoke-word'));
+    const clearHighlights = () => words.forEach((el) => el.classList.remove('is-spoken'));
+    const highlightIdx = (wi) => {
+      words.forEach((el, i) => el.classList.toggle('is-spoken', i === wi));
+    };
+    clearHighlights();
+    const tokens = String(text).split(/\s+/).filter(Boolean);
+    const msPerWord = Math.max(190, Math.round(330 / Math.max(0.6, pace)));
+    let curWord = 0;
+    let boundaryFired = false;
+    if (words.length) highlightIdx(0);
+    storyKaraokeTimer = setInterval(() => {
+      if (boundaryFired) return;
+      curWord++;
+      if (curWord >= words.length) {
+        clearInterval(storyKaraokeTimer);
+        storyKaraokeTimer = null;
+        clearHighlights();
+      } else {
+        highlightIdx(curWord);
+      }
+    }, msPerWord);
+
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(String(text));
+        utt.rate = pace;
+        utt.pitch = 1.02;
+        // Precompute word character offsets for accurate SpeechSynthesis boundary tracking
+        const offsets = [];
+        let cursor = 0;
+        tokens.forEach((tok) => {
+          const pos = String(text).indexOf(tok, cursor);
+          offsets.push(pos >= 0 ? pos : cursor);
+          cursor = (pos >= 0 ? pos : cursor) + tok.length;
+        });
+        utt.onboundary = (ev) => {
+          if (typeof ev.charIndex !== 'number') return;
+          boundaryFired = true;
+          let matched = 0;
+          for (let i = 0; i < offsets.length; i++) {
+            if (offsets[i] <= ev.charIndex) matched = i;
+          }
+          highlightIdx(matched);
+        };
+        utt.onend = () => {
+          if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+          clearHighlights();
+        };
+        utt.onerror = () => {
+          if (storyKaraokeTimer) { clearInterval(storyKaraokeTimer); storyKaraokeTimer = null; }
+          clearHighlights();
+        };
+        window.speechSynthesis.speak(utt);
+      } catch {}
+    }
   },
   speakStorySentence: (text) => {
     if (!text || typeof window === 'undefined' || !window.speechSynthesis) return;
@@ -15879,7 +16405,67 @@ const act = {
       window.speechSynthesis.speak(utt);
     } catch {}
   },
-  genStory: safe(async (id) => { await api('POST', `/api/clients/${id}/stories/generate`, { situation: val('ss'), challenge: val('sc'), goal: val('sg'), interest: val('si'), visuals: val('sv') }); render(); }),
+  answerStoryCheckin: (optId) => {
+    if (!activeModal || activeModal.type !== 'story_reader') return;
+    activeModal.quizChoice = optId;
+    const st = activeModal.story || {};
+    const comp = (st.content && st.content.comprehension) || {};
+    const opts = Array.isArray(comp.options) ? comp.options : [];
+    const chosen = opts.find((o) => String(o.id) === String(optId));
+    const isHelpful = chosen ? Boolean(chosen.helpful) : (optId === 'a' || optId === 'b');
+    activeModal.comprehensionPct = isHelpful ? 100 : 60;
+    act.syncStoryModalDom();
+    if (isHelpful && !kidCalmMode && typeof window !== 'undefined' && window.EbaFx && typeof window.EbaFx.burstTokens === 'function') {
+      try { window.EbaFx.burstTokens(window.innerWidth * 0.5, window.innerHeight * 0.42, 18); } catch {}
+    }
+  },
+  saveStoryReadLog: safe(async (storyId) => {
+    if (!activeModal || activeModal.type !== 'story_reader' || activeModal.savingRead) return;
+    const noteEl = document.getElementById('sr_log_note');
+    const notes = noteEl ? noteEl.value.trim() : (activeModal.logNote || '');
+    activeModal.savingRead = true;
+    act.syncStoryModalDom();
+    try {
+      const res = await api('POST', `/api/stories/${storyId}/read-log`, {
+        setting: activeModal.setting || 'Clinic',
+        comprehension_pct: activeModal.comprehensionPct !== undefined ? activeModal.comprehensionPct : null,
+        receptivity: activeModal.receptivity || 'Engaged',
+        session_id: activeModal.sessionId || null,
+        notes
+      });
+      if (activeModal && activeModal.type === 'story_reader') {
+        activeModal.savingRead = false;
+        activeModal.readSaved = true;
+        if (res && res.readStats && storyCacheById[storyId]) {
+          storyCacheById[storyId].readStats = res.readStats;
+        }
+        act.syncStoryModalDom();
+      }
+    } catch (e) {
+      if (activeModal && activeModal.type === 'story_reader') {
+        activeModal.savingRead = false;
+        act.syncStoryModalDom();
+      }
+      throw e;
+    }
+  }),
+  genStory: safe(async (id) => {
+    const sv = document.getElementById('sv') ? val('sv') : 'illustrated';
+    const spersp = document.getElementById('spersp') ? val('spersp') : 'first';
+    const slevel = document.getElementById('slevel') ? val('slevel') : 'emerging';
+    await api('POST', `/api/clients/${id}/stories/generate`, {
+      situation: val('ss'),
+      challenge: val('sc'),
+      goal: val('sg'),
+      interest: val('si'),
+      visuals: sv,
+      visual_style: sv,
+      perspective: spersp,
+      reading_level: slevel,
+      story_intent: storyBuilderIntent
+    });
+    render();
+  }),
   saveStory: safe(async (id) => {
     const cl = await api('GET', location.hash.replace('#client/', '/api/clients/'));
     const s = cl.stories.find((x) => x.id === id).content;

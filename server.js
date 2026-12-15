@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY, name TEXT, dob TEXT, 
 CREATE TABLE IF NOT EXISTS assignments(client_id INTEGER, user_id INTEGER);
 CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, client_id INTEGER, title TEXT, baseline INTEGER, target INTEGER, status TEXT DEFAULT 'active', domain TEXT DEFAULT 'DTT / Skill Acquisition', prompt_strategy TEXT DEFAULT 'Least-to-Most', scoring_rule TEXT DEFAULT 'independent_only', mastery_sessions INTEGER DEFAULT 3);
 CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY, client_id INTEGER, behavior TEXT, data TEXT, status TEXT DEFAULT 'draft', approved_by TEXT);
-CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY, client_id INTEGER, inputs TEXT, content TEXT, status TEXT DEFAULT 'draft', approved_by TEXT, token TEXT, expires_at TEXT DEFAULT '', access_pin TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY, client_id INTEGER, inputs TEXT, content TEXT, status TEXT DEFAULT 'draft', approved_by TEXT, token TEXT, expires_at TEXT DEFAULT '', access_pin TEXT DEFAULT '', read_logs TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, role TEXT, setting TEXT, bcba_id INTEGER, bcba_attending INTEGER DEFAULT 0, bcba_attend_start TEXT DEFAULT '', bcba_attend_end TEXT DEFAULT '', bcba_attend_mode TEXT DEFAULT 'In-Person', bcba_attend_note TEXT DEFAULT '', bcba_confirmed_at TEXT DEFAULT '', status TEXT DEFAULT 'scheduled', series_id TEXT DEFAULT '', series_meta_json TEXT DEFAULT '{}', buffer_min INTEGER DEFAULT 0, address TEXT DEFAULT '', location_detail TEXT DEFAULT '', meeting_point TEXT DEFAULT '', notes TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT UNIQUE, value_json TEXT DEFAULT '{}', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, appointment_id INTEGER, client_id INTEGER, user_id INTEGER, start TEXT, end TEXT, units INTEGER, note TEXT DEFAULT '', note_status TEXT DEFAULT 'none', signed_by TEXT, submitted_by TEXT, rbt_signed_at TEXT, bcba_signed_at TEXT, attendance_status TEXT DEFAULT 'Completed', barriers TEXT DEFAULT '', breaks_count INTEGER DEFAULT 0, break_started_at TEXT DEFAULT '', pauses_count INTEGER DEFAULT 0, pause_started_at TEXT DEFAULT '', total_break_sec INTEGER DEFAULT 0, total_pause_sec INTEGER DEFAULT 0);
@@ -67,6 +67,7 @@ try { db.exec("ALTER TABLE clients ADD COLUMN meeting_point TEXT DEFAULT ''"); }
 try { db.exec("ALTER TABLE clinic_licenses ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
 try { db.exec("ALTER TABLE stories ADD COLUMN expires_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE stories ADD COLUMN access_pin TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE stories ADD COLUMN read_logs TEXT DEFAULT '[]'"); } catch (e) {}
 try { db.exec("ALTER TABLE audit_logs ADD COLUMN clinic_id INTEGER DEFAULT 0"); } catch (e) {}
 try { db.exec("ALTER TABLE audit_logs ADD COLUMN user_role TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE audit_logs ADD COLUMN outcome TEXT DEFAULT 'SUCCESS'"); } catch (e) {}
@@ -432,13 +433,67 @@ function seed() {
   run('INSERT INTO plans(client_id,behavior,data,status,approved_by) VALUES(?,?,?,?,?)',
     el, 'Screaming', JSON.stringify(bipData), 'approved', 'Dr. Dana Rivera, BCBA');
 
-  // Pre-seed 1 Shared Social Story (visible in Parent Portal) + 1 Draft Social Story (to demo BCBA clinical guardrail)
-  const storySharedInput = { child: 'Eleanor', situation: 'Sharing the LEGO Table at School', challenge: 'Peers reaching near her LEGO castle', goal: 'Use my "My Space Please" card and take a deep breath', interest: 'LEGO builders', visuals: true };
+  // Pre-seed 1 Shared Support Story (with Clinic + Home generalization read logs), 1 Shared Applause Strength Story (Carol Gray Criterion 2), + 1 Draft Story (BCBA clinical guardrail)
+  const storySharedInput = {
+    child: 'Eleanor',
+    situation: 'Sharing the LEGO Table at School',
+    challenge: 'Peers reaching near my LEGO castle',
+    goal: 'Use my "My Space Please" card and take a deep breath',
+    interest: 'LEGO castles',
+    visual_style: 'illustrated',
+    story_intent: 'support',
+    perspective: 'first',
+    reading_level: 'emerging',
+    communication: 'Verbal (full sentences, needs 5s processing time)',
+    sensory: 'Dislikes loud noises, seeks soft textures',
+    replacement_phrase: 'Can I have space, please?',
+    setting: 'Maple Elementary'
+  };
   const storySharedContent = G.generateStory(storySharedInput);
-  run('INSERT INTO stories(client_id,inputs,content,status,approved_by,token) VALUES(?,?,?,?,?,?)',
-    el, JSON.stringify(storySharedInput), JSON.stringify(storySharedContent), 'shared', 'Dr. Dana Rivera, BCBA', 'demo-story-eleanor-lego');
+  const seedReadLogs = [
+    { id: 'rl_seed_1', ts: new Date(Date.now() - 2 * 86400000).toISOString(), reader_name: 'Sam Lee, RBT', reader_role: 'RBT', setting: 'School', comprehension_pct: 100, receptivity: 'Engaged', notes: 'Primed 5 min before LEGO center; Eleanor independently pointed to calm breath scene.' },
+    { id: 'rl_seed_2', ts: new Date(Date.now() - 86400000).toISOString(), reader_name: 'Mrs. Carter', reader_role: 'PARENT', setting: 'Home', comprehension_pct: 100, receptivity: 'Engaged', notes: 'Read together after dinner with Read Aloud on tablet; loved the LEGO castle drawing.' }
+  ];
+  run('INSERT INTO stories(client_id,inputs,content,status,approved_by,token,read_logs) VALUES(?,?,?,?,?,?,?)',
+    el, JSON.stringify(storySharedInput), JSON.stringify(storySharedContent), 'shared', 'Dr. Dana Rivera, BCBA', 'demo-story-eleanor-lego', JSON.stringify(seedReadLogs));
 
-  const storyDraftInput = { child: 'Eleanor', situation: 'When the School Fire Drill Bell Rings', challenge: 'Loud sudden alarm noise in hallway', goal: 'Put on my headphones and hold teacher\'s hand calmly', interest: 'Space rockets', visuals: true };
+  const storyApplauseInput = {
+    child: 'Eleanor',
+    situation: 'Using My Calm Break Words at Circle Time',
+    challenge: '',
+    goal: 'Ask for a calm sensory break when the room gets busy',
+    interest: 'LEGO builders',
+    visual_style: 'illustrated',
+    story_intent: 'applause',
+    perspective: 'first',
+    reading_level: 'emerging',
+    communication: 'Verbal (full sentences, needs 5s processing time)',
+    sensory: 'Dislikes loud noises, seeks soft textures',
+    replacement_phrase: 'Break please',
+    setting: 'Maple Elementary'
+  };
+  const storyApplauseContent = G.generateStory(storyApplauseInput);
+  const seedApplauseLogs = [
+    { id: 'rl_seed_3', ts: new Date(Date.now() - 3600000 * 14).toISOString(), reader_name: 'Dr. Dana Rivera, BCBA', reader_role: 'BCBA', setting: 'Clinic', comprehension_pct: 100, receptivity: 'Engaged', notes: 'Celebrated 3 consecutive calm break requests this week.' }
+  ];
+  run('INSERT INTO stories(client_id,inputs,content,status,approved_by,token,read_logs) VALUES(?,?,?,?,?,?,?)',
+    el, JSON.stringify(storyApplauseInput), JSON.stringify(storyApplauseContent), 'shared', 'Dr. Dana Rivera, BCBA', 'demo-story-eleanor-strengths', JSON.stringify(seedApplauseLogs));
+
+  const storyDraftInput = {
+    child: 'Eleanor',
+    situation: 'practicing a school fire drill',
+    challenge: 'Loud sudden alarm noise in the hallway',
+    goal: 'Put on my comfort headphones and walk calmly with my teacher',
+    interest: 'Space rockets',
+    visual_style: 'calm_pastel',
+    story_intent: 'support',
+    perspective: 'first',
+    reading_level: 'emerging',
+    communication: 'Verbal (full sentences, needs 5s processing time)',
+    sensory: 'Dislikes loud noises, seeks soft textures',
+    replacement_phrase: 'Headphones please',
+    setting: 'Maple Elementary'
+  };
   const storyDraftContent = G.generateStory(storyDraftInput);
   run('INSERT INTO stories(client_id,inputs,content,status) VALUES(?,?,?,?)',
     el, JSON.stringify(storyDraftInput), JSON.stringify(storyDraftContent), 'draft');
@@ -1792,7 +1847,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261214_1';
+const EBA_SERVER_BUILD = '20261214_2';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -4272,13 +4327,40 @@ route('POST', '/api/clients', (u, b) => {
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', newCid, '97155', 80);
   return { id: newCid, clinic_id: uClinic };
 });
+function hydrateStoryRecord(row) {
+  const inputs = parse(row.inputs) || {};
+  const content = parse(row.content) || { title: 'Social Story', sentences: [] };
+  const readLogs = Array.isArray(parse(row.read_logs)) ? parse(row.read_logs) : [];
+  const audit = G.auditSocialStory(content);
+  const clinicReads = readLogs.filter((l) => l.reader_role !== 'PARENT').length;
+  const homeReads = readLogs.filter((l) => l.reader_role === 'PARENT').length;
+  const scored = readLogs.filter((l) => typeof l.comprehension_pct === 'number');
+  const avgComp = scored.length ? Math.round(scored.reduce((a, b) => a + b.comprehension_pct, 0) / scored.length) : null;
+  const latest = readLogs.length ? readLogs[readLogs.length - 1] : null;
+  return {
+    ...row,
+    inputs,
+    content: { ...content, audit },
+    audit,
+    read_logs: readLogs,
+    readStats: {
+      totalReads: readLogs.length,
+      clinicReads,
+      homeReads,
+      avgComprehensionPct: avgComp,
+      latestReceptivity: latest ? latest.receptivity : null,
+      lastReadAt: latest ? latest.ts : null
+    }
+  };
+}
+
 route('GET', '/api/clients/:id', (u, b, p) => {
   clientOr403(u, p.id);
   const c = get('SELECT * FROM clients WHERE id=?', +p.id); if (!c) bad(404, 'Not found');
   const isParent = u.role === 'PARENT';
   const goals = all('SELECT * FROM goals WHERE client_id=?', c.id).map(goalProgress);
   let plans = all('SELECT * FROM plans WHERE client_id=?', c.id).map((x) => ({ ...x, data: parse(x.data) }));
-  let stories = all('SELECT * FROM stories WHERE client_id=?', c.id).map((x) => ({ ...x, inputs: parse(x.inputs), content: parse(x.content) }));
+  let stories = all('SELECT * FROM stories WHERE client_id=?', c.id).map(hydrateStoryRecord);
   if (isParent) { plans = []; stories = stories.filter((s) => s.status === 'shared'); }
   const auths = isParent ? [] : all('SELECT * FROM authorizations WHERE client_id=?', c.id);
   const assigned = ['BCBA', 'OWNER', 'ADMIN'].includes(u.role) ? all('SELECT u.id,u.name FROM assignments a JOIN users u ON u.id=a.user_id WHERE a.client_id=?', c.id) : [];
@@ -4357,11 +4439,29 @@ route('GET', '/api/clients/:id', (u, b, p) => {
     auths
   });
 
+  const topAbc = !isParent && rawAbc.length ? rawAbc[0] : null;
+  const approvedBip = !isParent ? (plans.find((pl) => pl.status === 'approved') || plans[0] || null) : null;
+  const applauseCount = stories.filter((st) => (st.content && st.content.story_intent === 'applause') || (st.inputs && st.inputs.story_intent === 'applause')).length;
+  const storyContext = isParent ? null : {
+    communication: c.communication || '',
+    sensory: c.sensory || '',
+    triggers: c.triggers || '',
+    reinforcers: c.reinforcers || '',
+    school: c.school || '',
+    topAbcAntecedent: (topAbc && topAbc.antecedent) || c.triggers || '',
+    topAbcFunction: (topAbc && topAbc.perceived_function) || (abcSummary && abcSummary.primaryFunction) || '',
+    bipReplacement: (approvedBip && approvedBip.data && approvedBip.data.replacement) || '',
+    applauseCount,
+    totalCount: stories.length,
+    applausePct: stories.length ? Math.round((applauseCount / stories.length) * 100) : 0
+  };
+
   return {
     client: isParent ? { id: c.id, name: c.name } : c,
     goals,
     plans,
     stories,
+    storyContext,
     auths,
     assigned,
     abcLogs: rawAbc,
@@ -6141,22 +6241,79 @@ route('POST', '/api/plans/:id/approve', (u, b, p) => {
   return {};
 });
 
-// stories
+// stories (UBHR Auto-Hydrated + Carol Gray 10.2 Audited + Closed-Loop Generalization Read-Logs)
 route('POST', '/api/clients/:id/stories/generate', (u, b, p) => {
   need(u, 'BCBA');
   clientOr403(u, +p.id);
   const c = get('SELECT * FROM clients WHERE id=?', +p.id);
   if (!c) bad(404, 'Client not found');
-  const inputs = { child: c.name, situation: b.situation, challenge: b.challenge, goal: b.goal, interest: b.interest, visuals: b.visuals };
-  const r = run('INSERT INTO stories(client_id,inputs,content) VALUES(?,?,?)', c.id, JSON.stringify(inputs), JSON.stringify(G.generateStory(inputs))); return { id: Number(r.lastInsertRowid) };
+  const plans = all('SELECT * FROM plans WHERE client_id=?', c.id).map((x) => ({ ...x, data: parse(x.data) }));
+  const approvedBip = plans.find((pl) => pl.status === 'approved') || plans[0] || null;
+  const latestAbc = get('SELECT antecedent, perceived_function FROM abc_logs WHERE client_id=? ORDER BY id DESC', c.id);
+  const inputs = {
+    child: c.name,
+    situation: b.situation || (latestAbc && latestAbc.antecedent) || 'Daily classroom routine',
+    challenge: b.challenge != null ? b.challenge : (c.triggers || ''),
+    goal: b.goal || (approvedBip && approvedBip.data && approvedBip.data.replacement) || '',
+    interest: b.interest || c.reinforcers || '',
+    visuals: b.visuals || b.visual_style || 'Illustrated Storybook',
+    visual_style: b.visual_style || b.visuals || 'illustrated',
+    story_intent: b.story_intent === 'applause' ? 'applause' : 'support',
+    perspective: b.perspective === 'third' ? 'third' : 'first',
+    reading_level: ['early', 'emerging', 'fluent'].includes(b.reading_level) ? b.reading_level : 'emerging',
+    communication: b.communication != null ? b.communication : (c.communication || ''),
+    sensory: b.sensory != null ? b.sensory : (c.sensory || ''),
+    replacement_phrase: b.replacement_phrase != null ? b.replacement_phrase : ((approvedBip && approvedBip.data && approvedBip.data.replacement) || ''),
+    reinforcers: c.reinforcers || '',
+    setting: c.school || ''
+  };
+  const content = G.generateStory(inputs);
+  const r = run('INSERT INTO stories(client_id,inputs,content,read_logs) VALUES(?,?,?,?)', c.id, JSON.stringify(inputs), JSON.stringify(content), '[]');
+  return { id: Number(r.lastInsertRowid), content, audit: content.audit };
 });
 route('PUT', '/api/stories/:id', (u, b, p) => {
   need(u, 'BCBA');
   const st = get('SELECT * FROM stories WHERE id=?', +p.id);
   if (!st) bad(404, 'Story not found');
   clientOr403(u, st.client_id);
-  run('UPDATE stories SET content=?, status=\'draft\', approved_by=NULL, token=NULL WHERE id=?', JSON.stringify(b.content), +p.id);
-  return {};
+  const nextContent = b.content || {};
+  nextContent.audit = G.auditSocialStory(nextContent);
+  run('UPDATE stories SET content=?, status=\'draft\', approved_by=NULL, token=NULL WHERE id=?', JSON.stringify(nextContent), +p.id);
+  return { audit: nextContent.audit };
+});
+route('POST', '/api/stories/:id/balance', (u, b, p) => {
+  need(u, 'BCBA');
+  const st = get('SELECT * FROM stories WHERE id=?', +p.id);
+  if (!st) bad(404, 'Story not found');
+  clientOr403(u, st.client_id);
+  const balanced = G.balanceSocialStory(parse(st.content));
+  run('UPDATE stories SET content=?, status=\'draft\', approved_by=NULL, token=NULL WHERE id=?', JSON.stringify(balanced), +p.id);
+  return { content: balanced, audit: balanced.audit };
+});
+route('POST', '/api/stories/:id/read-log', (u, b, p) => {
+  need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN', 'PARENT');
+  const st = get('SELECT * FROM stories WHERE id=?', +p.id);
+  if (!st) bad(404, 'Story not found');
+  clientOr403(u, st.client_id);
+  if (u.role === 'PARENT' && st.status !== 'shared') bad(403, 'Story not shared');
+  const logs = Array.isArray(parse(st.read_logs)) ? parse(st.read_logs) : [];
+  const rawPct = b && b.comprehension_pct !== undefined && b.comprehension_pct !== null && b.comprehension_pct !== '' ? Math.max(0, Math.min(100, Math.round(Number(b.comprehension_pct)))) : null;
+  const receptivity = ['Engaged', 'Calm', 'Neutral', 'Needed Break'].includes(b && b.receptivity) ? b.receptivity : 'Engaged';
+  const entry = {
+    id: 'rl_' + crypto.randomBytes(6).toString('hex'),
+    ts: new Date().toISOString(),
+    reader_name: u.name,
+    reader_role: u.role,
+    setting: String((b && b.setting) || (u.role === 'PARENT' ? 'Home' : 'Clinic')).slice(0, 40),
+    comprehension_pct: rawPct,
+    receptivity,
+    session_id: (b && b.session_id) ? Number(b.session_id) : null,
+    notes: String((b && b.notes) || '').trim().slice(0, 300)
+  };
+  logs.push(entry);
+  run('UPDATE stories SET read_logs=? WHERE id=?', JSON.stringify(logs.slice(-60)), st.id);
+  logAudit(u, { client_id: st.client_id, entity_type: 'story', entity_id: st.id, action: 'LOG_STORY_READ', phi_access: 1, details: `Logged social story practice read (${entry.setting}, ${entry.receptivity}${rawPct !== null ? `, comprehension ${rawPct}%` : ''})` });
+  return { ok: true, entry, readStats: hydrateStoryRecord({ ...st, read_logs: JSON.stringify(logs) }).readStats };
 });
 route('POST', '/api/stories/:id/approve', (u, b, p) => {
   need(u, 'BCBA');
@@ -8462,7 +8619,7 @@ function sessionView(u, sid, b = {}, ctx = {}) {
   }));
   const goals = allGoals.filter((g) => g.status === 'active' || g.status === 'revised');
   const plans = all('SELECT * FROM plans WHERE client_id=? AND status=\'approved\'', s.client_id).map((x) => ({ ...x, data: parse(x.data) }));
-  const stories = all('SELECT * FROM stories WHERE client_id=? AND status IN (\'approved\',\'shared\')', s.client_id).map((x) => ({ ...x, content: parse(x.content) }));
+  const stories = all('SELECT * FROM stories WHERE client_id=? AND status IN (\'approved\',\'shared\')', s.client_id).map(hydrateStoryRecord);
   const appt = get('SELECT * FROM appointments WHERE id=?', s.appointment_id);
   const abcLogs = all('SELECT * FROM abc_logs WHERE session_id=? ORDER BY id DESC', s.id);
   const allClientBehEvents = all('SELECT * FROM behavior_events WHERE client_id=? ORDER BY id DESC', s.client_id).map(enrichBehaviorEvent);
@@ -8961,6 +9118,7 @@ function storyPage(token, providedPin = '') {
     return { status: 410, html: '<!doctype html><meta charset=utf-8><meta name=robots content="noindex,nofollow"><title>Link Expired</title><body style="font-family:system-ui;background:#f6f5f1;color:#191815;max-width:460px;margin:48px auto;text-align:center;padding:24px"><div style="background:#fff;border:1px solid #e5e1d8;border-radius:12px;padding:28px"><h2 style="margin-top:0">Shared Story Link Expired</h2><p style="color:#57534e">For child privacy (HIPAA), shared story links expire automatically. Ask your BCBA for a fresh link.</p></div></body>' };
   }
   const esc = (t) => String(t).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  const safeJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   if (s.access_pin && String(providedPin || '').trim() !== String(s.access_pin).trim()) {
     const errBanner = providedPin ? '<p style="color:#b51f4a;font-weight:600;font-size:0.88rem">Incorrect PIN. Please check with your BCBA and try again.</p>' : '';
     return {
@@ -8970,75 +9128,300 @@ function storyPage(token, providedPin = '') {
 <div class=box><div style="font-family:ui-monospace,monospace;font-size:0.72rem;color:#0f5c5c;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px">Protected Caregiver Link</div><h2 style="margin:0 0 8px;font-size:1.35rem">Caregiver Story Access</h2><p style="color:#57534e;font-size:0.9rem;margin:0 0 16px">Enter the privacy PIN provided by your BCBA to view this illustrated social story.</p>${errBanner}<form method=GET><input name=pin type=password inputmode=numeric autocomplete=one-time-code placeholder="PIN" required><br><button type=submit>Unlock Story</button></form></div>`
     };
   }
-  const c = parse(s.content);
+  const hydrated = hydrateStoryRecord(s);
+  const c = hydrated.content || parse(s.content) || { title: 'Social Story', sentences: [] };
   const sentences = Array.isArray(c.sentences) ? c.sentences : [];
-  const defaultTypes = ['Descriptive', 'Perspective', 'Directive', 'Affirmative', 'Reinforcement'];
+  const defaultTypes = ['Descriptive', 'Perspective', 'Affirmative', 'Coaching', 'Affirmative'];
+  const initStyle = ['illustrated', 'pecs', 'calm_pastel'].includes(c.visual_style) ? c.visual_style : 'illustrated';
+  const audit = hydrated.audit || c.audit || { ratio: 3.0, passesGray102: true };
+  const readStats = hydrated.readStats || { homeReads: 0, totalReads: 0 };
+  const comp = (c.comprehension && Array.isArray(c.comprehension.options) && c.comprehension.options.length)
+    ? c.comprehension
+    : {
+        prompt: 'After reading together, what is a calm, helpful choice to try?',
+        options: [
+          { id: 'a', label: 'Use calm words, a break card, or three slow breaths', helpful: true, feedback: 'Wonderful choice! Asking for what helps keeps everyone calm and supported.' },
+          { id: 'b', label: 'Ask a parent or teacher for help or extra time', helpful: true, feedback: 'Great thinking! Trusted adults are always happy to help.' },
+          { id: 'c', label: 'Keep big feelings bottled up without asking for help', helpful: false, feedback: 'Big feelings are okay, and using our calm words or break card helps us feel safe.' }
+        ]
+      };
+  const clientPayload = {
+    title: c.title || 'Social Story',
+    visual_style: initStyle,
+    story_intent: c.story_intent || 'support',
+    sentences: sentences.map((x) => ({
+      scene: x.scene || '',
+      type: x.type || 'descriptive',
+      text: x.text || '',
+      icon: x.icon || '',
+      custom_image: (typeof x.custom_image === 'string' && x.custom_image.startsWith('data:image/')) ? x.custom_image : ''
+    })),
+    comprehension: comp
+  };
   return {
     status: 200,
-    html: `<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>${esc(c.title)} · Caregiver Social Story</title>
+    html: `<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>${esc(c.title)} · Caregiver Social Story</title>
 <style>
-:root{--ease-out:cubic-bezier(0.23,1,0.32,1)}
+:root{--ease-out:cubic-bezier(0.23,1,0.32,1);--pri:#0f5c5c;--ink:#191815;--muted:#57534e;--border:#e5e1d8;--paper:#f6f5f1}
 *{box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;background:#f6f5f1;color:#191815;margin:0;padding:24px 16px 48px}
-.shell{max-width:740px;margin:0 auto}
-.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #e5e1d8;margin-bottom:18px}
-.kicker{font-family:ui-monospace,monospace;font-size:0.72rem;font-weight:600;color:#0f5c5c;text-transform:uppercase;letter-spacing:0.06em}
-h1{margin:4px 0 0;font-family:Georgia,serif;font-size:1.65rem;font-weight:600;color:#191815}
-.bar{display:flex;gap:8px;flex-wrap:wrap}
-button{font-family:inherit;font-size:0.84rem;font-weight:600;padding:7px 14px;border-radius:8px;border:1px solid #d4cfc3;background:#fff;color:#292524;cursor:pointer;transition:background-color 140ms ease,transform 120ms var(--ease-out)}
+body{font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;background:var(--paper);color:var(--ink);margin:0;padding:22px 14px 48px;overflow-x:hidden}
+.shell{max-width:820px;margin:0 auto}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:14px}
+.kicker{font-family:ui-monospace,monospace;font-size:0.72rem;font-weight:600;color:var(--pri);text-transform:uppercase;letter-spacing:0.06em;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{font-family:ui-monospace,monospace;font-size:0.68rem;font-weight:600;padding:2px 8px;border-radius:999px;background:#e6f4ee;color:#14532d;border:1px solid #b8dfcb}
+h1{margin:4px 0 0;font-family:Georgia,serif;font-size:1.6rem;font-weight:600;color:var(--ink);line-height:1.2}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.subbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+button{font-family:inherit;font-size:0.82rem;font-weight:600;padding:7px 12px;border-radius:8px;border:1px solid #d4cfc3;background:#fff;color:#292524;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,transform 120ms var(--ease-out)}
 button:active{transform:scale(0.98)}
-button.pri{background:#0f5c5c;border-color:#0f5c5c;color:#fff}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+button.sm{padding:4px 10px;font-size:0.74rem}
 button:disabled{opacity:0.45;cursor:not-allowed}
-.card{background:#fff;border:1px solid #e5e1d8;border-radius:12px;padding:24px;box-shadow:0 2px 10px rgba(25,24,21,0.04)}
-.page{display:none;gap:18px;align-items:center}
-.page.active{display:flex;animation:slideIn 240ms var(--ease-out) both}
-.all-mode .page{display:flex;margin-bottom:12px;animation:none}
-.ic{width:64px;height:64px;border-radius:10px;background:#f6f5f1;border:1px solid #e5e1d8;display:flex;align-items:center;justify-content:center;font-size:1.85rem;flex-shrink:0}
-.txt{font-family:Georgia,serif;font-size:1.25rem;line-height:1.5;color:#191815;margin:4px 0 0}
-.foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid #efece6}
+.card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:22px;box-shadow:0 2px 12px rgba(25,24,21,0.04)}
+.page{display:none;grid-template-columns:minmax(220px,45%) minmax(0,1fr);gap:22px;align-items:center}
+.page.active{display:grid;animation:slideIn 240ms var(--ease-out) both}
+.page.quiz-page{grid-template-columns:1fr}
+.all-mode .page{display:grid;margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid #efece6;animation:none}
+.all-mode .page:last-of-type{border-bottom:none;margin-bottom:0;padding-bottom:0}
+.story-depth-stage{position:relative;width:100%;aspect-ratio:4/3;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--paper)}
+.story-depth-layer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.story-depth-layer svg{width:100%;height:100%;display:block}
+.story-style-pecs{background:#fff!important;border:2px solid #191815!important}
+.story-photo-badge{position:absolute;top:8px;left:8px;z-index:2;font-family:ui-monospace,monospace;font-size:0.65rem;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(25,24,21,0.78);color:#fff}
+.ic-mini{display:inline-flex;align-items:center;justify-content:center;padding:1px 6px;border-radius:6px;background:var(--paper);border:1px solid var(--border);font-size:0.82rem;color:var(--ink)}
+.txt{font-family:Georgia,serif;font-size:1.3rem;line-height:1.52;color:var(--ink);margin:8px 0 0}
+.large-text .txt{font-size:1.68rem;line-height:1.42}
+.kw{display:inline;border-radius:4px;padding:0 1px;transition:background-color 110ms ease,color 110ms ease}
+.kw.is-spoken{background:#d7efe9;color:#0b4646}
+.q-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:14px 0}
+.q-opt{text-align:left;padding:12px 14px;border-radius:10px;background:#fff;border:1.5px solid var(--border);display:flex;flex-direction:column;gap:5px}
+.q-opt:hover{border-color:var(--pri);background:#f5faf8}
+.q-opt.is-helpful{border-color:#15803d;background:#eefaf2}
+.q-opt.is-coach{border-color:#d97706;background:#fffbeb}
+.q-fb{padding:11px 14px;border-radius:9px;font-size:0.9rem;margin-bottom:12px;display:none}
+.q-fb.show{display:block}
+.q-fb.is-helpful{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.q-fb.is-coach{background:#fffbeb;border:1px solid #fde68a;color:#92400e}
+.home-log{margin-top:14px;padding-top:14px;border-top:1px solid #efece6}
+.home-log-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.home-log input{flex:1;min-width:180px;padding:8px 10px;border:1px solid #d4cfc3;border-radius:8px;font-family:inherit;font-size:0.86rem}
+.home-status{font-size:0.82rem;font-weight:600;color:#14532d;margin-top:8px}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:18px;padding-top:14px;border-top:1px solid #efece6;flex-wrap:wrap}
 .all-mode .foot{display:none}
-.dots{display:flex;gap:6px}
+.dots{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
 .dot{width:8px;height:8px;padding:0;border:none;border-radius:999px;background:#d4cfc3;transition:width 200ms var(--ease-out),background-color 160ms ease}
-.dot.on{width:22px;background:#0f5c5c}
-@keyframes slideIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
+.dot.on{width:22px;background:var(--pri)}
+@keyframes slideIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:translateX(0)}}
+@media (max-width:640px){.page,.all-mode .page{grid-template-columns:1fr;gap:14px}.card{padding:16px}h1{font-size:1.35rem}.txt{font-size:1.15rem}}
 @media (prefers-reduced-motion:reduce){.page.active{animation:none}}
-@media print{.bar,.foot{display:none!important}.page{display:flex!important;margin-bottom:12px}}
+@media print{.bar,.subbar,.foot,.home-log{display:none!important}.page{display:grid!important;margin-bottom:14px;break-inside:avoid}}
 </style>
+<script src="/story-art.js?v=20261214_2"></script>
+</head><body>
 <div class=shell id=book>
   <div class=hd>
     <div>
-      <div class=kicker>BCBA Approved Social Story</div>
+      <div class=kicker>BCBA Approved Social Story <span class=pill>Carol Gray 10.2 · ${audit.ratio}:1</span></div>
       <h1>${esc(c.title)}</h1>
     </div>
     <div class=bar>
-      <button type=button id=speakBtn onclick="speakCurrent()">Read aloud</button>
+      <button type=button class=pri id=speakBtn onclick="speakCurrent()">▶ Read aloud</button>
+      <button type=button id=printBtn onclick="printBook()">Print booklet</button>
       <button type=button id=modeBtn onclick="toggleMode()">Show all pages</button>
     </div>
   </div>
+  <div class=subbar>
+    <div class=bar>
+      <span style="font-family:ui-monospace,monospace;font-size:0.7rem;color:var(--muted)">Style:</span>
+      <button type=button class="sm${initStyle === 'illustrated' ? ' on' : ''}" data-style="illustrated" onclick="setStyle('illustrated')">Illustrated</button>
+      <button type=button class="sm${initStyle === 'pecs' ? ' on' : ''}" data-style="pecs" onclick="setStyle('pecs')">PECS</button>
+      <button type=button class="sm${initStyle === 'calm_pastel' ? ' on' : ''}" data-style="calm_pastel" onclick="setStyle('calm_pastel')">Calm Pastel</button>
+    </div>
+    <div class=bar>
+      <button type=button class=sm id=lgBtn onclick="toggleLarge()">A+ Large Text</button>
+      <button type=button class=sm id=paceBtn onclick="togglePace()">Pace: Normal 0.92×</button>
+    </div>
+  </div>
   <div class=card>
-    ${sentences.map((x, i) => `
+    ${sentences.map((x, i) => {
+      const rawT = String(x.type || defaultTypes[i % defaultTypes.length]);
+      const tLbl = rawT === 'directive' ? 'Coaching' : rawT.replace(/^\w/, (ch) => ch.toUpperCase());
+      const wordsHtml = String(x.text || '').split(/\s+/).filter(Boolean).map((w, wi) => `<span class=kw data-w="${wi}">${esc(w)}</span>`).join(' ');
+      return `
       <div class="page${i === 0 ? ' active' : ''}" data-idx="${i}">
-        <span class=ic>${esc(x.icon)}</span>
+        <div class="scene-slot" data-scene-idx="${i}"><div class="story-depth-stage"></div></div>
         <div>
-          <div class=kicker>Page ${String(i + 1).padStart(2, '0')} · ${esc(x.type || defaultTypes[i % defaultTypes.length])}</div>
-          <p class=txt>${esc(x.text)}</p>
+          <div class=kicker>Page ${String(i + 1).padStart(2, '0')} · ${esc(tLbl)}${x.icon ? ` <span class=ic-mini>${esc(x.icon)}</span>` : ''}</div>
+          <p class=txt>${wordsHtml}</p>
         </div>
-      </div>`).join('')}
+      </div>`;
+    }).join('')}
+    <div class="page quiz-page${sentences.length === 0 ? ' active' : ''}" data-idx="${sentences.length}">
+      <div>
+        <div class=kicker>Final Step · Interactive "Try It!" Check-In &amp; Home Log</div>
+        <h2 style="margin:6px 0 4px;font-family:Georgia,serif;font-size:1.3rem">${esc(comp.prompt)}</h2>
+        <div style="font-size:0.84rem;color:var(--muted)">Tap a choice together with your child, then log this home read so your BCBA can track progress across clinic and home.</div>
+        <div class=q-grid>
+          ${(comp.options || []).map((opt, oi) => `
+            <button type=button class=q-opt data-oid="${esc(opt.id)}" onclick="pickQuiz('${esc(opt.id)}')">
+              <span style="font-family:ui-monospace,monospace;font-size:0.68rem;font-weight:700;color:var(--pri)">CHOICE ${String.fromCharCode(65 + oi)}</span>
+              <span style="font-size:0.92rem;font-weight:600;line-height:1.35">${esc(opt.label)}</span>
+            </button>`).join('')}
+        </div>
+        <div id=qFb class=q-fb></div>
+        <div class=home-log>
+          <div class=kicker style="margin-bottom:6px">Share Home Practice with Your BCBA (${readStats.homeReads} home read${readStats.homeReads === 1 ? '' : 's'} logged so far)</div>
+          <div class=bar>
+            <span style="font-size:0.76rem;color:var(--muted)">How did your child respond?</span>
+            ${['Engaged', 'Calm', 'Neutral', 'Needed Break'].map((rec, ri) => `<button type=button class="sm rec-btn${ri === 0 ? ' on' : ''}" data-rec="${esc(rec)}" onclick="setRec('${esc(rec)}')">${esc(rec)}</button>`).join('')}
+          </div>
+          <div class=home-log-row>
+            <input id=homeNote placeholder="Optional note for BCBA (e.g. Read before bedtime, loved the LEGO page)">
+            <button type=button class=pri id=logHomeBtn onclick="logHomeRead()">Log Home Read for BCBA →</button>
+          </div>
+          <div id=homeStatus class=home-status></div>
+        </div>
+      </div>
+    </div>
     <div class=foot>
       <button type=button id=prevBtn onclick="step(-1)" disabled>← Back</button>
-      <div class=dots>${sentences.map((_, i) => `<button type=button class="dot${i === 0 ? ' on' : ''}" aria-label="Page ${i + 1}" onclick="goPage(${i})"></button>`).join('')}</div>
-      <button type=button class=pri id=nextBtn onclick="step(1)"${sentences.length <= 1 ? ' disabled' : ''}>Next page →</button>
+      <div class=dots>
+        ${sentences.map((_, i) => `<button type=button class="dot${i === 0 ? ' on' : ''}" aria-label="Page ${i + 1}" onclick="goPage(${i})"></button>`).join('')}
+        <button type=button class="dot${sentences.length === 0 ? ' on' : ''}" aria-label="Try It Check-In" onclick="goPage(${sentences.length})"></button>
+      </div>
+      <button type=button class=pri id=nextBtn onclick="step(1)"${sentences.length === 0 ? ' disabled' : ''}>Next page →</button>
     </div>
   </div>
 </div>
 <script>
-let idx=0;const pages=[...document.querySelectorAll('.page')],dots=[...document.querySelectorAll('.dot')];
-function goPage(n){idx=Math.max(0,Math.min(pages.length-1,n));pages.forEach((p,i)=>p.classList.toggle('active',i===idx));dots.forEach((d,i)=>d.classList.toggle('on',i===idx));document.getElementById('prevBtn').disabled=idx<=0;document.getElementById('nextBtn').disabled=idx>=pages.length-1;}
+const STORY=${safeJson(clientPayload)};
+const STORY_TOKEN=${safeJson(String(token))};
+const STORY_PIN=${safeJson(s.access_pin ? String(providedPin || '').trim() : '')};
+let idx=0,curStyle=STORY.visual_style||'illustrated',pace=0.92,rec='Engaged',compPct=null,kTimer=null;
+const pages=[...document.querySelectorAll('.page')],dots=[...document.querySelectorAll('.dot')];
+function renderScenes(){
+  if(!window.EbaStoryArt)return;
+  document.querySelectorAll('.scene-slot').forEach(slot=>{
+    const i=Number(slot.getAttribute('data-scene-idx'));
+    const pg=STORY.sentences[i];
+    if(pg)slot.innerHTML=window.EbaStoryArt.renderScene(pg,i,curStyle);
+  });
+}
+function setStyle(st){
+  curStyle=st;
+  document.querySelectorAll('[data-style]').forEach(b=>b.classList.toggle('on',b.getAttribute('data-style')===st));
+  renderScenes();
+}
+function toggleLarge(){
+  const on=document.getElementById('book').classList.toggle('large-text');
+  document.getElementById('lgBtn').classList.toggle('on',on);
+}
+function togglePace(){
+  pace=pace<0.85?0.92:0.75;
+  const b=document.getElementById('paceBtn');
+  b.textContent=pace<0.85?'Pace: Calm 0.75×':'Pace: Normal 0.92×';
+  b.classList.toggle('on',pace<0.85);
+}
+function stopSpeech(){
+  if(kTimer){clearInterval(kTimer);kTimer=null;}
+  document.querySelectorAll('.kw.is-spoken').forEach(el=>el.classList.remove('is-spoken'));
+  try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}
+}
+function goPage(n){
+  stopSpeech();
+  idx=Math.max(0,Math.min(pages.length-1,n));
+  pages.forEach((p,i)=>p.classList.toggle('active',i===idx));
+  dots.forEach((d,i)=>d.classList.toggle('on',i===idx));
+  document.getElementById('prevBtn').disabled=idx<=0;
+  const nb=document.getElementById('nextBtn');
+  nb.disabled=idx>=pages.length-1;
+  nb.textContent=idx===pages.length-2?'Try It! Check-In →':'Next page →';
+  document.getElementById('speakBtn').style.display=idx<STORY.sentences.length?'':'none';
+}
 function step(d){goPage(idx+d);}
-function toggleMode(){const b=document.getElementById('book');const on=b.classList.toggle('all-mode');document.getElementById('modeBtn').textContent=on?'Storybook view':'Show all pages';}
-function speakCurrent(){if(!window.speechSynthesis)return;try{window.speechSynthesis.cancel();const t=pages[idx]?.querySelector('.txt')?.textContent||'';const u=new SpeechSynthesisUtterance(t);u.rate=0.92;window.speechSynthesis.speak(u);}catch(e){}}
-window.addEventListener('keydown',e=>{if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);});
-</script></html>`
+function toggleMode(){
+  const b=document.getElementById('book');
+  const on=b.classList.toggle('all-mode');
+  document.getElementById('modeBtn').textContent=on?'Storybook view':'Show all pages';
+}
+function speakCurrent(){
+  stopSpeech();
+  const p=pages[idx];
+  const txtEl=p&&p.querySelector('.txt');
+  if(!txtEl)return;
+  const words=[...txtEl.querySelectorAll('.kw')];
+  const text=STORY.sentences[idx]?STORY.sentences[idx].text:txtEl.textContent;
+  let wi=0,bound=false;
+  if(words.length)words[0].classList.add('is-spoken');
+  kTimer=setInterval(()=>{
+    if(bound)return;
+    wi++;
+    words.forEach((el,i)=>el.classList.toggle('is-spoken',i===wi));
+    if(wi>=words.length)stopSpeech();
+  },Math.max(190,Math.round(330/pace)));
+  if(!window.speechSynthesis)return;
+  try{
+    const toks=String(text).split(/\\s+/).filter(Boolean);
+    const offs=[];let cur=0;
+    toks.forEach(tk=>{const pos=String(text).indexOf(tk,cur);offs.push(pos>=0?pos:cur);cur=(pos>=0?pos:cur)+tk.length;});
+    const u=new SpeechSynthesisUtterance(text);
+    u.rate=pace;u.pitch=1.02;
+    u.onboundary=ev=>{
+      if(typeof ev.charIndex!=='number')return;
+      bound=true;let m=0;
+      for(let i=0;i<offs.length;i++){if(offs[i]<=ev.charIndex)m=i;}
+      words.forEach((el,i)=>el.classList.toggle('is-spoken',i===m));
+    };
+    u.onend=stopSpeech;u.onerror=stopSpeech;
+    window.speechSynthesis.speak(u);
+  }catch(e){}
+}
+function printBook(){
+  if(window.EbaStoryArt&&window.EbaStoryArt.openPrintableBooklet){
+    window.EbaStoryArt.openPrintableBooklet({content:{...STORY,visual_style:curStyle}});
+  }else{window.print();}
+}
+function pickQuiz(oid){
+  const opt=(STORY.comprehension&&STORY.comprehension.options||[]).find(o=>String(o.id)===String(oid));
+  if(!opt)return;
+  compPct=opt.helpful?100:60;
+  document.querySelectorAll('.q-opt').forEach(b=>{
+    b.classList.remove('is-helpful','is-coach');
+    if(b.getAttribute('data-oid')===String(oid))b.classList.add(opt.helpful?'is-helpful':'is-coach');
+  });
+  const fb=document.getElementById('qFb');
+  fb.textContent=opt.feedback||'Great job practicing together!';
+  fb.className='q-fb show '+(opt.helpful?'is-helpful':'is-coach');
+}
+function setRec(r){
+  rec=r;
+  document.querySelectorAll('.rec-btn').forEach(b=>b.classList.toggle('on',b.getAttribute('data-rec')===r));
+}
+async function logHomeRead(){
+  const btn=document.getElementById('logHomeBtn');
+  const st=document.getElementById('homeStatus');
+  btn.disabled=true;btn.textContent='Saving...';
+  try{
+    const res=await fetch('/s/'+encodeURIComponent(STORY_TOKEN)+'/read-log',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({pin:STORY_PIN,comprehension_pct:compPct,receptivity:rec,notes:(document.getElementById('homeNote').value||'').trim()})
+    });
+    const d=await res.json();
+    if(!res.ok)throw new Error(d.error||'Could not save');
+    st.textContent='✓ Home read logged for your BCBA! Total home reads: '+(d.homeReads!=null?d.homeReads:(d.readStats?d.readStats.homeReads:1));
+    btn.textContent='✓ Logged for BCBA';
+  }catch(e){
+    st.style.color='#b51f4a';st.textContent='Could not save home read: '+(e.message||'Try again');
+    btn.disabled=false;btn.textContent='Log Home Read for BCBA →';
+  }
+}
+renderScenes();
+window.addEventListener('keydown',e=>{
+  if(/INPUT|TEXTAREA/.test((document.activeElement&&document.activeElement.tagName)||''))return;
+  if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);
+});
+</script></body></html>`
   };
 }
 
@@ -9076,6 +9459,21 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   ...(ON_VERCEL || PRODUCTION_MODE ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {})
 };
+
+async function readJsonBody(req, maxBytes = 5e6) {
+  if (req.body !== undefined && req.body !== null && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    return { ...req.body };
+  }
+  let raw = typeof req.body === 'string' ? req.body : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '');
+  if (!raw && req.body === undefined) {
+    for await (const ch of req) {
+      raw += ch;
+      if (raw.length > maxBytes) bad(413, 'Too large');
+    }
+  }
+  if (!raw) return {};
+  try { return JSON.parse(raw); } catch { bad(400, 'Invalid JSON body'); }
+}
 
 async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
@@ -9258,7 +9656,37 @@ async function handler(req, res) {
       bad(404, 'Unknown endpoint');
     }
     if (url.pathname.startsWith('/s/')) {
-      const storyTok = url.pathname.slice(3);
+      const restPath = url.pathname.slice(3);
+      if (req.method === 'POST' && restPath.endsWith('/read-log')) {
+        const storyTok = restPath.slice(0, -'/read-log'.length);
+        checkRateLimit(`story_read:${clientIp || 'anon'}:${storyTok}`, 20, 300000);
+        const s = get('SELECT * FROM stories WHERE token=? AND status=\'shared\'', storyTok);
+        if (!s) { res.writeHead(404, { 'Content-Type': 'application/json', ...SECURITY_HEADERS }); return res.end(JSON.stringify({ error: 'Story not found' })); }
+        if (s.expires_at && new Date(s.expires_at).getTime() < Date.now()) { res.writeHead(410, { 'Content-Type': 'application/json', ...SECURITY_HEADERS }); return res.end(JSON.stringify({ error: 'Link expired' })); }
+        const body = await readJsonBody(req, 65536);
+        if (s.access_pin && String((body && body.pin) || '').trim() !== String(s.access_pin).trim()) {
+          checkRateLimit(`story_pin:${clientIp || 'anon'}:${storyTok}`, 10, 300000);
+          res.writeHead(403, { 'Content-Type': 'application/json', ...SECURITY_HEADERS });
+          return res.end(JSON.stringify({ error: 'PIN required' }));
+        }
+        const logs = Array.isArray(parse(s.read_logs)) ? parse(s.read_logs) : [];
+        const rawPct = body && body.comprehension_pct !== undefined && body.comprehension_pct !== null ? Math.max(0, Math.min(100, Math.round(Number(body.comprehension_pct)))) : null;
+        const receptivity = ['Engaged', 'Calm', 'Neutral', 'Needed Break'].includes(body && body.receptivity) ? body.receptivity : 'Engaged';
+        logs.push({
+          id: 'rl_' + crypto.randomBytes(6).toString('hex'),
+          ts: new Date().toISOString(),
+          reader_name: 'Caregiver (Home Link)',
+          reader_role: 'PARENT',
+          setting: 'Home',
+          comprehension_pct: rawPct,
+          receptivity,
+          notes: String((body && body.notes) || '').trim().slice(0, 240)
+        });
+        run('UPDATE stories SET read_logs=? WHERE id=?', JSON.stringify(logs.slice(-60)), s.id);
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return res.end(JSON.stringify({ ok: true, homeReads: logs.filter((l) => l.reader_role === 'PARENT').length }));
+      }
+      const storyTok = restPath;
       const pinParam = url.searchParams.get('pin') || '';
       if (pinParam) {
         checkRateLimit(`story_pin:${clientIp || 'anon'}:${storyTok}`, 10, 300000);
