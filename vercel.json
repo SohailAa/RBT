@@ -5,7 +5,7 @@
     { "src": "public/**", "use": "@vercel/static" }
   ],
   "routes": [
-    { "src": "(?i)^/(?:Clinic_.*Financial_Model.*|facility-model|financial-model)$", "status": 404 },
+    { "src": "^/(?:[Cc]linic_.*[Ff]inancial_[Mm]odel.*|[Ff]acility-[Mm]odel|[Ff]inancial-[Mm]odel)$", "status": 404 },
     {
       "src": "^/robots\\.txt$",
       "dest": "/public/robots.txt",
