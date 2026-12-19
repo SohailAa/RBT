@@ -9,12 +9,12 @@
 
 | # | Requirement | Proof / Evidence | Status |
 |---|---|---|---|
-| 1 | **01 Security Rules** — Parameterized SQL, input bounds, `escJs` XSS hardening, zero secrets in git | Code audit + `test.js` Patches 2, 4, 5 + `.gitignore` & `git log` check | **Verified** |
-| 2 | **02 Login Rules** — Role RBAC, 15-min idle lock, RFC 6238 MFA, instant session revocation, invite-only prod signup | `test.js` (`RBAC`, `HIPAA 2FA/MFA`, `Session Revocation`, `Invite-Only Onboarding`) | **Verified** |
-| 3 | **03 Data Rules** — Strict multi-tenant `clinic_id` isolation, zero-PHI sandbox, PostgreSQL TLS adapter, BAA/MSA/EULA contracts | `test.js` (`Multi-Tenant PHI Isolation`, `Bidirectional Tenant Isolation`, `PostgreSQL Production Adapter`) | **Verified** |
-| 4 | **04 Threat Map** — All 13 cross-clinic IDOR write routes blocked (`403`), double-sign replay blocked (`409`), story PIN rate-limited (`429`), static jail enforced | `test.js` (`Security Audit Patches 1–5`, 100% pass on both SQLite & MemoryDB) | **Verified** |
-| 5 | **Clinical Guardrails** — AI drafts locked behind BCBA sign-off, CMS 8-minute unit rule, BACB 5% supervision radar, recurring schedule conflict/buffer/holiday/auth previews | `test.js` (`Recurring Calendar`, `Session KPI Spec`, `BCBA Co-Sign`) | **Verified** |
-| 6 | **Responsive Web & Mobile QA** — Desktop (`1440px`) and phone (`390px`) layouts verified with zero horizontal clipping or letter-smashing | Impeccable detector + Taste `copy-lint` + real browser screenshot review | **Verified** |
+| 1 | **01 Security Rules** — Parameterized SQL, input bounds, `escJs`/`escJsonAttr` XSS hardening, CSP/security headers, MFA AES-256-GCM encryption at rest, zero hardcoded secrets/models in git or `public/` | Code audit + `test.js` Stage 2A suite + CI Secret & Public-Asset Hygiene Guard | **Verified** |
+| 2 | **02 Login Rules** — Role RBAC, 15-min idle lock, fail-closed revocable 4-part tokens, RFC 6238 MFA with single-use challenge burn & TOTP replay defense, Firebase prod block, invite-only signup | `test.js` (`RBAC`, `HIPAA 2FA/MFA`, `Session Revocation`, `Stage 2A Auth & Session Hardening`) | **Verified** |
+| 3 | **03 Data Rules** — Strict multi-tenant `clinic_id` isolation (incl. per-clinic `schedule_config`), HMAC-signed demo vault with sensitive-table stripping, PostgreSQL TLS adapter, BAA/MSA/EULA contracts | `test.js` (`Multi-Tenant PHI Isolation`, `Stage 2A Signed Vault Integrity`, `PostgreSQL Production Adapter`) | **Verified** |
+| 4 | **04 Threat Map** — All 29 cross-clinic & caseload IDOR write/read routes blocked (`403`), double-sign replay blocked (`409`), RBT `minutes_override` blocked (`403`), POST story PIN + rate-limit (`429`), static jail & default-deny `firestore.rules` | `test.js` (`Security Audit Patches 1–5` + `Stage 2A Regression Suite`, 100% pass on SQLite & MemoryDB) + `firebase deploy --only firestore:rules --dry-run` | **Verified** |
+| 5 | **Clinical Guardrails** — AI drafts locked behind BCBA sign-off, CMS 8-minute unit rule, BACB 5% supervision radar, recurring schedule conflict/buffer/holiday/auth previews, Carol Gray 10.2 Living Social Stories | `test.js` (`Recurring Calendar`, `Session KPI Spec`, `BCBA Co-Sign`, `Living Social Stories`) | **Verified** |
+| 6 | **Responsive Web, Mobile QA & SEO Launch Guard** — Desktop (`1440px`) and phone (`390px`) layouts verified; `robots.txt`, `sitemap.xml`, canonical tags, JSON-LD, and Vercel security headers configured | `seo-launch-guard` audit + `vercel.json` + real browser screenshot review | **Verified** |
 
 ---
 

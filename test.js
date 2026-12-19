@@ -104,8 +104,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok(sv.goals[0].summary.counts.M === 1, 'Model prompt trial recorded');
   ok(sv.goals[0].summary.pct.I === 40, 'summary % independent = 40');
 
-  // End session
-  ok((await r('POST', `/api/sessions/${sid}/end`, { minutes_override: 180 })).j.units === 12, '3h = 12 units');
+  // End session: RBT cannot spoof billable minutes_override (403); BCBA can apply bounded override (1..480)
+  ok((await r('POST', `/api/sessions/${sid}/end`, { minutes_override: 180 })).s === 403, 'RBT blocked from spoofing billable minutes_override (403)');
+  ok((await b('POST', `/api/sessions/${sid}/end`, { minutes_override: 180 })).j.units === 12, '3h = 12 units');
 
   // Note generation with trials AND ABC incidents
   const noteRes = await r('POST', `/api/sessions/${sid}/note/generate`, {});
@@ -1700,14 +1701,32 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   });
   const mfaStep2Ok = await mfaStep2OkRaw.json();
 
-  // Also test single-use recovery code works once and fails on replay
-  const mfaStep2RecRaw = await fetch(base + '/api/auth/mfa/verify', {
+  // Single-use MFA challenge burn: replaying the already-consumed challenge must fail with 401
+  const mfaChallengeReplay = await fetch(base + '/api/auth/mfa/verify', {
     method: 'POST',
     body: JSON.stringify({ mfa_challenge: mfaLoginStep1.mfa_challenge, code: recoveryCodes[0] })
   });
+
+  // Request a fresh MFA challenge -> verify TOTP replay in the same 30s step fails (401), then single-use recovery code works once and fails on replay
+  const mfaLoginStep1b = await fetch(base + '/api/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'elena@sunriseaba.test', password: 'Sunrise!Password2026' })
+  }).then((x) => x.json());
+  const mfaTotpReplay = await fetch(base + '/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_challenge: mfaLoginStep1b.mfa_challenge, code: MFA.generateTotp(mfaSetup.j.secret) })
+  });
+  const mfaStep2RecRaw = await fetch(base + '/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_challenge: mfaLoginStep1b.mfa_challenge, code: recoveryCodes[0] })
+  });
+  const mfaLoginStep1c = await fetch(base + '/api/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'elena@sunriseaba.test', password: 'Sunrise!Password2026' })
+  }).then((x) => x.json());
   const mfaStep2RecReplay = await fetch(base + '/api/auth/mfa/verify', {
     method: 'POST',
-    body: JSON.stringify({ mfa_challenge: mfaLoginStep1.mfa_challenge, code: recoveryCodes[0] })
+    body: JSON.stringify({ mfa_challenge: mfaLoginStep1c.mfa_challenge, code: recoveryCodes[0] })
   });
 
   // Disable MFA cleanly
@@ -1718,11 +1737,13 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      mfaLoginStep1Raw.status === 200 && mfaLoginStep1.mfa_required === true && !mfaLoginStep1Raw.headers.get('set-cookie') &&
      mfaStep2Bad.status === 401 &&
      mfaStep2OkRaw.status === 200 && mfaStep2Ok.ok && Boolean(mfaStep2OkRaw.headers.get('set-cookie')) &&
+     mfaChallengeReplay.status === 401 &&
+     mfaTotpReplay.status === 401 &&
      mfaStep2RecRaw.status === 200 && mfaStep2RecReplay.status === 401 &&
      mfaDisable.s === 200 && mfaDisable.j.enabled === false &&
      MFA.validatePasswordStrength('weak', true).ok === false &&
      MFA.validatePasswordStrength('StrongHipaa!2026', true).ok === true,
-     'HIPAA 2FA / MFA & Password Policy: RFC 6238 TOTP setup, 2-step login challenge, single-use recovery codes, disable flow, and 12-char HIPAA password validation verified');
+     'HIPAA 2FA / MFA & Password Policy: RFC 6238 TOTP setup, single-use MFA challenge burn, TOTP replay defense, single-use recovery codes, disable flow, and 12-char HIPAA password validation verified');
 
   // 7. HIPAA PHI Read Audit Trail & Hardened PIN-Protected Parent Story Share
   await owner2('GET', `/api/clients/${c2ClientId}`);
@@ -2696,6 +2717,136 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      !emojiRegex.test(demoStoryHtml.replace(/data-icon-meta="[^"]*"/g, '').replace(/<script>[\s\S]*?<\/script>/g, '')) &&
      unsafeOnclickFinal === 0,
      'Living Social Stories UI & Art Contract: 10 bespoke gouache plates served as image/jpeg, 100% zero-emoji clinical SVG iconography, Open-Book Spread, Calm Breath Pacer, PECS/Sensory-Calm & zero unsafe onclick verified');
+
+  // --- Stage 2A Comprehensive Security, Multi-Tenant IDOR, Signed Vault, XSS & SEO Regression Suite ---
+  // A. Session Token Hardening (legacy 3-part token & unknown jti fail closed) + Auth Metadata Protection
+  const legacy3PartCookie = `tok=1.${Date.now() + 3600000}.fakesig`;
+  const legacy3PartRes = await fetch(base + '/api/me', { headers: { cookie: legacy3PartCookie } });
+  const fakeJtiCookie = `tok=1.${Date.now() + 3600000}.ses_nonexistent123.fakesig`;
+  const fakeJtiRes = await fetch(base + '/api/me', { headers: { cookie: fakeJtiCookie } });
+  const unauthFbStatus = await fetch(base + '/api/firebase/status');
+  const authedFbStatus = await b('GET', '/api/firebase/status');
+  const unauthHealth = await fetch(base + '/api/health').then((x) => x.json());
+  const xEmailImpersonate = await fetch(base + '/api/me', {
+    headers: { cookie: legacy3PartCookie, 'X-EBA-User-Email': 'owner@eba.test' }
+  });
+  ok(legacy3PartRes.status === 401 &&
+     fakeJtiRes.status === 401 &&
+     unauthFbStatus.status === 401 &&
+     authedFbStatus.s === 200 && !(authedFbStatus.j.config && authedFbStatus.j.config.apiKey) &&
+     unauthHealth.ok === true && !unauthHealth.database &&
+     xEmailImpersonate.status === 401,
+     'Stage 2A Auth & Session Hardening: Legacy 3-part tokens, unknown jti, X-EBA-User-Email impersonation, and unauthenticated /api/firebase/status blocked; API keys & DB name hidden');
+
+  // B. Signed Demo Vault Integrity: tampered/unsigned vaultUser & sync push rejected (403); client snapshot strips sensitive tables & Clinic #2 rows
+  const forgedOwnerVault = await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'fake-owner-stage2a@eba.test',
+      password: 'Password!123',
+      vaultUser: { email: 'fake-owner-stage2a@eba.test', name: 'Fake Owner', role: 'OWNER', pw: 'deadbeef:cafebabe' }
+    })
+  });
+  const tamperedSyncPush = await b('POST', '/api/firebase/sync', {
+    action: 'push',
+    snapshot: { tables: { users: [{ id: 8888, email: 'tampered@eba.test', role: 'OWNER', pw: 'x', clinic_id: 1 }] } }
+  });
+  const cleanPullCheck = await b('POST', '/api/firebase/sync', { action: 'pull' });
+  const pullTables = (cleanPullCheck.j && cleanPullCheck.j.snapshot && cleanPullCheck.j.snapshot.tables) || {};
+  const pullUsers = pullTables.users || [];
+  ok(forgedOwnerVault.status === 403 &&
+     tamperedSyncPush.s === 403 &&
+     Boolean(cleanPullCheck.j && cleanPullCheck.j.snapshot && cleanPullCheck.j.snapshot._vaultHmac) &&
+     !pullTables.user_sessions && !pullTables.staff_invites && !pullTables.audit_logs && !pullTables.clinic_licenses &&
+     pullUsers.every((uRow) => !uRow.mfa_secret && (Number(uRow.clinic_id) || 1) === 1 && uRow.role !== 'SUPER_ADMIN'),
+     'Stage 2A Signed Vault Integrity: Unsigned vaultUser/sync push rejected (403); signed client snapshots strip sensitive tables, MFA secrets, SUPER_ADMIN, and Clinic #2 data');
+
+  // C. Multi-Tenant & Caseload IDOR Hardening (8 previously vulnerable endpoints)
+  const freshUnassignedStaff = await o('POST', '/api/staff', { name: 'Unassigned RBT', email: `unassigned.rbt.${Date.now()}@eba.test`, password: 'password', role: 'RBT' });
+  const rbt2Clinic1 = await login(freshUnassignedStaff.j.email); // Fresh Clinic #1 RBT with 0 client assignments
+  const idorApptCrossClinic = await bcba2('POST', '/api/appointments', { client_id: 1, start: '2027-09-01T09:00', end: '2027-09-01T11:00', setting: 'Clinic' });
+  const idorApptUnassignedRbt = await rbt2Clinic1('POST', '/api/appointments', { client_id: 1, start: '2027-09-01T09:00', end: '2027-09-01T11:00', setting: 'Clinic' });
+  const idorSessionViewRbt = await rbt2Clinic1('GET', `/api/sessions/${sid}`);
+  const idorClient1StillBlocked = await rbt2Clinic1('GET', '/api/clients/1'); // proves sessionView did NOT auto-assign rbt2Clinic1!
+  const idorSignCrossClinic = await bcba2('POST', `/api/sessions/${sid}/note/sign`, { note: 'Cross-clinic hijack' });
+  const idorParentNoteGen = await p('POST', `/api/sessions/${sid}/note/generate`, {});
+  const idorSupCrossClinic = await bcba2('POST', '/api/supervision', { client_id: 1, rbt_id: 4, minutes: 30 });
+  const idorIoaCrossClinic = await bcba2('POST', '/api/supervision/fidelity-ioa', { client_id: 1, rbt_id: 4, fidelity_pct: 100 });
+  const idorRbtGoalPut = await r('PUT', '/api/goals/1', { title: 'RBT unauthorized edit', baseline: 10, target: 90 });
+  const idorFacGetC2 = await bcba2('GET', '/api/facility-model');
+  const idorFacGetRbt = await r('GET', '/api/facility-model');
+  const idorFacPostC2 = await bcba2('POST', '/api/facility-model', { name: 'C2 Hack', config: {} });
+  const idorFacSignupC2 = await bcba2('POST', '/api/facility-signups', { child_name: 'C2 Hack' });
+  const idorFacPatchC2 = await bcba2('PATCH', '/api/facility-signups/1', { enrollment_status: 'committed' });
+  const bcbaOwnedAppt = await b('POST', '/api/appointments', { client_id: 1, user_id: 1, start: '2027-09-12T10:00', end: '2027-09-12T11:00', setting: 'Clinic' });
+  const idorRbtDelOtherStaff = await r('DELETE', `/api/appointments/${bcbaOwnedAppt.j.id}?scope=single`);
+  const idorRbtDelSeries = await r('DELETE', `/api/appointments/${bcbaOwnedAppt.j.id}?scope=all`);
+  await b('DELETE', `/api/appointments/${bcbaOwnedAppt.j.id}?scope=single`);
+
+  // Per-clinic schedule_config isolation (holidays & notifications)
+  const c1IsoHol = await b('POST', '/api/schedule/holidays', { date: '2027-11-25', label: 'Clinic 1 Private Holiday', scope: 'agency' });
+  const c2BundleIso = await bcba2('GET', '/api/schedule/bundle');
+  const c2SeesC1Hol = ((c2BundleIso.j && c2BundleIso.j.config && c2BundleIso.j.config.holidays) || []).some((h) => h.label === 'Clinic 1 Private Holiday');
+  const c2SeesC1Notif = ((c2BundleIso.j && c2BundleIso.j.notifications) || []).some((n) => String(n.message || '').includes('Eleanor'));
+  await b('DELETE', `/api/schedule/holidays/${encodeURIComponent(c1IsoHol.j.holiday.id)}`);
+
+  ok(idorApptCrossClinic.s === 403 &&
+     idorApptUnassignedRbt.s === 403 &&
+     idorSessionViewRbt.s === 403 &&
+     idorClient1StillBlocked.s === 403 &&
+     idorSignCrossClinic.s === 403 &&
+     idorParentNoteGen.s === 403 &&
+     idorSupCrossClinic.s === 403 &&
+     idorIoaCrossClinic.s === 403 &&
+     idorRbtGoalPut.s === 403 &&
+     idorFacGetC2.s === 403 &&
+     idorFacGetRbt.s === 403 &&
+     idorFacPostC2.s === 403 &&
+     idorFacSignupC2.s === 403 &&
+     idorFacPatchC2.s === 403 &&
+     idorRbtDelOtherStaff.s === 403 &&
+     idorRbtDelSeries.s === 403 &&
+     !c2SeesC1Hol && !c2SeesC1Notif,
+     'Stage 2A Multi-Tenant & Caseload IDOR Closure: Blocked all 16 cross-clinic/caseload bypasses (sessionView self-assign, appointments, note/sign, note/generate, supervision, goals, facility-model, RBT delete, and per-clinic schedule_config)');
+
+  // D. Frontend XSS Hardening, CSP/Headers, Story POST PIN, Public Asset Hygiene, Firestore Rules & SEO Check
+  const stage2AppJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  const stage2Rules = fs.readFileSync(path.join(__dirname, 'firestore.rules'), 'utf8');
+  const stage2Vercel = fs.readFileSync(path.join(__dirname, 'vercel.json'), 'utf8');
+  const stage2Website = fs.readFileSync(path.join(__dirname, 'public', 'website.html'), 'utf8');
+  const hasUnsafeJsonOnclick = /JSON\.stringify\([^)]+\)\.replace\(\/"\/g,\s*'&quot;'\)/.test(stage2AppJs) || /onclick='[^']*\$\{JSON\.stringify/.test(stage2AppJs);
+  const storyPostUnlock = await fetch(base + pinStoryShare.j.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'pin=4829'
+  });
+  const storyPostHtml = await storyPostUnlock.text();
+  const blockedModelRoute = await fetch(base + '/facility-model');
+  const robotsRes = await fetch(base + '/robots.txt');
+  const robotsText = await robotsRes.text();
+  const sitemapRes = await fetch(base + '/sitemap.xml');
+  const sitemapText = await sitemapRes.text();
+  const hasPublicModels = fs.readdirSync(path.join(__dirname, 'public')).some((f) => /Clinic_.*Financial_Model/i.test(f));
+  const mfaEncTest = MFA.encryptMfaSecret('JBSWY3DPEHPK3PXP', 'test-wrapping-key-32-bytes-minimum');
+  const mfaDecTest = MFA.decryptMfaSecret(mfaEncTest, 'test-wrapping-key-32-bytes-minimum');
+
+  ok(!hasUnsafeJsonOnclick &&
+     stage2AppJs.includes('const escJsonAttr =') &&
+     !stage2AppJs.includes("headers['X-EBA-User-Email']") &&
+     lockedStoryHtml.includes('method=POST') &&
+     storyPostUnlock.status === 200 && storyPostHtml.includes('LEGO') &&
+     Boolean(storyPostUnlock.headers.get('content-security-policy')) &&
+     Boolean(publicCfgRaw.headers.get('content-security-policy')) &&
+     Boolean(publicCfgRaw.headers.get('permissions-policy')) &&
+     !hasPublicModels && blockedModelRoute.status === 404 &&
+     robotsRes.status === 200 && robotsText.includes('Sitemap:') &&
+     sitemapRes.status === 200 && sitemapText.includes('/website') &&
+     stage2Website.includes('rel="canonical"') && stage2Website.includes('application/ld+json') &&
+     stage2Vercel.includes('Content-Security-Policy') && stage2Vercel.includes('X-Frame-Options') &&
+     !stage2Rules.includes('!isExplicitParent()') && stage2Rules.includes('allow read, write: if false;') &&
+     mfaEncTest.startsWith('enc:v1:') && mfaDecTest === 'JBSWY3DPEHPK3PXP',
+     'Stage 2A XSS, CSP, POST Story PIN, MFA At-Rest Encryption, Firestore Lockdown, Asset Hygiene & SEO Guard Verified');
 
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');

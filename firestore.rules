@@ -2,73 +2,90 @@ rules_version = '2';
 
 // ===============================================================
 // Effective Behavioral Approach (EBA) — ABA Clinical Platform
-// Production Firestore Security Rules (Project: rbt-sepia)
+// Hardened Multi-Tenant HIPAA Firestore Security Rules
+// Project: rbt-sepia-aba
 // ===============================================================
 //
+// IMPORTANT ARCHITECTURE & HIPAA PRODUCTION NOTICE:
+//   HIPAA production deployments run exclusively on Google Cloud Run +
+//   Google Cloud SQL for PostgreSQL (DB_ENGINE === 'postgres',
+//   EBA_PRODUCTION_MODE === '1') under a signed Google Cloud HIPAA BAA,
+//   with database-level append-only triggers on audit_logs.
+//   Cloud Firestore workspace snapshot synchronization is DISABLED in
+//   HIPAA production and exists only as a legacy/sandbox utility.
+//   Accordingly, these rules enforce strict default-deny, zero self-
+//   privilege escalation, strict multi-tenant clinicId isolation, and
+//   hard lockdown of raw workspace table snapshots.
+//
+// ===============================================================
 // Assumed Data Model
 // ===============================================================
 //
 // 1. Collection: users/{userId}
-//    Document ID: Firebase Auth UID or staff identifier
+//    Document ID: Firebase Auth UID
 //    Fields:
-//      - name: string (required, 1..120 chars) - Clinician or caregiver full name
-//      - email: string (required, valid email format, <= 254 chars) - Login email (PII)
-//      - role: string (required, enum: 'OWNER' | 'ADMIN' | 'BCBA' | 'RBT' | 'PARENT')
-//      - updatedAt: timestamp | string (optional, ISO-8601 or Firestore Timestamp)
-//      - createdAt: timestamp | string (optional, immutable on update)
-//      - uid: string (optional, immutable, must match userId)
-//      - id: int | string (optional, immutable internal numeric/string ID)
-//      - updatedBy: string (optional, <= 128 chars)
-//      - status: string (optional, <= 40 chars)
-//      - workspaceId: string (optional, <= 128 chars)
-//      - clinicId: string (optional, <= 128 chars)
+//      - name: string (required, 1..120 chars) - Full name
+//      - displayName: string (optional, 1..120 chars) - Preferred display name
+//      - email: string (required, valid email, <= 254 chars, immutable on self-update) - PII
+//      - role: string (required, enum: 'SUPER_ADMIN' | 'OWNER' | 'ADMIN' | 'BCBA' | 'RBT' | 'PARENT')
+//      - clinicId: string (1..128 chars) | positive int (required for all tenant roles;
+//                  absent/null/0 ONLY for platform 'SUPER_ADMIN')
+//      - active: bool (optional; if present must be true for active access)
+//      - status: string (optional, enum: 'active' | 'invited' | 'inactive' | 'suspended' | 'disabled' | 'revoked')
+//      - uid: string (optional, immutable, must equal userId, <= 128 chars)
+//      - id: int | string (optional, immutable)
+//      - title, credentials: string (optional, 0..120 chars)
+//      - phone: string (optional, 0..40 chars) - PII
+//      - workspaceId: string (optional, 1..128 chars, admin-only)
+//      - createdAt, created_at: timestamp | ISO-8601 string (optional, immutable)
+//      - updatedAt, updated_at, lastLoginAt: timestamp | ISO-8601 string (optional)
+//      - updatedBy, updated_by: string (optional, 1..128 chars)
 //
 // 2. Collection: workspaces/{workspaceId}
-//    Document ID: Workspace / clinic identifier (e.g., 'default', clinic slug)
+//    Document ID: Clinic-scoped workspace identifier (legacy/sandbox sync only; disabled in HIPAA prod)
 //    Fields:
-//      - name: string (optional, 1..200 chars)
-//      - updatedAt: timestamp | string (required if updatedBy absent)
-//      - updatedBy: string (required if updatedAt absent, 1..256 chars)
-//      - createdAt: timestamp | string (optional, immutable on update)
-//      - version: int | number (optional, >= 0)
-//      - status: string (optional, <= 64 chars)
-//      - ownerId: string (optional, immutable on update, <= 128 chars)
+//      - clinicId: string (1..128 chars) | positive int (required for clinic OWNER/ADMIN; immutable)
+//      - name, clinicName: string (optional, 1..200 chars)
+//      - updatedAt / updated_at / updatedBy / updated_by (at least one audit field required)
+//      - createdAt, created_at, syncedAt: timestamp | ISO-8601 string (optional; createdAt immutable)
+//      - id, workspaceId, ownerId, licenseKey, status, version, schemaVersion, tables, autoIds, rowCounts, notes
 //
 // 3. Subcollection: workspaces/{workspaceId}/tables/{tableName}
-//    Document ID: Clinical table name synced by the EBA Cloud Sync Engine:
-//      ('clients', 'goals', 'sessions', 'session_events', 'trials',
-//       'behavior_programs', 'behavior_events', 'abc_logs', 'plans', 'stories',
-//       'appointments', 'authorizations', 'supervision_logs', 'task_analyses',
-//       'fidelity_ioa_logs', 'audit_logs', 'client_assessments',
-//       'assessment_findings', 'smart_goal_drafts', 'users', 'assignments',
-//       'leads', 'facility_models', 'facility_signups', 'clinic_licenses')
-//    Fields:
-//      - rows / items / records: list (optional, <= 10000 items) - Serialized table rows
-//      - data: list | map | string (optional, bounded size) - Snapshot payload
-//      - autoId / count / version: int | number (optional, >= 0)
-//      - tableName / table: string (optional, <= 64 chars)
-//      - checksum: string (optional, <= 128 chars)
-//      - updatedAt: timestamp | string (required if updatedBy absent)
-//      - updatedBy: string (required if updatedAt absent, 1..256 chars)
-//      - createdAt / syncedAt: timestamp | string (optional)
-//      - workspaceId: string (optional, <= 128 chars)
+//    Document ID: Clinical table snapshot name.
+//    Sensitive multi-tenant auth/licensing/audit tables ('users', 'user_sessions',
+//    'clinic_licenses', 'clinics', 'staff_invites', 'audit_logs') are STRICTLY DENIED
+//    from all client-side mutation (create/update/delete) and restricted to SUPER_ADMIN read only.
+//    Non-sensitive clinic tables are restricted to SUPER_ADMIN or same-clinic OWNER/ADMIN
+//    on a clinic-scoped parent workspace doc whose clinicId matches.
 //
 // 4. Collection: clients/{clientId}
 //    Document ID: Client identifier
 //    Fields:
+//      - clinicId: string (1..128 chars) | positive int (required, immutable on update)
 //      - name: string (required, 1..200 chars)
-//      - dob, diagnosis, guardian, school, emergency, insurance: string (optional)
-//      - reinforcers, sensory, triggers, communication, crisis_plan, crisisPlan: string (optional)
-//      - parent_id, parentId: int | string (optional)
-//      - updatedAt, updated_at, createdAt, created_at: timestamp | string (optional)
-//      - updatedBy, updated_by: string (optional, <= 256 chars)
+//      - parentUid: string (optional, 1..128 chars) - Linked PARENT Firebase Auth UID
+//      - assignedRbtIds: list<string> (optional, <= 50 items) - Assigned RBT caseload UIDs
+//      - assignedBcbaIds: list<string> (optional, <= 20 items) - Assigned BCBA UIDs
+//      - dob, diagnosis, guardian, school, emergency, insurance, address, meeting_point, meetingPoint
+//      - reinforcers, sensory, triggers, communication, crisis_plan, crisisPlan, notes, status, workspaceId
+//      - id, clientId, client_id, parent_id, parentId, createdAt, created_at, updatedAt, updated_at, updatedBy, updated_by
 //
-// 5. Subcollections under clients/{clientId}:
-//    - sessions/{sessionId}: Active Session Cockpit & SOAP note records
-//    - session_events/{eventId}: Real-time DTT trial & session cockpit events
-//    - behavior_events/{eventId}: Maladaptive behavior & ABC event logs
-//    - goals/{goalId}: Skill acquisition & program targets
-//    - audit_logs/{logId}: Append-only clinical audit trail (create/read only; never updated/deleted)
+// 5. Subcollections under clients/{clientId} (ALL require parent client existence + matching immutable clinicId):
+//    - sessions/{sessionId}: Active Session Cockpit & SOAP notes (RBT cannot approve/sign/lock or delete; PARENT denied)
+//    - session_events/{eventId}: Real-time DTT trial & session events (RBT can create & undo own events; PARENT denied)
+//    - behavior_events/{eventId}: Maladaptive behavior event logs (RBT can create & edit own; cannot delete; PARENT denied)
+//    - abc_logs/{logId}: Antecedent-Behavior-Consequence incident logs (RBT can create & edit own; cannot delete; PARENT denied)
+//    - goals/{goalId}: Skill acquisition & program targets (BCBA/ADMIN/OWNER/SUPER_ADMIN write; RBT read-only; PARENT denied)
+//    - plans/{planId}: Behavior Intervention Plans / BIPs (BCBA/ADMIN/OWNER/SUPER_ADMIN write; RBT read-only; PARENT denied)
+//    - stories/{storyId}: Caregiver Social Stories (BCBA/ADMIN/OWNER/SUPER_ADMIN write & approve/share;
+//      must start as 'draft' and be 'approved' before 'shared'; PARENT read-only ONLY where status == 'shared')
+//    - appointments/{appointmentId}: Clinical scheduling records (BCBA/ADMIN/OWNER/SUPER_ADMIN write; RBT read-only; PARENT denied)
+//    - audit_logs/{logId}: Append-only clinical audit trail (create only; update/delete ALWAYS false;
+//      readable ONLY by same-clinic OWNER/ADMIN/BCBA or SUPER_ADMIN)
+//
+// 6. Collection: audit_logs/{logId}
+//    Top-level append-only audit trail (create only; update/delete ALWAYS false;
+//    readable ONLY by same-clinic OWNER/ADMIN/BCBA or SUPER_ADMIN).
 //
 // ===============================================================
 
@@ -79,7 +96,7 @@ service cloud.firestore {
     // Standard Helper Functions
     // ===============================================================
 
-    // Check if the user is authenticated
+    // Check if the user is authenticated via Firebase Auth
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -89,15 +106,10 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Check if user is owner based on existing document's uid field
-    function isDocOwner() {
-      return isAuthenticated() && ('uid' in resource.data) && request.auth.uid == resource.data.uid;
-    }
-
-    // Verify UID hasn't been tampered with on create
-    function uidUnchanged() {
+    // Verify uid field matches the expected userId on create
+    function uidUnchanged(expectedUid) {
       return !('uid' in request.resource.data) ||
-        request.resource.data.uid == request.auth.uid;
+        request.resource.data.uid == expectedUid;
     }
 
     // Ensure uid field is not modified on update
@@ -122,7 +134,7 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
-    // Validate string length bounds
+    // Validate string length bounds on incoming document
     function validStringLength(field, minLen, maxLen) {
       return (field in request.resource.data) &&
         request.resource.data[field] is string &&
@@ -137,22 +149,22 @@ service cloud.firestore {
         (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
     }
 
-    // Validate optional non-negative number (if present and non-null, must be int/float >= 0)
+    // Validate optional non-negative number (int or float within [0, maxVal])
     function isValidOptionalNonNegativeNumber(data, field, maxVal) {
       return !(field in data) ||
         data[field] == null ||
         ((data[field] is int || data[field] is float) && data[field] >= 0 && data[field] <= maxVal);
     }
 
-    // Validate optional ID field (int or bounded string)
+    // Validate optional ID field (positive/non-negative int or bounded non-empty string)
     function isValidOptionalId(data, field) {
       return !(field in data) ||
         data[field] == null ||
-        data[field] is int ||
+        (data[field] is int && data[field] >= 0) ||
         (data[field] is string && data[field].size() >= 1 && data[field].size() <= 128);
     }
 
-    // Validate email format and length
+    // Validate email format and RFC length bound
     function isValidEmail(email) {
       return email is string &&
         email.size() >= 3 &&
@@ -173,9 +185,9 @@ service cloud.firestore {
       return (val is timestamp) || isValidDateString(val);
     }
 
-    // Validate optional timestamp or ISO-8601 date string
+    // Validate optional timestamp or ISO-8601 date string (also allows empty string for unset legacy fields)
     function isValidOptionalTime(data, field) {
-      return !(field in data) || data[field] == null || isValidTimeOrString(data[field]);
+      return !(field in data) || data[field] == null || data[field] == '' || isValidTimeOrString(data[field]);
     }
 
     // Validate list type and size bound
@@ -183,81 +195,276 @@ service cloud.firestore {
       return listVal is list && listVal.size() <= maxSize;
     }
 
+    // Validate non-empty tenant clinicId (non-empty string <= 128 chars or positive int > 0)
+    // Rejects null, '', and 0 so missing/platform clinicIds can NEVER accidentally match each other.
+    function isValidTenantClinicId(cid) {
+      return (cid is string && cid.size() >= 1 && cid.size() <= 128) ||
+        (cid is int && cid > 0);
+    }
+
     // ===============================================================
-    // Role-Based Access Control (RBAC) Helpers
+    // Strict Default-Deny Identity, RBAC & Multi-Tenant Helpers
     // ===============================================================
 
-    // Check if the caller holds one of the specified roles via custom token claim or users/{uid} lookup
-    function hasRole(allowedRoles) {
+    function callerDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasCallerDoc() {
+      return isAuthenticated() && exists(callerDocPath());
+    }
+
+    function callerData() {
+      return get(callerDocPath()).data;
+    }
+
+    // Caller MUST have an existing /users/{uid} doc that is not deactivated/suspended/revoked.
+    // Fails closed if active is explicitly false (or any non-true value) or status is disabled.
+    function isActiveCaller() {
+      return hasCallerDoc() &&
+        (!('active' in callerData()) || callerData().active == true) &&
+        (!('status' in callerData()) || !(callerData().status in ['disabled', 'suspended', 'inactive', 'revoked']));
+    }
+
+    // Platform SUPER_ADMIN:
+    // - If /users/{uid} exists: must be active AND have role == 'SUPER_ADMIN' (instant revocation).
+    // - If /users/{uid} does not yet exist: ONLY allowed via server-signed Admin SDK custom claim
+    //   with verified email (impossible for self-registered Firebase Auth strangers to forge).
+    function isSuperAdmin() {
       return isAuthenticated() && (
-        (('role' in request.auth.token) && (request.auth.token.role in allowedRoles)) ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in allowedRoles))
+        (isActiveCaller() && ('role' in callerData()) && callerData().role == 'SUPER_ADMIN') ||
+        (!hasCallerDoc() &&
+         ('role' in request.auth.token) &&
+         request.auth.token.role == 'SUPER_ADMIN' &&
+         request.auth.token.email_verified == true)
       );
     }
 
-    // System Owner check ('OWNER')
-    function isSystemOwner() {
-      return hasRole(['OWNER']);
+    // Strict role lookup against verified active /users/{uid} document ONLY
+    function hasActiveRole(allowedRoles) {
+      return isActiveCaller() &&
+        ('role' in callerData()) &&
+        callerData().role is string &&
+        (callerData().role in allowedRoles);
     }
 
-    // Practice Owner or Administrator check ('OWNER' | 'ADMIN')
-    function isOwnerOrAdmin() {
-      return hasRole(['OWNER', 'ADMIN']);
+    // Verify caller possesses a valid non-empty tenant clinicId on their active /users/{uid} doc
+    function hasValidCallerClinicId() {
+      return isActiveCaller() &&
+        ('clinicId' in callerData()) &&
+        isValidTenantClinicId(callerData().clinicId);
     }
 
-    // Clinical Manager / Supervisor check ('OWNER' | 'ADMIN' | 'BCBA')
-    function isClinicalManager() {
-      return hasRole(['OWNER', 'ADMIN', 'BCBA']);
+    // Strict same-tenant clinicId match (without SUPER_ADMIN bypass)
+    function sameTenantStrict(targetClinicId) {
+      return hasValidCallerClinicId() &&
+        isValidTenantClinicId(targetClinicId) &&
+        callerData().clinicId == targetClinicId;
     }
 
-    // Check if the caller is explicitly assigned the restricted 'PARENT' role
-    function isExplicitParent() {
-      return isAuthenticated() && (
-        (('role' in request.auth.token) && request.auth.token.role == 'PARENT') ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'PARENT')
-      );
+    // Multi-tenant clinicId match (allows platform SUPER_ADMIN or exact same clinicId)
+    function sameClinic(targetClinicId) {
+      return isSuperAdmin() || sameTenantStrict(targetClinicId);
     }
 
-    // Authenticated clinician or EBA Cloud Sync Engine session (excludes restricted PARENT accounts)
+    // Strict default-deny clinician check: requires active /users/{uid} doc with an explicit
+    // staff role in ['SUPER_ADMIN', 'OWNER', 'ADMIN', 'BCBA', 'RBT'] and a valid clinicId.
     function isClinician() {
-      return isAuthenticated() && !isExplicitParent();
-    }
-
-    // Check if a PARENT user is linked to the specified client document data
-    function isParentOfClientData(clientData) {
-      return isAuthenticated() && (
-        (('parentId' in clientData) && clientData.parentId == request.auth.uid) ||
-        (('parent_id' in clientData) && clientData.parent_id == request.auth.uid)
+      return isSuperAdmin() || (
+        hasActiveRole(['OWNER', 'ADMIN', 'BCBA', 'RBT']) &&
+        hasValidCallerClinicId()
       );
     }
 
-    // Check if a PARENT user is linked to the parent client/{clientId} document
-    function isParentOfClient(clientId) {
-      return isAuthenticated() &&
-        exists(/databases/$(database)/documents/clients/$(clientId)) &&
-        isParentOfClientData(get(/databases/$(database)/documents/clients/$(clientId)).data);
+    // Verified active clinician belonging to targetClinicId (or SUPER_ADMIN)
+    function isClinicianInClinic(targetClinicId) {
+      return isClinician() && sameClinic(targetClinicId);
+    }
+
+    // Verified clinic OWNER or ADMIN in targetClinicId (or SUPER_ADMIN)
+    function isClinicAdmin(targetClinicId) {
+      return (isSuperAdmin() || hasActiveRole(['OWNER', 'ADMIN'])) &&
+        sameClinic(targetClinicId);
+    }
+
+    // Verified clinical supervisor/manager ('OWNER' | 'ADMIN' | 'BCBA') in targetClinicId (or SUPER_ADMIN)
+    function isClinicalManagerInClinic(targetClinicId) {
+      return (isSuperAdmin() || hasActiveRole(['OWNER', 'ADMIN', 'BCBA'])) &&
+        sameClinic(targetClinicId);
+    }
+
+    // Verified active RBT in targetClinicId
+    function isRbtInClinic(targetClinicId) {
+      return hasActiveRole(['RBT']) && sameTenantStrict(targetClinicId);
+    }
+
+    // Verified active PARENT in targetClinicId
+    function isParentInClinic(targetClinicId) {
+      return hasActiveRole(['PARENT']) && sameTenantStrict(targetClinicId);
     }
 
     // ===============================================================
-    // Domain Validators (Used in BOTH create and update rules)
+    // Client, Caseload, Parent & Workspace Authorization Helpers
+    // ===============================================================
+
+    function clientDocPath(clientId) {
+      return /databases/$(database)/documents/clients/$(clientId);
+    }
+
+    function clientExists(clientId) {
+      return exists(clientDocPath(clientId));
+    }
+
+    function clientData(clientId) {
+      return get(clientDocPath(clientId)).data;
+    }
+
+    // RBT access requires matching clinicId AND caseload membership whenever assignedRbtIds is present
+    function isRbtAssignedToClientData(cData) {
+      return ('clinicId' in cData) &&
+        isRbtInClinic(cData.clinicId) &&
+        (!('assignedRbtIds' in cData) ||
+         cData.assignedRbtIds == null ||
+         (cData.assignedRbtIds is list && (request.auth.uid in cData.assignedRbtIds)));
+    }
+
+    function isRbtAssignedToClient(clientId) {
+      return clientExists(clientId) && isRbtAssignedToClientData(clientData(clientId));
+    }
+
+    // PARENT access requires active PARENT role, matching clinicId, AND parentUid == request.auth.uid
+    function isParentOfClientData(cData) {
+      return ('clinicId' in cData) &&
+        isParentInClinic(cData.clinicId) &&
+        ('parentUid' in cData) &&
+        cData.parentUid is string &&
+        cData.parentUid == request.auth.uid;
+    }
+
+    function isParentOfClient(clientId) {
+      return clientExists(clientId) && isParentOfClientData(clientData(clientId));
+    }
+
+    // Staff access on /clients/{clientId}
+    function canStaffAccessClientDoc(cData) {
+      return ('clinicId' in cData) && (
+        isClinicalManagerInClinic(cData.clinicId) ||
+        isRbtAssignedToClientData(cData)
+      );
+    }
+
+    // Staff access on any subcollection doc under /clients/{clientId}:
+    // - Enforces parent client doc existence (blocks orphaned subcollection access)
+    // - Enforces subcollection doc clinicId == parent client clinicId (blocks cross-tenant injection)
+    // - Enforces caller belongs to that clinicId (and RBT caseload when assignedRbtIds is present)
+    function canStaffAccessClientSubdoc(clientId, docData) {
+      return clientExists(clientId) &&
+        ('clinicId' in docData) &&
+        ('clinicId' in clientData(clientId)) &&
+        isValidTenantClinicId(docData.clinicId) &&
+        docData.clinicId == clientData(clientId).clinicId &&
+        (
+          isClinicalManagerInClinic(docData.clinicId) ||
+          isRbtAssignedToClientData(clientData(clientId))
+        );
+    }
+
+    // Prevent RBTs from spoofing another user's UID on create
+    function isRbtActorOrUnset(data) {
+      return (!('userId' in data) || data.userId == null || data.userId == request.auth.uid) &&
+        (!('user_id' in data) || data.user_id == null || !(data.user_id is string) || data.user_id == request.auth.uid);
+    }
+
+    // Verify an existing event/log was authored by the calling RBT
+    function isRbtOwnedRecord(data) {
+      return (('userId' in data) && data.userId == request.auth.uid) ||
+        (('user_id' in data) && data.user_id == request.auth.uid);
+    }
+
+    // Role management hierarchy for /users/{userId}:
+    // - Only SUPER_ADMIN can assign/manage SUPER_ADMIN.
+    // - Only SUPER_ADMIN or same-clinic OWNER can assign/manage OWNER.
+    // - Only SUPER_ADMIN or same-clinic OWNER/ADMIN can assign/manage ADMIN/BCBA/RBT/PARENT.
+    function canManageRoleInClinic(targetRole, targetClinicId) {
+      return (targetRole == 'SUPER_ADMIN' && isSuperAdmin()) ||
+        (targetRole == 'OWNER' && (isSuperAdmin() || (hasActiveRole(['OWNER']) && sameTenantStrict(targetClinicId)))) ||
+        (targetRole in ['ADMIN', 'BCBA', 'RBT', 'PARENT'] && isClinicAdmin(targetClinicId));
+    }
+
+    // Workspace parent document helper (clinic-scoped workspace access)
+    function workspaceDocPath(workspaceId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId);
+    }
+
+    function isClinicAdminOfWorkspace(workspaceId) {
+      return exists(workspaceDocPath(workspaceId)) &&
+        ('clinicId' in get(workspaceDocPath(workspaceId)).data) &&
+        isClinicAdmin(get(workspaceDocPath(workspaceId)).data.clinicId);
+    }
+
+    // Clinical workflow helpers (Session Notes & Social Stories)
+    function isSessionNoteSignedOrLocked(data) {
+      return (('note_status' in data) && (data.note_status in ['signed', 'approved', 'locked'])) ||
+        (('noteStatus' in data) && (data.noteStatus in ['signed', 'approved', 'locked']));
+    }
+
+    function isUnapprovedSessionNote(data) {
+      return (!('note_status' in data) || data.note_status == null || (data.note_status in ['none', 'draft', 'pending_approval'])) &&
+        (!('noteStatus' in data) || data.noteStatus == null || (data.noteStatus in ['none', 'draft', 'pending_approval'])) &&
+        (!('signed_by' in data) || data.signed_by == null || data.signed_by == '') &&
+        (!('signedBy' in data) || data.signedBy == null || data.signedBy == '') &&
+        (!('bcba_signed_at' in data) || data.bcba_signed_at == null || data.bcba_signed_at == '') &&
+        (!('bcbaSignedAt' in data) || data.bcbaSignedAt == null || data.bcbaSignedAt == '');
+    }
+
+    function rbtCanUpdateSession(prev, next) {
+      return !isSessionNoteSignedOrLocked(prev) &&
+        isUnapprovedSessionNote(next) &&
+        areImmutableFieldsUnchanged(['signed_by', 'signedBy', 'bcba_signed_at', 'bcbaSignedAt']);
+    }
+
+    function isValidStoryStatusTransition(prevStatus, nextStatus) {
+      return nextStatus == prevStatus ||
+        (prevStatus == 'draft' && (nextStatus in ['approved', 'archived'])) ||
+        (prevStatus == 'approved' && (nextStatus in ['draft', 'shared', 'archived'])) ||
+        (prevStatus == 'shared' && (nextStatus in ['draft', 'approved', 'archived'])) ||
+        (prevStatus == 'archived' && nextStatus == 'draft');
+    }
+
+    function isValidAuditActor(data) {
+      return isSuperAdmin() || (
+        (!('userId' in data) || data.userId == null || data.userId == request.auth.uid) &&
+        (!('user_id' in data) || data.user_id == null || !(data.user_id is string) || data.user_id == request.auth.uid)
+      );
+    }
+
+    // ===============================================================
+    // Domain Validators (Mandatory in BOTH create and update rules)
     // ===============================================================
 
     // 1. Validator for users/{userId}
     function isValidUser(data, userId) {
       let allowedFields = [
-        'id', 'uid', 'name', 'email', 'role', 'title', 'credentials', 'phone',
+        'id', 'uid', 'name', 'displayName', 'email', 'role', 'clinicId',
+        'active', 'status', 'title', 'credentials', 'phone', 'workspaceId',
         'updatedAt', 'updated_at', 'createdAt', 'created_at', 'lastLoginAt',
-        'updatedBy', 'updated_by', 'status', 'workspaceId', 'clinicId'
+        'updatedBy', 'updated_by'
       ];
-      let validRoles = ['OWNER', 'ADMIN', 'BCBA', 'RBT', 'PARENT'];
+      let validRoles = ['SUPER_ADMIN', 'OWNER', 'ADMIN', 'BCBA', 'RBT', 'PARENT'];
+      let validStatuses = ['active', 'invited', 'inactive', 'suspended', 'disabled', 'revoked'];
+      let validClinicForRole = (data.role == 'SUPER_ADMIN')
+        ? (!('clinicId' in data) || data.clinicId == null || data.clinicId == 0)
+        : (('clinicId' in data) && isValidTenantClinicId(data.clinicId));
       return hasRequiredFields(['name', 'email', 'role']) &&
         hasOnlyAllowedFields(allowedFields) &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        validStringLength('name', 1, 120) &&
+        isValidOptionalString(data, 'displayName', 1, 120) &&
         isValidEmail(data.email) &&
         data.role is string && (data.role in validRoles) &&
-        (!('uid' in data) || (data.uid is string && data.uid == userId && data.uid.size() <= 128)) &&
+        validClinicForRole &&
+        (!('active' in data) || data.active is bool) &&
+        (!('status' in data) || data.status == null || (data.status is string && data.status in validStatuses)) &&
+        (!('uid' in data) || (data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128)) &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalString(data, 'title', 0, 120) &&
         isValidOptionalString(data, 'credentials', 0, 120) &&
@@ -269,16 +476,7 @@ service cloud.firestore {
         isValidOptionalTime(data, 'lastLoginAt') &&
         isValidOptionalString(data, 'updatedBy', 1, 128) &&
         isValidOptionalString(data, 'updated_by', 1, 128) &&
-        isValidOptionalString(data, 'status', 1, 40) &&
-        isValidOptionalString(data, 'workspaceId', 1, 128) &&
-        isValidOptionalString(data, 'clinicId', 1, 128);
-    }
-
-    // Verify that role assignment on user creation/update prevents privilege escalation
-    function canAssignUserRole(newRole) {
-      return (newRole == 'OWNER' && isOwnerOrAdmin()) ||
-        (newRole == 'ADMIN' && isOwnerOrAdmin()) ||
-        (newRole in ['BCBA', 'RBT', 'PARENT']);
+        isValidOptionalString(data, 'workspaceId', 1, 128);
     }
 
     // 2. Validator for workspaces/{workspaceId}
@@ -292,13 +490,14 @@ service cloud.firestore {
 
     function isValidWorkspace(data) {
       let allowedFields = [
-        'id', 'workspaceId', 'name', 'clinicName', 'status', 'version', 'schemaVersion',
+        'id', 'workspaceId', 'clinicId', 'name', 'clinicName', 'status', 'version', 'schemaVersion',
         'ownerId', 'licenseKey', 'tables', 'autoIds', 'rowCounts',
         'updatedAt', 'updated_at', 'updatedBy', 'updated_by',
         'createdAt', 'created_at', 'syncedAt', 'notes'
       ];
       return hasOnlyAllowedFields(allowedFields) &&
         hasAuditTimestampOrAuthor(data) &&
+        (!('clinicId' in data) || data.clinicId == null || data.clinicId == 0 || isValidTenantClinicId(data.clinicId)) &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalString(data, 'workspaceId', 1, 128) &&
         isValidOptionalString(data, 'name', 1, 200) &&
@@ -317,30 +516,47 @@ service cloud.firestore {
         isValidOptionalString(data, 'notes', 0, 5000);
     }
 
-    // 3. Validator for workspaces/{workspaceId}/tables/{tableName}
-    function isValidClinicalTableName(tableName) {
-      let allowedTables = [
+    // 3. Validators for workspaces/{workspaceId}/tables/{tableName}
+    // Sensitive auth, session, licensing, invite, tenant, and audit tables are NEVER mutable from clients.
+    function isSensitiveWorkspaceTable(tableName) {
+      return tableName in [
+        'users',
+        'user_sessions',
+        'clinic_licenses',
+        'clinics',
+        'staff_invites',
+        'audit_logs'
+      ];
+    }
+
+    function isValidMutableWorkspaceTable(tableName) {
+      let mutableTables = [
         'clients', 'goals', 'sessions', 'session_events', 'trials',
         'behavior_programs', 'behavior_events', 'abc_logs', 'plans', 'stories',
         'appointments', 'authorizations', 'supervision_logs', 'task_analyses',
-        'fidelity_ioa_logs', 'audit_logs', 'client_assessments',
-        'assessment_findings', 'smart_goal_drafts',
-        'users', 'assignments', 'leads', 'facility_models',
-        'facility_signups', 'clinic_licenses', 'meta', 'sync_state'
+        'fidelity_ioa_logs', 'client_assessments', 'assessment_findings',
+        'smart_goal_drafts', 'assignments', 'leads', 'facility_models',
+        'facility_signups', 'meta', 'sync_state'
       ];
-      return tableName in allowedTables;
+      return tableName in mutableTables;
+    }
+
+    function isValidClinicalTableName(tableName) {
+      return isValidMutableWorkspaceTable(tableName) || isSensitiveWorkspaceTable(tableName);
     }
 
     function isValidWorkspaceTableSnapshot(data, tableName) {
       let allowedFields = [
-        'table', 'tableName', 'workspaceId', 'rows', 'items', 'records', 'data',
+        'table', 'tableName', 'workspaceId', 'clinicId', 'rows', 'items', 'records', 'data',
         'autoId', 'count', 'version', 'checksum',
         'updatedAt', 'updated_at', 'updatedBy', 'updated_by',
         'createdAt', 'created_at', 'syncedAt'
       ];
-      return isValidClinicalTableName(tableName) &&
+      return isValidMutableWorkspaceTable(tableName) &&
+        !isSensitiveWorkspaceTable(tableName) &&
         hasOnlyAllowedFields(allowedFields) &&
         hasAuditTimestampOrAuthor(data) &&
+        (!('clinicId' in data) || data.clinicId == null || data.clinicId == 0 || isValidTenantClinicId(data.clinicId)) &&
         (!('table' in data) || (data.table is string && data.table == tableName)) &&
         (!('tableName' in data) || (data.tableName is string && data.tableName == tableName)) &&
         isValidOptionalString(data, 'workspaceId', 1, 128) &&
@@ -363,14 +579,16 @@ service cloud.firestore {
     // 4. Validator for clients/{clientId}
     function isValidClientRecord(data) {
       let allowedFields = [
-        'id', 'clientId', 'client_id', 'name', 'dob', 'diagnosis', 'guardian',
-        'school', 'emergency', 'insurance', 'reinforcers', 'sensory', 'triggers',
-        'communication', 'crisis_plan', 'crisisPlan', 'parent_id', 'parentId',
+        'id', 'clientId', 'client_id', 'clinicId', 'name', 'dob', 'diagnosis', 'guardian',
+        'school', 'emergency', 'insurance', 'address', 'meeting_point', 'meetingPoint',
+        'reinforcers', 'sensory', 'triggers', 'communication', 'crisis_plan', 'crisisPlan',
+        'parentUid', 'parent_id', 'parentId', 'assignedRbtIds', 'assignedBcbaIds',
         'status', 'workspaceId', 'notes',
         'createdAt', 'created_at', 'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
       ];
-      return hasRequiredFields(['name']) &&
+      return hasRequiredFields(['name', 'clinicId']) &&
         hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalId(data, 'clientId') &&
@@ -381,14 +599,20 @@ service cloud.firestore {
         isValidOptionalString(data, 'school', 0, 200) &&
         isValidOptionalString(data, 'emergency', 0, 300) &&
         isValidOptionalString(data, 'insurance', 0, 300) &&
+        isValidOptionalString(data, 'address', 0, 300) &&
+        isValidOptionalString(data, 'meeting_point', 0, 300) &&
+        isValidOptionalString(data, 'meetingPoint', 0, 300) &&
         isValidOptionalString(data, 'reinforcers', 0, 2000) &&
         isValidOptionalString(data, 'sensory', 0, 2000) &&
         isValidOptionalString(data, 'triggers', 0, 2000) &&
         isValidOptionalString(data, 'communication', 0, 2000) &&
         isValidOptionalString(data, 'crisis_plan', 0, 5000) &&
         isValidOptionalString(data, 'crisisPlan', 0, 5000) &&
+        isValidOptionalString(data, 'parentUid', 1, 128) &&
         isValidOptionalId(data, 'parent_id') &&
         isValidOptionalId(data, 'parentId') &&
+        (!('assignedRbtIds' in data) || data.assignedRbtIds == null || isValidList(data.assignedRbtIds, 50)) &&
+        (!('assignedBcbaIds' in data) || data.assignedBcbaIds == null || isValidList(data.assignedBcbaIds, 20)) &&
         isValidOptionalString(data, 'status', 1, 64) &&
         isValidOptionalString(data, 'workspaceId', 1, 128) &&
         isValidOptionalString(data, 'notes', 0, 5000) &&
@@ -403,7 +627,7 @@ service cloud.firestore {
     // 5. Validator for clients/{clientId}/sessions/{sessionId}
     function isValidSessionRecord(data) {
       let allowedFields = [
-        'id', 'sessionId', 'session_id', 'appointment_id', 'appointmentId',
+        'id', 'sessionId', 'session_id', 'clinicId', 'appointment_id', 'appointmentId',
         'client_id', 'clientId', 'user_id', 'userId', 'rbt_id', 'rbtId',
         'client', 'rbt', 'duration', 'cpt_code', 'cptCode', 'workspaceId', 'notes',
         'start', 'end', 'units', 'note', 'note_status', 'noteStatus',
@@ -411,12 +635,15 @@ service cloud.firestore {
         'rbt_signed_at', 'rbtSignedAt', 'bcba_signed_at', 'bcbaSignedAt',
         'attendance_status', 'attendanceStatus', 'barriers',
         'breaks_count', 'breaksCount', 'break_started_at', 'breakStartedAt',
+        'pauses_count', 'pausesCount', 'pause_started_at', 'pauseStartedAt',
+        'total_break_sec', 'totalBreakSec', 'total_pause_sec', 'totalPauseSec',
         'status', 'createdAt', 'created_at', 'updatedAt', 'updated_at',
         'updatedBy', 'updated_by'
       ];
       let validNoteStatuses = ['none', 'draft', 'pending_approval', 'signed', 'approved', 'rejected', 'locked'];
-      return hasOnlyAllowedFields(allowedFields) &&
-        data.size() >= 1 &&
+      return hasRequiredFields(['clinicId']) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalId(data, 'sessionId') &&
         isValidOptionalId(data, 'session_id') &&
@@ -439,8 +666,8 @@ service cloud.firestore {
         isValidOptionalTime(data, 'end') &&
         isValidOptionalNonNegativeNumber(data, 'units', 1000) &&
         isValidOptionalString(data, 'note', 0, 50000) &&
-        (!('note_status' in data) || (data.note_status is string && data.note_status in validNoteStatuses)) &&
-        (!('noteStatus' in data) || (data.noteStatus is string && data.noteStatus in validNoteStatuses)) &&
+        (!('note_status' in data) || data.note_status == null || (data.note_status is string && data.note_status in validNoteStatuses)) &&
+        (!('noteStatus' in data) || data.noteStatus == null || (data.noteStatus is string && data.noteStatus in validNoteStatuses)) &&
         isValidOptionalString(data, 'signed_by', 0, 200) &&
         isValidOptionalString(data, 'signedBy', 0, 200) &&
         isValidOptionalString(data, 'submitted_by', 0, 200) &&
@@ -456,6 +683,14 @@ service cloud.firestore {
         isValidOptionalNonNegativeNumber(data, 'breaksCount', 1000) &&
         isValidOptionalString(data, 'break_started_at', 0, 64) &&
         isValidOptionalString(data, 'breakStartedAt', 0, 64) &&
+        isValidOptionalNonNegativeNumber(data, 'pauses_count', 1000) &&
+        isValidOptionalNonNegativeNumber(data, 'pausesCount', 1000) &&
+        isValidOptionalString(data, 'pause_started_at', 0, 64) &&
+        isValidOptionalString(data, 'pauseStartedAt', 0, 64) &&
+        isValidOptionalNonNegativeNumber(data, 'total_break_sec', 86400) &&
+        isValidOptionalNonNegativeNumber(data, 'totalBreakSec', 86400) &&
+        isValidOptionalNonNegativeNumber(data, 'total_pause_sec', 86400) &&
+        isValidOptionalNonNegativeNumber(data, 'totalPauseSec', 86400) &&
         isValidOptionalString(data, 'status', 1, 64) &&
         isValidOptionalTime(data, 'createdAt') &&
         isValidOptionalTime(data, 'created_at') &&
@@ -468,16 +703,18 @@ service cloud.firestore {
     // 6. Validator for clients/{clientId}/session_events/{eventId}
     function isValidSessionEvent(data) {
       let allowedFields = [
-        'id', 'eventId', 'event_id', 'client_id', 'clientId',
-        'session_id', 'sessionId', 'goal_id', 'goalId', 'user_id', 'userId',
+        'id', 'eventId', 'event_id', 'clinicId', 'client_id', 'clientId',
+        'session_id', 'sessionId', 'goal_id', 'goalId', 'user_id', 'userId', 'user_name', 'userName',
         'event_type', 'eventType', 'type', 'level', 'prompt_level', 'promptLevel',
         'trial_type', 'trialType', 'response', 'score', 'correct',
-        'elapsed_sec', 'elapsedSec', 'action', 'details', 'workspaceId',
-        'value', 'payload', 'data', 'notes', 'ts', 'timestamp',
+        'elapsed_sec', 'elapsedSec', 'duration_sec', 'durationSec', 'action', 'label', 'details', 'workspaceId',
+        'value', 'value_json', 'valueJson', 'payload', 'data', 'notes',
+        'ts', 'timestamp', 'start_ts', 'startTs', 'end_ts', 'endTs', 'observed_at', 'observedAt', 'recorded_at', 'recordedAt',
         'createdAt', 'created_at', 'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
       ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        data.size() >= 1 &&
+      return hasRequiredFields(['clinicId']) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalId(data, 'eventId') &&
         isValidOptionalId(data, 'event_id') &&
@@ -489,6 +726,8 @@ service cloud.firestore {
         isValidOptionalId(data, 'goalId') &&
         isValidOptionalId(data, 'user_id') &&
         isValidOptionalId(data, 'userId') &&
+        isValidOptionalString(data, 'user_name', 0, 200) &&
+        isValidOptionalString(data, 'userName', 0, 200) &&
         isValidOptionalString(data, 'event_type', 1, 100) &&
         isValidOptionalString(data, 'eventType', 1, 100) &&
         isValidOptionalString(data, 'type', 1, 100) &&
@@ -499,18 +738,31 @@ service cloud.firestore {
         isValidOptionalString(data, 'trialType', 1, 64) &&
         isValidOptionalString(data, 'response', 0, 500) &&
         isValidOptionalNonNegativeNumber(data, 'score', 100000) &&
-        (!('correct' in data) || data.correct == null || data.correct is bool || data.correct is int) &&
+        (!('correct' in data) || data.correct == null || data.correct is bool || (data.correct is int && data.correct >= 0 && data.correct <= 1)) &&
         isValidOptionalNonNegativeNumber(data, 'elapsed_sec', 86400) &&
         isValidOptionalNonNegativeNumber(data, 'elapsedSec', 86400) &&
+        isValidOptionalNonNegativeNumber(data, 'duration_sec', 86400) &&
+        isValidOptionalNonNegativeNumber(data, 'durationSec', 86400) &&
         isValidOptionalString(data, 'action', 0, 120) &&
+        isValidOptionalString(data, 'label', 0, 200) &&
         isValidOptionalString(data, 'details', 0, 5000) &&
         isValidOptionalString(data, 'workspaceId', 1, 128) &&
-        (!('value' in data) || data.value == null || data.value is number || data.value is bool || (data.value is string && data.value.size() <= 2000)) &&
+        (!('value' in data) || data.value == null || ((data.value is int || data.value is float) && data.value >= -1000000 && data.value <= 1000000) || data.value is bool || (data.value is string && data.value.size() <= 2000)) &&
+        isValidOptionalString(data, 'value_json', 0, 10000) &&
+        isValidOptionalString(data, 'valueJson', 0, 10000) &&
         (!('payload' in data) || data.payload == null || (data.payload is map && data.payload.size() <= 100) || (data.payload is string && data.payload.size() <= 10000)) &&
         (!('data' in data) || data.data == null || (data.data is map && data.data.size() <= 100) || (data.data is string && data.data.size() <= 10000)) &&
         isValidOptionalString(data, 'notes', 0, 5000) &&
         isValidOptionalTime(data, 'ts') &&
         isValidOptionalTime(data, 'timestamp') &&
+        isValidOptionalTime(data, 'start_ts') &&
+        isValidOptionalTime(data, 'startTs') &&
+        isValidOptionalTime(data, 'end_ts') &&
+        isValidOptionalTime(data, 'endTs') &&
+        isValidOptionalTime(data, 'observed_at') &&
+        isValidOptionalTime(data, 'observedAt') &&
+        isValidOptionalTime(data, 'recorded_at') &&
+        isValidOptionalTime(data, 'recordedAt') &&
         isValidOptionalTime(data, 'createdAt') &&
         isValidOptionalTime(data, 'created_at') &&
         isValidOptionalTime(data, 'updatedAt') &&
@@ -522,10 +774,12 @@ service cloud.firestore {
     // 7. Validator for clients/{clientId}/behavior_events/{eventId}
     function isValidBehaviorEvent(data) {
       let allowedFields = [
-        'id', 'eventId', 'event_id', 'client_id', 'clientId',
+        'id', 'eventId', 'event_id', 'clinicId', 'client_id', 'clientId',
         'session_id', 'sessionId', 'behavior_id', 'behaviorId',
         'behavior_name', 'behaviorName', 'user_id', 'userId', 'staff', 'workspaceId',
-        'ts', 'timestamp', 'measurement_type', 'measurementType',
+        'ts', 'timestamp', 'start_ts', 'startTs', 'end_ts', 'endTs',
+        'observed_at', 'observedAt', 'recorded_at', 'recordedAt',
+        'measurement_type', 'measurementType',
         'count', 'duration_sec', 'durationSec', 'latency_sec', 'latencySec',
         'irt_sec', 'irtSec', 'interval_total', 'intervalTotal',
         'interval_occurred', 'intervalOccurred', 'intensity',
@@ -536,8 +790,9 @@ service cloud.firestore {
         'definition_snapshot', 'definitionSnapshot',
         'createdAt', 'created_at', 'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
       ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        data.size() >= 1 &&
+      return hasRequiredFields(['clinicId']) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalId(data, 'eventId') &&
         isValidOptionalId(data, 'event_id') &&
@@ -555,6 +810,14 @@ service cloud.firestore {
         isValidOptionalString(data, 'workspaceId', 1, 128) &&
         isValidOptionalTime(data, 'ts') &&
         isValidOptionalTime(data, 'timestamp') &&
+        isValidOptionalTime(data, 'start_ts') &&
+        isValidOptionalTime(data, 'startTs') &&
+        isValidOptionalTime(data, 'end_ts') &&
+        isValidOptionalTime(data, 'endTs') &&
+        isValidOptionalTime(data, 'observed_at') &&
+        isValidOptionalTime(data, 'observedAt') &&
+        isValidOptionalTime(data, 'recorded_at') &&
+        isValidOptionalTime(data, 'recordedAt') &&
         isValidOptionalString(data, 'measurement_type', 1, 64) &&
         isValidOptionalString(data, 'measurementType', 1, 64) &&
         isValidOptionalNonNegativeNumber(data, 'count', 100000) &&
@@ -591,10 +854,73 @@ service cloud.firestore {
         isValidOptionalString(data, 'updated_by', 1, 256);
     }
 
-    // 8. Validator for clients/{clientId}/goals/{goalId}
+    // 8. Validator for clients/{clientId}/abc_logs/{logId}
+    function isValidAbcLog(data) {
+      let allowedFields = [
+        'id', 'logId', 'log_id', 'clinicId', 'client_id', 'clientId',
+        'session_id', 'sessionId', 'user_id', 'userId', 'staff', 'workspaceId',
+        'ts', 'timestamp', 'start_ts', 'startTs', 'end_ts', 'endTs',
+        'observed_at', 'observedAt', 'recorded_at', 'recordedAt',
+        'antecedent', 'behavior', 'consequence',
+        'perceived_function', 'perceivedFunction', 'notes',
+        'setting', 'activity', 'people_present', 'peoplePresent',
+        'intensity', 'duration_sec', 'durationSec',
+        'original_value_json', 'originalValueJson', 'edit_history_json', 'editHistoryJson',
+        'createdAt', 'created_at', 'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
+      ];
+      return hasRequiredFields(['clinicId', 'antecedent', 'behavior']) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
+        data.antecedent is string && data.antecedent.size() >= 1 && data.antecedent.size() <= 2000 &&
+        data.behavior is string && data.behavior.size() >= 1 && data.behavior.size() <= 2000 &&
+        isValidOptionalString(data, 'consequence', 0, 2000) &&
+        isValidOptionalId(data, 'id') &&
+        isValidOptionalId(data, 'logId') &&
+        isValidOptionalId(data, 'log_id') &&
+        isValidOptionalId(data, 'client_id') &&
+        isValidOptionalId(data, 'clientId') &&
+        isValidOptionalId(data, 'session_id') &&
+        isValidOptionalId(data, 'sessionId') &&
+        isValidOptionalId(data, 'user_id') &&
+        isValidOptionalId(data, 'userId') &&
+        isValidOptionalString(data, 'staff', 0, 200) &&
+        isValidOptionalString(data, 'workspaceId', 1, 128) &&
+        isValidOptionalTime(data, 'ts') &&
+        isValidOptionalTime(data, 'timestamp') &&
+        isValidOptionalTime(data, 'start_ts') &&
+        isValidOptionalTime(data, 'startTs') &&
+        isValidOptionalTime(data, 'end_ts') &&
+        isValidOptionalTime(data, 'endTs') &&
+        isValidOptionalTime(data, 'observed_at') &&
+        isValidOptionalTime(data, 'observedAt') &&
+        isValidOptionalTime(data, 'recorded_at') &&
+        isValidOptionalTime(data, 'recordedAt') &&
+        isValidOptionalString(data, 'perceived_function', 0, 100) &&
+        isValidOptionalString(data, 'perceivedFunction', 0, 100) &&
+        isValidOptionalString(data, 'notes', 0, 5000) &&
+        isValidOptionalString(data, 'setting', 0, 200) &&
+        isValidOptionalString(data, 'activity', 0, 200) &&
+        isValidOptionalString(data, 'people_present', 0, 500) &&
+        isValidOptionalString(data, 'peoplePresent', 0, 500) &&
+        isValidOptionalString(data, 'intensity', 0, 100) &&
+        isValidOptionalNonNegativeNumber(data, 'duration_sec', 86400) &&
+        isValidOptionalNonNegativeNumber(data, 'durationSec', 86400) &&
+        isValidOptionalString(data, 'original_value_json', 0, 20000) &&
+        isValidOptionalString(data, 'originalValueJson', 0, 20000) &&
+        isValidOptionalString(data, 'edit_history_json', 0, 20000) &&
+        isValidOptionalString(data, 'editHistoryJson', 0, 20000) &&
+        isValidOptionalTime(data, 'createdAt') &&
+        isValidOptionalTime(data, 'created_at') &&
+        isValidOptionalTime(data, 'updatedAt') &&
+        isValidOptionalTime(data, 'updated_at') &&
+        isValidOptionalString(data, 'updatedBy', 1, 256) &&
+        isValidOptionalString(data, 'updated_by', 1, 256);
+    }
+
+    // 9. Validator for clients/{clientId}/goals/{goalId}
     function isValidGoalRecord(data) {
       let allowedFields = [
-        'id', 'goalId', 'goal_id', 'client_id', 'clientId',
+        'id', 'goalId', 'goal_id', 'clinicId', 'client_id', 'clientId',
         'title', 'baseline', 'target', 'status', 'domain',
         'prompt_strategy', 'promptStrategy', 'scoring_rule', 'scoringRule',
         'mastery_sessions', 'masterySessions',
@@ -609,8 +935,9 @@ service cloud.firestore {
         'configured_prompts', 'configuredPrompts', 'workspaceId', 'notes',
         'createdAt', 'created_at', 'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
       ];
-      return hasRequiredFields(['title']) &&
+      return hasRequiredFields(['title', 'clinicId']) &&
         hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 500 &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalId(data, 'goalId') &&
@@ -646,8 +973,8 @@ service cloud.firestore {
         isValidOptionalId(data, 'linkedFindingId') &&
         isValidOptionalString(data, 'approved_by', 0, 200) &&
         isValidOptionalString(data, 'approvedBy', 0, 200) &&
-        isValidOptionalString(data, 'approved_at', 0, 64) &&
-        isValidOptionalString(data, 'approvedAt', 0, 64) &&
+        isValidOptionalTime(data, 'approved_at') &&
+        isValidOptionalTime(data, 'approvedAt') &&
         isValidOptionalString(data, 'configured_prompts', 0, 100) &&
         isValidOptionalString(data, 'configuredPrompts', 0, 100) &&
         isValidOptionalString(data, 'workspaceId', 1, 128) &&
@@ -660,18 +987,185 @@ service cloud.firestore {
         isValidOptionalString(data, 'updated_by', 1, 256);
     }
 
-    // 9. Validator for append-only audit_logs/{logId}
+    // 10. Validator for clients/{clientId}/plans/{planId} (Behavior Intervention Plans / BIPs)
+    function isValidPlanRecord(data) {
+      let allowedFields = [
+        'id', 'planId', 'plan_id', 'clinicId', 'client_id', 'clientId', 'workspaceId',
+        'behavior', 'data', 'status', 'approved_by', 'approvedBy', 'approved_at', 'approvedAt',
+        'version', 'notes',
+        'createdAt', 'created_at', 'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
+      ];
+      let validStatuses = ['draft', 'pending_approval', 'approved', 'archived'];
+      return hasRequiredFields(['clinicId', 'behavior', 'status']) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
+        data.behavior is string && data.behavior.size() >= 1 && data.behavior.size() <= 500 &&
+        data.status is string && (data.status in validStatuses) &&
+        (!('data' in data) || data.data == null ||
+          (data.data is map && data.data.size() <= 100) ||
+          (data.data is string && data.data.size() <= 100000)) &&
+        isValidOptionalId(data, 'id') &&
+        isValidOptionalId(data, 'planId') &&
+        isValidOptionalId(data, 'plan_id') &&
+        isValidOptionalId(data, 'client_id') &&
+        isValidOptionalId(data, 'clientId') &&
+        isValidOptionalString(data, 'workspaceId', 1, 128) &&
+        isValidOptionalString(data, 'approved_by', 0, 200) &&
+        isValidOptionalString(data, 'approvedBy', 0, 200) &&
+        isValidOptionalTime(data, 'approved_at') &&
+        isValidOptionalTime(data, 'approvedAt') &&
+        isValidOptionalNonNegativeNumber(data, 'version', 10000) &&
+        isValidOptionalString(data, 'notes', 0, 5000) &&
+        isValidOptionalTime(data, 'createdAt') &&
+        isValidOptionalTime(data, 'created_at') &&
+        isValidOptionalTime(data, 'updatedAt') &&
+        isValidOptionalTime(data, 'updated_at') &&
+        isValidOptionalString(data, 'updatedBy', 1, 256) &&
+        isValidOptionalString(data, 'updated_by', 1, 256);
+    }
+
+    // 11. Validator for clients/{clientId}/stories/{storyId} (Caregiver Social Stories)
+    function isValidStoryRecord(data) {
+      let allowedFields = [
+        'id', 'storyId', 'story_id', 'clinicId', 'client_id', 'clientId', 'workspaceId',
+        'title', 'inputs', 'content', 'status',
+        'approved_by', 'approvedBy', 'approved_at', 'approvedAt',
+        'token', 'expires_at', 'expiresAt', 'access_pin', 'accessPin',
+        'read_logs', 'readLogs', 'notes',
+        'createdAt', 'created_at', 'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
+      ];
+      let validStatuses = ['draft', 'approved', 'shared', 'archived'];
+      let hasApprovalAuthor = (
+        (('approved_by' in data) && data.approved_by is string && data.approved_by.size() >= 1 && data.approved_by.size() <= 200) ||
+        (('approvedBy' in data) && data.approvedBy is string && data.approvedBy.size() >= 1 && data.approvedBy.size() <= 200)
+      );
+      return hasRequiredFields(['clinicId', 'status']) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
+        data.status is string && (data.status in validStatuses) &&
+        (!(data.status in ['approved', 'shared']) || hasApprovalAuthor) &&
+        isValidOptionalId(data, 'id') &&
+        isValidOptionalId(data, 'storyId') &&
+        isValidOptionalId(data, 'story_id') &&
+        isValidOptionalId(data, 'client_id') &&
+        isValidOptionalId(data, 'clientId') &&
+        isValidOptionalString(data, 'workspaceId', 1, 128) &&
+        isValidOptionalString(data, 'title', 0, 300) &&
+        (!('inputs' in data) || data.inputs == null ||
+          (data.inputs is map && data.inputs.size() <= 100) ||
+          (data.inputs is string && data.inputs.size() <= 50000)) &&
+        (!('content' in data) || data.content == null ||
+          (data.content is map && data.content.size() <= 100) ||
+          (data.content is string && data.content.size() <= 200000)) &&
+        isValidOptionalString(data, 'approved_by', 0, 200) &&
+        isValidOptionalString(data, 'approvedBy', 0, 200) &&
+        isValidOptionalTime(data, 'approved_at') &&
+        isValidOptionalTime(data, 'approvedAt') &&
+        isValidOptionalString(data, 'token', 0, 128) &&
+        isValidOptionalTime(data, 'expires_at') &&
+        isValidOptionalTime(data, 'expiresAt') &&
+        isValidOptionalString(data, 'access_pin', 0, 16) &&
+        isValidOptionalString(data, 'accessPin', 0, 16) &&
+        (!('read_logs' in data) || data.read_logs == null ||
+          isValidList(data.read_logs, 200) ||
+          (data.read_logs is string && data.read_logs.size() <= 100000)) &&
+        (!('readLogs' in data) || data.readLogs == null ||
+          isValidList(data.readLogs, 200) ||
+          (data.readLogs is string && data.readLogs.size() <= 100000)) &&
+        isValidOptionalString(data, 'notes', 0, 5000) &&
+        isValidOptionalTime(data, 'createdAt') &&
+        isValidOptionalTime(data, 'created_at') &&
+        isValidOptionalTime(data, 'updatedAt') &&
+        isValidOptionalTime(data, 'updated_at') &&
+        isValidOptionalString(data, 'updatedBy', 1, 256) &&
+        isValidOptionalString(data, 'updated_by', 1, 256);
+    }
+
+    // 12. Validator for clients/{clientId}/appointments/{appointmentId}
+    function isValidAppointmentRecord(data) {
+      let allowedFields = [
+        'id', 'appointmentId', 'appointment_id', 'clinicId', 'client_id', 'clientId',
+        'user_id', 'userId', 'rbt_id', 'rbtId', 'bcba_id', 'bcbaId', 'workspaceId',
+        'start', 'end', 'role', 'setting',
+        'bcba_attending', 'bcbaAttending',
+        'bcba_attend_start', 'bcbaAttendStart', 'bcba_attend_end', 'bcbaAttendEnd',
+        'bcba_attend_mode', 'bcbaAttendMode', 'bcba_attend_note', 'bcbaAttendNote',
+        'bcba_confirmed_at', 'bcbaConfirmedAt',
+        'status', 'series_id', 'seriesId', 'series_meta_json', 'seriesMetaJson',
+        'buffer_min', 'bufferMin', 'address', 'location_detail', 'locationDetail',
+        'meeting_point', 'meetingPoint', 'notes',
+        'created_by', 'createdBy', 'createdAt', 'created_at',
+        'updatedAt', 'updated_at', 'updatedBy', 'updated_by'
+      ];
+      let validStatuses = ['scheduled', 'in_progress', 'completed', 'cancelled', 'no_show', 'rescheduled'];
+      return hasRequiredFields(['clinicId', 'start', 'end']) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidTenantClinicId(data.clinicId) &&
+        isValidTimeOrString(data.start) &&
+        isValidTimeOrString(data.end) &&
+        isValidOptionalId(data, 'id') &&
+        isValidOptionalId(data, 'appointmentId') &&
+        isValidOptionalId(data, 'appointment_id') &&
+        isValidOptionalId(data, 'client_id') &&
+        isValidOptionalId(data, 'clientId') &&
+        isValidOptionalId(data, 'user_id') &&
+        isValidOptionalId(data, 'userId') &&
+        isValidOptionalId(data, 'rbt_id') &&
+        isValidOptionalId(data, 'rbtId') &&
+        isValidOptionalId(data, 'bcba_id') &&
+        isValidOptionalId(data, 'bcbaId') &&
+        isValidOptionalString(data, 'workspaceId', 1, 128) &&
+        isValidOptionalString(data, 'role', 0, 40) &&
+        isValidOptionalString(data, 'setting', 0, 120) &&
+        (!('bcba_attending' in data) || data.bcba_attending == null || data.bcba_attending is bool || (data.bcba_attending is int && data.bcba_attending >= 0 && data.bcba_attending <= 1)) &&
+        (!('bcbaAttending' in data) || data.bcbaAttending == null || data.bcbaAttending is bool || (data.bcbaAttending is int && data.bcbaAttending >= 0 && data.bcbaAttending <= 1)) &&
+        isValidOptionalTime(data, 'bcba_attend_start') &&
+        isValidOptionalTime(data, 'bcbaAttendStart') &&
+        isValidOptionalTime(data, 'bcba_attend_end') &&
+        isValidOptionalTime(data, 'bcbaAttendEnd') &&
+        isValidOptionalString(data, 'bcba_attend_mode', 0, 64) &&
+        isValidOptionalString(data, 'bcbaAttendMode', 0, 64) &&
+        isValidOptionalString(data, 'bcba_attend_note', 0, 2000) &&
+        isValidOptionalString(data, 'bcbaAttendNote', 0, 2000) &&
+        isValidOptionalTime(data, 'bcba_confirmed_at') &&
+        isValidOptionalTime(data, 'bcbaConfirmedAt') &&
+        (!('status' in data) || data.status == null || (data.status is string && data.status in validStatuses)) &&
+        isValidOptionalString(data, 'series_id', 0, 128) &&
+        isValidOptionalString(data, 'seriesId', 0, 128) &&
+        isValidOptionalString(data, 'series_meta_json', 0, 10000) &&
+        isValidOptionalString(data, 'seriesMetaJson', 0, 10000) &&
+        isValidOptionalNonNegativeNumber(data, 'buffer_min', 240) &&
+        isValidOptionalNonNegativeNumber(data, 'bufferMin', 240) &&
+        isValidOptionalString(data, 'address', 0, 300) &&
+        isValidOptionalString(data, 'location_detail', 0, 300) &&
+        isValidOptionalString(data, 'locationDetail', 0, 300) &&
+        isValidOptionalString(data, 'meeting_point', 0, 300) &&
+        isValidOptionalString(data, 'meetingPoint', 0, 300) &&
+        isValidOptionalString(data, 'notes', 0, 5000) &&
+        isValidOptionalString(data, 'created_by', 0, 200) &&
+        isValidOptionalString(data, 'createdBy', 0, 200) &&
+        isValidOptionalTime(data, 'createdAt') &&
+        isValidOptionalTime(data, 'created_at') &&
+        isValidOptionalTime(data, 'updatedAt') &&
+        isValidOptionalTime(data, 'updated_at') &&
+        isValidOptionalString(data, 'updatedBy', 1, 256) &&
+        isValidOptionalString(data, 'updated_by', 1, 256);
+    }
+
+    // 13. Validator for append-only audit_logs/{logId}
     function isValidAuditLog(data) {
       let allowedFields = [
-        'id', 'logId', 'log_id', 'ts', 'timestamp',
-        'user_id', 'userId', 'user_name', 'userName', 'role', 'workspaceId',
+        'id', 'logId', 'log_id', 'clinicId', 'ts', 'timestamp',
+        'user_id', 'userId', 'user_name', 'userName', 'role', 'user_role', 'userRole', 'workspaceId',
         'client_id', 'clientId', 'session_id', 'sessionId',
         'entity_type', 'entityType', 'entity_id', 'entityId',
-        'action', 'details', 'ip',
+        'action', 'outcome', 'phi_access', 'phiAccess', 'details', 'ip', 'ip_address', 'user_agent',
         'createdAt', 'created_at', 'updatedBy', 'updated_by'
       ];
-      return hasRequiredFields(['action']) &&
+      let validClinic = isValidTenantClinicId(data.clinicId) || (data.clinicId == 0 && isSuperAdmin());
+      return hasRequiredFields(['action', 'clinicId']) &&
         hasOnlyAllowedFields(allowedFields) &&
+        validClinic &&
         data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
         isValidOptionalId(data, 'id') &&
         isValidOptionalId(data, 'logId') &&
@@ -683,6 +1177,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'user_name', 0, 200) &&
         isValidOptionalString(data, 'userName', 0, 200) &&
         isValidOptionalString(data, 'role', 0, 40) &&
+        isValidOptionalString(data, 'user_role', 0, 40) &&
+        isValidOptionalString(data, 'userRole', 0, 40) &&
         isValidOptionalString(data, 'workspaceId', 1, 128) &&
         isValidOptionalId(data, 'client_id') &&
         isValidOptionalId(data, 'clientId') &&
@@ -692,8 +1188,13 @@ service cloud.firestore {
         isValidOptionalString(data, 'entityType', 0, 100) &&
         isValidOptionalId(data, 'entity_id') &&
         isValidOptionalId(data, 'entityId') &&
+        isValidOptionalString(data, 'outcome', 0, 40) &&
+        (!('phi_access' in data) || data.phi_access == null || data.phi_access is bool || (data.phi_access is int && data.phi_access >= 0 && data.phi_access <= 1)) &&
+        (!('phiAccess' in data) || data.phiAccess == null || data.phiAccess is bool || (data.phiAccess is int && data.phiAccess >= 0 && data.phiAccess <= 1)) &&
         isValidOptionalString(data, 'details', 0, 10000) &&
         isValidOptionalString(data, 'ip', 0, 64) &&
+        isValidOptionalString(data, 'ip_address', 0, 64) &&
+        isValidOptionalString(data, 'user_agent', 0, 512) &&
         isValidOptionalTime(data, 'createdAt') &&
         isValidOptionalTime(data, 'created_at') &&
         isValidOptionalString(data, 'updatedBy', 1, 256) &&
@@ -705,159 +1206,391 @@ service cloud.firestore {
     // ===============================================================
 
     // 1. User Profiles: users/{userId}
+    //    Contains PII (email, phone) and authoritative RBAC/tenant fields (role, clinicId, active).
     match /users/{userId} {
-      // Clinicians and the user themselves can read user profiles; PARENT accounts can only read their own doc
-      allow read: if isOwner(userId) || isClinician();
+      // Users can read only their own profile; SUPER_ADMIN and same-clinic OWNER/ADMIN can manage clinic users.
+      // RBTs, BCBAs, PARENTs, cross-clinic admins, and unprovisioned users cannot read other users' PII.
+      allow read: if isOwner(userId) ||
+        isSuperAdmin() ||
+        (('clinicId' in resource.data) && isClinicAdmin(resource.data.clinicId));
 
-      // A user can create their own profile (without escalating to OWNER/ADMIN unless already authorized),
-      // or an OWNER/ADMIN/BCBA can create staff/user docs (only OWNER/ADMIN can assign OWNER/ADMIN).
+      // Zero self-creation of staff or privileged accounts:
+      // ONLY verified SUPER_ADMIN or same-clinic OWNER/ADMIN may provision /users/{userId} documents.
       allow create: if isAuthenticated() &&
         isValidUser(request.resource.data, userId) &&
-        canAssignUserRole(request.resource.data.role) &&
-        (isOwner(userId) || isClinicalManager());
+        uidUnchanged(userId) &&
+        (
+          isSuperAdmin() ||
+          (('clinicId' in request.resource.data) &&
+           canManageRoleInClinic(request.resource.data.role, request.resource.data.clinicId))
+        );
 
-      // A user can update their own profile (role must remain unchanged unless they are OWNER/ADMIN),
-      // or an OWNER/ADMIN/BCBA can update staff/user docs (non-owners/non-admins cannot escalate role to OWNER/ADMIN,
-      // and a BCBA cannot overwrite an OWNER/ADMIN account).
+      // Profile updates:
+      // - Self-update (active users only): strictly limited to safe non-privileged profile fields;
+      //   role, clinicId, active, status, email, workspaceId, uid, id, createdAt MUST remain unchanged.
+      // - Admin update: ONLY SUPER_ADMIN or same-clinic OWNER/ADMIN (cannot elevate above own role,
+      //   cannot modify SUPER_ADMIN, ADMIN cannot modify OWNER, and clinic admins cannot reassign clinicId).
       allow update: if isAuthenticated() &&
         isValidUser(request.resource.data, userId) &&
         uidNotModified() &&
         areImmutableFieldsUnchanged(['id', 'uid', 'createdAt', 'created_at']) &&
-        canAssignUserRole(request.resource.data.role) &&
         (
-          (isOwner(userId) && (request.resource.data.role == resource.data.role || isOwnerOrAdmin())) ||
-          (isClinicalManager() && (!(resource.data.role in ['OWNER', 'ADMIN']) || isOwnerOrAdmin()))
+          (
+            isOwner(userId) &&
+            isActiveCaller() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'displayName', 'title', 'credentials', 'phone',
+              'updatedAt', 'updated_at', 'lastLoginAt'
+            ]) &&
+            areImmutableFieldsUnchanged([
+              'role', 'clinicId', 'workspaceId', 'active', 'status', 'email',
+              'id', 'uid', 'createdAt', 'created_at', 'updatedBy', 'updated_by'
+            ])
+          ) ||
+          isSuperAdmin() ||
+          (
+            ('clinicId' in resource.data) &&
+            resource.data.role != 'SUPER_ADMIN' &&
+            (resource.data.role != 'OWNER' || hasActiveRole(['OWNER'])) &&
+            areImmutableFieldsUnchanged(['clinicId']) &&
+            canManageRoleInClinic(request.resource.data.role, resource.data.clinicId)
+          )
         );
 
-      // Only OWNER or ADMIN can delete user profiles (cannot delete an OWNER unless caller is OWNER)
-      allow delete: if isOwnerOrAdmin() &&
-        (resource.data.role != 'OWNER' || isSystemOwner());
+      // Only SUPER_ADMIN or same-clinic OWNER/ADMIN can delete user profiles
+      // (clinic ADMIN cannot delete OWNER; clinic admins can never delete SUPER_ADMIN).
+      allow delete: if isSuperAdmin() || (
+        ('clinicId' in resource.data) &&
+        resource.data.role != 'SUPER_ADMIN' &&
+        (resource.data.role != 'OWNER' || hasActiveRole(['OWNER'])) &&
+        isClinicAdmin(resource.data.clinicId)
+      );
     }
 
-    // 2. EBA Cloud Sync Engine Workspaces: workspaces/{workspaceId}
+    // 2. Legacy/Sandbox Cloud Sync Workspaces: workspaces/{workspaceId}
+    //    NOTE: HIPAA production runs exclusively on Google Cloud SQL PostgreSQL (DB_ENGINE=postgres)
+    //    with Firestore workspace sync disabled. Access here is locked down to verified SUPER_ADMIN
+    //    or same-clinic OWNER/ADMIN on clinic-scoped workspaces ONLY.
     match /workspaces/{workspaceId} {
-      allow read: if isClinician();
+      allow read: if isSuperAdmin() ||
+        (('clinicId' in resource.data) && isClinicAdmin(resource.data.clinicId));
 
-      allow create: if isClinician() &&
-        isValidWorkspace(request.resource.data);
+      allow create: if isValidWorkspace(request.resource.data) && (
+        isSuperAdmin() ||
+        (('clinicId' in request.resource.data) && isClinicAdmin(request.resource.data.clinicId))
+      );
 
-      allow update: if isClinician() &&
-        isValidWorkspace(request.resource.data) &&
-        areImmutableFieldsUnchanged(['id', 'ownerId', 'createdAt', 'created_at']);
+      allow update: if isValidWorkspace(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'ownerId', 'clinicId', 'createdAt', 'created_at']) &&
+        (
+          isSuperAdmin() ||
+          (('clinicId' in resource.data) && isClinicAdmin(resource.data.clinicId))
+        );
 
-      allow delete: if isOwnerOrAdmin();
+      allow delete: if isSuperAdmin() ||
+        (('clinicId' in resource.data) && isClinicAdmin(resource.data.clinicId));
 
-      // Workspace Clinical Table Snapshots: workspaces/{workspaceId}/tables/{tableName}
+      // Workspace Table Snapshots: workspaces/{workspaceId}/tables/{tableName}
+      // - Sensitive tables ('users', 'user_sessions', 'clinic_licenses', 'clinics', 'staff_invites', 'audit_logs')
+      //   are ALWAYS denied from client-side mutation (create/update/delete) and restricted to SUPER_ADMIN read only.
+      // - Non-sensitive tables require existing parent workspace + SUPER_ADMIN or matching-clinicId OWNER/ADMIN.
       match /tables/{tableName} {
-        allow read: if isClinician();
+        allow read: if isValidClinicalTableName(tableName) && (
+          isSuperAdmin() ||
+          (
+            !isSensitiveWorkspaceTable(tableName) &&
+            isClinicAdminOfWorkspace(workspaceId) &&
+            (!('clinicId' in resource.data) || sameTenantStrict(resource.data.clinicId))
+          )
+        );
 
-        allow create: if isClinician() &&
-          isValidWorkspaceTableSnapshot(request.resource.data, tableName);
-
-        allow update: if isClinician() &&
+        allow create: if !isSensitiveWorkspaceTable(tableName) &&
           isValidWorkspaceTableSnapshot(request.resource.data, tableName) &&
-          areImmutableFieldsUnchanged(['createdAt', 'created_at']);
+          exists(workspaceDocPath(workspaceId)) &&
+          (
+            isSuperAdmin() ||
+            (
+              isClinicAdminOfWorkspace(workspaceId) &&
+              ('clinicId' in request.resource.data) &&
+              request.resource.data.clinicId == get(workspaceDocPath(workspaceId)).data.clinicId
+            )
+          );
 
-        // Never allow erasing the audit_logs table snapshot; only OWNER/ADMIN can delete other table snapshots
-        allow delete: if isOwnerOrAdmin() && tableName != 'audit_logs';
+        allow update: if !isSensitiveWorkspaceTable(tableName) &&
+          isValidWorkspaceTableSnapshot(request.resource.data, tableName) &&
+          areImmutableFieldsUnchanged(['clinicId', 'table', 'tableName', 'createdAt', 'created_at']) &&
+          exists(workspaceDocPath(workspaceId)) &&
+          (
+            isSuperAdmin() ||
+            (
+              isClinicAdminOfWorkspace(workspaceId) &&
+              ('clinicId' in request.resource.data) &&
+              request.resource.data.clinicId == get(workspaceDocPath(workspaceId)).data.clinicId
+            )
+          );
+
+        allow delete: if !isSensitiveWorkspaceTable(tableName) && (
+          isSuperAdmin() ||
+          isClinicAdminOfWorkspace(workspaceId)
+        );
       }
     }
 
     // 3. Client Records & Clinical Subcollections: clients/{clientId}
+    //    Strict multi-tenant clinicId isolation across parent and ALL subcollections.
     match /clients/{clientId} {
-      // Clinicians can read all client records; parents can read their linked child's record
-      allow read: if isClinician() || isParentOfClientData(resource.data);
+      // Read:
+      // - SUPER_ADMIN or same-clinic OWNER/ADMIN/BCBA
+      // - Same-clinic RBT (restricted to assignedRbtIds caseload when present)
+      // - Same-clinic PARENT strictly where resource.data.parentUid == request.auth.uid
+      allow read: if canStaffAccessClientDoc(resource.data) ||
+        isParentOfClientData(resource.data);
 
-      allow create: if isClinician() &&
-        isValidClientRecord(request.resource.data);
+      // Only SUPER_ADMIN or same-clinic OWNER/ADMIN/BCBA may create, update, or delete clients.
+      // RBTs and PARENTs can never modify or delete client records or caseload assignments.
+      allow create: if isValidClientRecord(request.resource.data) &&
+        isClinicalManagerInClinic(request.resource.data.clinicId);
 
-      allow update: if isClinician() &&
-        isValidClientRecord(request.resource.data) &&
-        areImmutableFieldsUnchanged(['id', 'createdAt', 'created_at']);
+      allow update: if isValidClientRecord(request.resource.data) &&
+        isClinicalManagerInClinic(resource.data.clinicId) &&
+        areImmutableFieldsUnchanged(['id', 'clinicId', 'createdAt', 'created_at']);
 
-      allow delete: if isClinicalManager();
+      allow delete: if ('clinicId' in resource.data) &&
+        isClinicalManagerInClinic(resource.data.clinicId);
 
-      // 3a. Clinical Sessions: clients/{clientId}/sessions/{sessionId}
+      // 3a. Clinical Sessions & SOAP Notes: clients/{clientId}/sessions/{sessionId}
+      //     PARENT: strictly denied.
+      //     RBT: read/create/update unsigned drafts on assigned same-clinic clients;
+      //          NEVER approve/sign/lock notes and NEVER delete sessions.
       match /sessions/{sessionId} {
-        allow read: if isClinician() || isParentOfClient(clientId);
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data);
 
-        allow create: if isClinician() &&
-          isValidSessionRecord(request.resource.data);
+        allow create: if isValidSessionRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          (
+            isClinicalManagerInClinic(request.resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) && isUnapprovedSessionNote(request.resource.data))
+          );
 
-        allow update: if isClinician() &&
-          isValidSessionRecord(request.resource.data) &&
-          areImmutableFieldsUnchanged(['id', 'client_id', 'clientId', 'createdAt', 'created_at']);
+        allow update: if isValidSessionRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'createdAt', 'created_at']) &&
+          (
+            isClinicalManagerInClinic(resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) && rbtCanUpdateSession(resource.data, request.resource.data))
+          );
 
-        allow delete: if isClinicalManager();
+        // RBTs and PARENTs can NEVER delete sessions; signed/locked sessions cannot be deleted by clinic staff
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) && (
+          isSuperAdmin() ||
+          (isClinicalManagerInClinic(resource.data.clinicId) && !isSessionNoteSignedOrLocked(resource.data))
+        );
       }
 
       // 3b. Real-Time Session Cockpit Events: clients/{clientId}/session_events/{eventId}
+      //     PARENT: strictly denied.
+      //     RBT: read/create on assigned same-clinic clients; may edit/undo ONLY their own logged events.
       match /session_events/{eventId} {
-        allow read: if isClinician();
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data);
 
-        allow create: if isClinician() &&
-          isValidSessionEvent(request.resource.data);
+        allow create: if isValidSessionEvent(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          (
+            isClinicalManagerInClinic(request.resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) && isRbtActorOrUnset(request.resource.data))
+          );
 
-        allow update: if isClinician() &&
-          isValidSessionEvent(request.resource.data) &&
-          areImmutableFieldsUnchanged(['id', 'client_id', 'clientId', 'session_id', 'sessionId', 'createdAt', 'created_at']);
+        allow update: if isValidSessionEvent(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'session_id', 'sessionId', 'createdAt', 'created_at']) &&
+          (
+            isClinicalManagerInClinic(resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) &&
+             isRbtOwnedRecord(resource.data) &&
+             areImmutableFieldsUnchanged(['userId', 'user_id']))
+          );
 
-        // Clinicians can delete individual session events to support 1-tap instant trial undo in the Active Session Cockpit
-        allow delete: if isClinician();
+        // Supports 1-tap instant trial undo strictly for the RBT's own event, or clinical manager cleanup
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) && (
+          isClinicalManagerInClinic(resource.data.clinicId) ||
+          (isRbtAssignedToClient(clientId) && isRbtOwnedRecord(resource.data))
+        );
       }
 
-      // 3c. Maladaptive Behavior & ABC Events: clients/{clientId}/behavior_events/{eventId}
+      // 3c. Maladaptive Behavior Events: clients/{clientId}/behavior_events/{eventId}
+      //     PARENT: strictly denied.
+      //     RBT: read/create/edit own events on assigned same-clinic clients; NEVER delete.
       match /behavior_events/{eventId} {
-        allow read: if isClinician();
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data);
 
-        allow create: if isClinician() &&
-          isValidBehaviorEvent(request.resource.data);
+        allow create: if isValidBehaviorEvent(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          (
+            isClinicalManagerInClinic(request.resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) && isRbtActorOrUnset(request.resource.data))
+          );
 
-        allow update: if isClinician() &&
-          isValidBehaviorEvent(request.resource.data) &&
-          areImmutableFieldsUnchanged(['id', 'client_id', 'clientId', 'createdAt', 'created_at']);
+        allow update: if isValidBehaviorEvent(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'createdAt', 'created_at']) &&
+          (
+            isClinicalManagerInClinic(resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) &&
+             isRbtOwnedRecord(resource.data) &&
+             areImmutableFieldsUnchanged(['userId', 'user_id']))
+          );
 
-        allow delete: if isClinician();
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId);
       }
 
-      // 3d. Skill Acquisition Goals: clients/{clientId}/goals/{goalId}
+      // 3d. Antecedent-Behavior-Consequence Logs: clients/{clientId}/abc_logs/{logId}
+      //     PARENT: strictly denied.
+      //     RBT: read/create/edit own logs on assigned same-clinic clients; NEVER delete.
+      match /abc_logs/{logId} {
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data);
+
+        allow create: if isValidAbcLog(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          (
+            isClinicalManagerInClinic(request.resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) && isRbtActorOrUnset(request.resource.data))
+          );
+
+        allow update: if isValidAbcLog(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'createdAt', 'created_at']) &&
+          (
+            isClinicalManagerInClinic(resource.data.clinicId) ||
+            (isRbtAssignedToClient(clientId) &&
+             isRbtOwnedRecord(resource.data) &&
+             areImmutableFieldsUnchanged(['userId', 'user_id']))
+          );
+
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId);
+      }
+
+      // 3e. Skill Acquisition Goals: clients/{clientId}/goals/{goalId}
+      //     PARENT: strictly denied.
+      //     RBT: read-only on assigned same-clinic clients (NEVER create/update/delete goals).
       match /goals/{goalId} {
-        allow read: if isClinician() || isParentOfClient(clientId);
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data);
 
-        allow create: if isClinician() &&
-          isValidGoalRecord(request.resource.data);
+        allow create: if isValidGoalRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          isClinicalManagerInClinic(request.resource.data.clinicId);
 
-        allow update: if isClinician() &&
-          isValidGoalRecord(request.resource.data) &&
-          areImmutableFieldsUnchanged(['id', 'client_id', 'clientId', 'createdAt', 'created_at']);
+        allow update: if isValidGoalRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'createdAt', 'created_at']);
 
-        allow delete: if isClinicalManager();
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId);
       }
 
-      // 3e. Append-Only Clinical Audit Logs: clients/{clientId}/audit_logs/{logId}
+      // 3f. Behavior Intervention Plans (BIPs): clients/{clientId}/plans/{planId}
+      //     PARENT: strictly denied.
+      //     RBT: read-only on assigned same-clinic clients (NEVER create/approve/update/delete BIPs).
+      match /plans/{planId} {
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data);
+
+        allow create: if isValidPlanRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          isClinicalManagerInClinic(request.resource.data.clinicId);
+
+        allow update: if isValidPlanRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'createdAt', 'created_at']);
+
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId);
+      }
+
+      // 3g. Caregiver Social Stories: clients/{clientId}/stories/{storyId}
+      //     PARENT: read-only strictly where status == 'shared', sameClinic, and parentUid == request.auth.uid.
+      //     RBT: read-only on assigned same-clinic clients (NEVER create/approve/share/update/delete stories).
+      //     Clinical Guardrail: stories MUST be created as 'draft' and BCBA-approved before 'shared'.
+      match /stories/{storyId} {
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data) ||
+          (
+            isParentOfClient(clientId) &&
+            ('clinicId' in resource.data) &&
+            ('clinicId' in clientData(clientId)) &&
+            resource.data.clinicId == clientData(clientId).clinicId &&
+            sameTenantStrict(resource.data.clinicId) &&
+            resource.data.status == 'shared'
+          );
+
+        allow create: if isValidStoryRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          isClinicalManagerInClinic(request.resource.data.clinicId) &&
+          request.resource.data.status == 'draft';
+
+        allow update: if isValidStoryRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'createdAt', 'created_at']) &&
+          isValidStoryStatusTransition(resource.data.status, request.resource.data.status);
+
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId);
+      }
+
+      // 3h. Clinical Appointments: clients/{clientId}/appointments/{appointmentId}
+      //     PARENT: strictly denied.
+      //     RBT: read-only on assigned same-clinic clients (NEVER create/update/delete appointments).
+      match /appointments/{appointmentId} {
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data);
+
+        allow create: if isValidAppointmentRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          isClinicalManagerInClinic(request.resource.data.clinicId);
+
+        allow update: if isValidAppointmentRecord(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId) &&
+          areImmutableFieldsUnchanged(['id', 'clinicId', 'client_id', 'clientId', 'createdAt', 'created_at']);
+
+        allow delete: if canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId);
+      }
+
+      // 3i. Append-Only Clinical Audit Logs: clients/{clientId}/audit_logs/{logId}
+      //     Readable ONLY by same-clinic OWNER/ADMIN/BCBA or SUPER_ADMIN.
+      //     Strictly append-only (update/delete ALWAYS false — HIPAA §164.312(b)).
       match /audit_logs/{logId} {
-        allow read: if isClinician();
+        allow read: if canStaffAccessClientSubdoc(clientId, resource.data) &&
+          isClinicalManagerInClinic(resource.data.clinicId);
 
-        allow create: if isClinician() &&
-          isValidAuditLog(request.resource.data);
+        allow create: if isValidAuditLog(request.resource.data) &&
+          canStaffAccessClientSubdoc(clientId, request.resource.data) &&
+          isValidAuditActor(request.resource.data);
 
-        // Append-only: historical audit entries can never be modified or erased
         allow update, delete: if false;
       }
     }
 
-    // Top-level Append-Only Audit Logs: audit_logs/{logId}
+    // 4. Top-Level Append-Only Audit Logs: audit_logs/{logId}
+    //    Readable ONLY by same-clinic OWNER/ADMIN/BCBA or SUPER_ADMIN.
+    //    Strictly append-only (update/delete ALWAYS false — HIPAA §164.312(b)).
     match /audit_logs/{logId} {
-      allow read: if isClinician();
+      allow read: if isSuperAdmin() ||
+        (('clinicId' in resource.data) && isClinicalManagerInClinic(resource.data.clinicId));
 
-      allow create: if isClinician() &&
-        isValidAuditLog(request.resource.data);
+      allow create: if isValidAuditLog(request.resource.data) &&
+        isValidAuditActor(request.resource.data) &&
+        (
+          isSuperAdmin() ||
+          (('clinicId' in request.resource.data) && isClinicianInClinic(request.resource.data.clinicId))
+        );
 
-      // Append-only: historical audit entries can never be modified or erased
       allow update, delete: if false;
     }
 
-    // Default Deny: Explicitly reject all reads and writes to any other path
+    // 5. Explicit Catch-All Default Deny
     match /{document=**} {
       allow read, write: if false;
     }

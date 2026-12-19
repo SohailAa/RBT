@@ -515,26 +515,26 @@ void main() {
   function mountContourCanvas(hostEl, opts) {
     if (!hostEl) return null;
     const o = opts || {};
-    const bg = o.bg || '#f6f5f1';
-    const ink = o.ink || '#191815';
-    const accent = o.accent || '#0f5c5c';
+    const bg = o.bg || '#070b14';
+    const ink = o.ink || '#334155';
+    const accent = o.accent || '#38bdf8';
     return mountWebGLShader(hostEl, CONTOUR_FRAG_BODY, () => ({
       u_kGround: labOf(bg),
-      u_kInk: mixLab(bg, ink, 0.34),
+      u_kInk: mixLab(bg, ink, 0.42),
       u_kIdx: mixLab(ink, accent, 0.72),
-      u_kHigh: mixLab(bg, accent, 0.085),
-      u_kLow: mixLab(bg, ink, 0.03),
+      u_kHigh: mixLab(bg, accent, 0.14),
+      u_kLow: mixLab(bg, ink, 0.08),
       u_off: [4.2, -2.6],
       u_levels: Number(o.levels || 22),
       u_scale: Number(o.scale || 1.55),
-      u_opacity: Number(o.opacity || 0.32),
+      u_opacity: Number(o.opacity || 0.42),
       u_calm: Number(o.calm != null ? o.calm : 0.85),
       u_calmCenter: Array.isArray(o.calmCenter) ? o.calmCenter : [0.5, 0.5]
     }), {
       seed: o.seed || 19,
       maxDpr: 1.5,
       renderScale: 0.9,
-      fallbackCss: 'radial-gradient(circle at 18% 20%, rgba(15,92,92,0.06), transparent 55%)'
+      fallbackCss: 'radial-gradient(ellipse 65% 45% at 50% 0%, rgba(37,99,235,0.16), transparent 70%)'
     });
   }
 
@@ -542,21 +542,21 @@ void main() {
     if (!hostEl) return null;
     const o = opts || {};
     const dark = Boolean(o.dark);
-    const bg = o.bg || (dark ? '#0b3438' : '#f6f5f1');
-    const accent = o.accent || '#0f5c5c';
-    const warm = o.warm || '#d97706';
+    const bg = o.bg || (dark ? '#0b0f19' : '#f7f8fa');
+    const accent = o.accent || '#2563eb';
+    const warm = o.warm || '#38bdf8';
     return mountWebGLShader(hostEl, PAINTERLY_FRAG_BODY, () => {
       if (dark) {
         return {
-          u_skyTop: labOf(mixHex(bg, '#041a20', 0.45)),
+          u_skyTop: labOf(mixHex(bg, '#04070e', 0.45)),
           u_skyMid: labOf(bg),
           u_skyLow: labOf(mixHex(accent, warm, 0.34)),
-          u_glow: labOf(mixHex('#fde68a', accent, 0.35)),
+          u_glow: labOf(mixHex('#93c5fd', accent, 0.35)),
           u_far: labOf(mixHex(bg, accent, 0.42)),
           u_mid: labOf(mixHex(bg, accent, 0.25)),
-          u_nearLit: labOf(mixHex(accent, '#34d399', 0.24)),
-          u_near: labOf(mixHex(bg, '#06262a', 0.45)),
-          u_deep: labOf('#04171c'),
+          u_nearLit: labOf(mixHex(accent, '#38bdf8', 0.24)),
+          u_near: labOf(mixHex(bg, '#070b14', 0.45)),
+          u_deep: labOf('#05080f'),
           u_horizon: Number(o.horizon || 0.46)
         };
       }
@@ -1040,8 +1040,8 @@ void main() {
     if (!ctx) return () => {};
 
     const reduced = isReducedMotion();
-    const dotColor = o.dotColor || 'rgba(134, 239, 222, 0.34)';
-    const streakColor = o.streakColor || 'rgba(153, 246, 228, 0.42)';
+    const dotColor = o.dotColor || 'rgba(56, 189, 248, 0.26)';
+    const streakColor = o.streakColor || 'rgba(96, 165, 250, 0.34)';
     const gridStep = Number(o.gridStep || 6);
 
     let particles = [];
@@ -1352,13 +1352,13 @@ void main() {
     if (!root) return;
     const o = opts || {};
 
-    // 1. Login Topographic Contour Shader (at most 1 WebGL context)
+    // 1. Login Topographic Contour Shader (Obsidian Enterprise Dark, at most 1 WebGL context)
     const contourHost = root.querySelector('[data-fx-contour]');
     if (contourHost) {
       const handle = mountContourCanvas(contourHost, {
-        bg: '#f6f5f1',
-        ink: '#191815',
-        accent: '#0f5c5c',
+        bg: '#070b14',
+        ink: '#334155',
+        accent: '#38bdf8',
         calm: 0.88,
         calmCenter: [0.5, 0.48],
         seed: 23

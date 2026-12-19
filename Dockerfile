@@ -4,16 +4,21 @@ FROM node:24-alpine
 
 ENV NODE_ENV=production \
     EBA_PRODUCTION_MODE=1 \
+    TRUST_PROXY=1 \
     PORT=8080
 
 WORKDIR /app
 
-# Install optional PostgreSQL driver (`pg`) cleanly for Cloud SQL production connectivity
-COPY package.json ./
-RUN npm install --omit=dev --include=optional --no-audit --no-fund \
+# Install optional PostgreSQL driver (`pg`) deterministically when package-lock.json is present
+COPY package*.json ./
+RUN if [ -f package-lock.json ]; then \
+      npm ci --omit=dev --include=optional --no-audit --no-fund; \
+    else \
+      npm install --omit=dev --include=optional --no-audit --no-fund; \
+    fi \
     && npm cache clean --force
 
-# Copy only runtime application code, migrations, and static assets (never test files or local DBs)
+# Copy only runtime application code, migrations, and static assets (never test files, models, or local DBs)
 COPY server.js ./
 COPY lib ./lib
 COPY migrations ./migrations

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#05222a"/>
+      <stop offset="55%" stop-color="#0b4f52"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect x="44" y="44" width="1112" height="542" rx="28" fill="none" stroke="#5eead4" stroke-opacity="0.28" stroke-width="2"/>
+  <text x="96" y="150" fill="#99f6e4" font-family="ui-monospace,monospace" font-size="24" font-weight="600" letter-spacing="3">UNIFIED PEDIATRIC ABA OPERATING SYSTEM</text>
+  <text x="96" y="255" fill="#ffffff" font-family="Georgia,serif" font-size="68" font-weight="700">Effective Behavioral</text>
+  <text x="96" y="335" fill="#ffffff" font-family="Georgia,serif" font-size="68" font-weight="700">Approach</text>
+  <text x="96" y="420" fill="#ccfbf1" font-family="system-ui,sans-serif" font-size="28">1-Tap DTT &amp; NET Sessions · Living Social Stories · BACB 5% Radar · HIPAA-Ready</text>
+  <rect x="96" y="476" width="380" height="58" rx="12" fill="#10b981"/>
+  <text x="286" y="514" text-anchor="middle" fill="#05222a" font-family="system-ui,sans-serif" font-size="24" font-weight="700">One Record. Zero Tab-Juggling.</text>
+</svg>

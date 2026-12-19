@@ -465,7 +465,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                     </td>
                     <td style="padding:10px 12px;font-size:0.77rem">
                       <div class="eba-callout is-info" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
-                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#0f5c5c"><span class="kpi-dot is-pri"></span>Raw Observations</div>
+                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#2563eb"><span class="kpi-dot is-pri"></span>Raw Observations</div>
                         <div style="color:var(--slate-800);margin-top:2px">${esc(row.progressMonitoring?.rawObservations || '')}</div>
                       </div>
                       <div class="eba-callout is-ok" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
@@ -489,7 +489,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                             + Auto-Populate Domain
                           </button>
                         ` : ''}
-                        <button type="button" class="sec" style="padding:5px 8px;font-size:0.72rem" onclick="act.loadSmartGoalPreset(${c.id}, ${JSON.stringify(row.goalStatement).replace(/"/g, '&quot;')}, '${row.goalType}', ${JSON.stringify(row.domain).replace(/"/g, '&quot;')});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">
+                        <button type="button" class="sec" style="padding:5px 8px;font-size:0.72rem" onclick="act.loadSmartGoalPreset(${c.id}, ${escJsonAttr(row.goalStatement)}, '${escJs(row.goalType)}', ${escJsonAttr(row.domain)});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">
                            Customize in Builder
                         </button>
                         ${row.draftId && canApprove && row.goalStatus !== 'approved' ? `
@@ -522,15 +522,15 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
           ${(populatedRows.length ? populatedRows : filteredRows.slice(0, 4)).map(row => {
             const sampleRows = row.measurementPlan?.sampleRows || [];
             return `
-              <div style="border:1px solid #e6e1d6;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 1px 2px rgba(25,24,21,0.03)">
-                <div style="background:#faf8f4;padding:12px 14px;border-bottom:1px solid #ece7dc">
+              <div style="border:1px solid #e4e7ec;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 1px 2px rgba(25,24,21,0.03)">
+                <div style="background:#f8f9fb;padding:12px 14px;border-bottom:1px solid #e4e7ec">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
                     <span class="badge p" style="font-size:0.7rem">${esc(row.instrumentName)} · ${esc(row.domain)}</span>
                     <span class="tag ${row.goalStatus === 'active' || row.goalStatus === 'approved' ? 'approved' : 'draft'}" style="font-size:0.68rem">
                       ${esc(row.progressMonitoring?.clinicianReviewStatus || 'Draft Plan')}
                     </span>
                   </div>
-                  <div style="font-weight:700;color:#191815;font-size:0.92rem;margin-top:5px">
+                  <div style="font-weight:700;color:#090d16;font-size:0.92rem;margin-top:5px">
                     Goal: "${esc(row.goalStatement)}"
                   </div>
                 </div>
@@ -1052,7 +1052,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
         </div>
       </div>
       ${smartGoalDrafts.length ? smartGoalDrafts.map(d => `
-        <div style="background:#ffffff;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px;margin-bottom:10px">
+        <div style="background:#ffffff;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:14px 16px;margin-bottom:10px">
           <div class="flex-between" style="flex-wrap:wrap;gap:8px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span class="tag ${d.status === 'approved' ? 'approved' : 'draft'}">${d.status === 'approved' ? `✓ Approved by ${esc(d.approved_by || 'BCBA')}` : ' Draft (Awaiting BCBA Approval)'}</span>
@@ -1184,7 +1184,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
                 <option value="environmental_support" ${s.priorityStatus === 'environmental_support' ? 'selected' : ''}>Environmental Support</option>
                 <option value="no_action" ${s.priorityStatus === 'no_action' ? 'selected' : ''}>⏸️ No Action</option>
               </select>
-              <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.sendFindingToSmartBuilder(${c.id}, ${s.findingId}, ${JSON.stringify(s.suggestedGoalStatement).replace(/"/g, '&quot;')}, '${esc(s.goalType)}', '${esc(s.domain)}', ${JSON.stringify(s.findingText).replace(/"/g, '&quot;')})">
+              <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.sendFindingToSmartBuilder(${c.id}, ${s.findingId}, ${escJsonAttr(s.suggestedGoalStatement)}, '${escJs(s.goalType)}', '${escJs(s.domain)}', ${escJsonAttr(s.findingText)})">
                  Open in Smart Goal Builder →
               </button>
             </div>
@@ -1458,6 +1458,8 @@ const escJs = (t) => String(t ?? '').replace(/[\\'"`<>&\r\n\u2028\u2029]/g, (m) 
   '\u2028': '\\u2028',
   '\u2029': '\\u2029'
 }[m]));
+// Safe JSON literal serializer for double-quoted HTML event attributes (escapes &, <, >, ", ', U+2028/U+2029 after JSON.stringify)
+const escJsonAttr = (v) => esc(JSON.stringify(v ?? null).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
 const val = (id) => (document.getElementById(id) || {}).value || '';
 const LV = {
   I: { label: 'Independent', code: 'I', icon: '', cls: 'ok' },
@@ -1663,7 +1665,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261214_9';
+const EBA_CLIENT_BUILD = '20261219_1';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -1808,9 +1810,7 @@ async function api(method, url, body) {
   if (localVault && localVault.signature) {
     headers['X-EBA-Vault-Sig'] = localVault.signature;
   }
-  if (me && me.email && vaultEnabled) {
-    headers['X-EBA-User-Email'] = me.email;
-  }
+  // SECURITY: Never send client-controlled X-EBA-User-Email identity headers; authentication uses HttpOnly signed session cookies only.
 
   let payloadObj = body;
   if (isWrite && vaultEnabled && !String(url).includes('/api/firebase/sync') && !String(url).includes('/api/logout')) {
@@ -1941,10 +1941,9 @@ const NAV = {
 const brandEmblem = (cls = '') => `
   <div class="brand-icon ${cls}" title="Effective Behavioral Approach">
     <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <rect x="6" y="6" width="52" height="52" rx="11" stroke="#6ee7b7" stroke-width="1.8" opacity="0.7"/>
-      <path d="M16 33C20 21 26 16 32 16C38 16 44 21 48 33C44 45 38 50 32 50C26 50 20 45 16 33Z" stroke="#38bdf8" stroke-width="2" opacity="0.55"/>
-      <path d="M11 34H21L26 20L34 46L39 30L43 34H53" stroke="#ecfeff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="32" cy="13" r="4.5" fill="#10b981" stroke="#ecfeff" stroke-width="1.5"/>
+      <rect x="6" y="6" width="52" height="52" rx="11" stroke="#38bdf8" stroke-width="1.6" opacity="0.5"/>
+      <path d="M11 34H21L26 20L34 46L39 30L43 34H53" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="32" cy="14" r="4" fill="#38bdf8"/>
     </svg>
   </div>`;
 
@@ -2032,7 +2031,7 @@ function shell(content, route) {
             </div>
           </div>
           ${(!publicAppConfig.productionMode && me.role !== 'SUPER_ADMIN' && (Number(me.clinic_id) || 0) <= 1) ? `
-            <div style="font-size:0.68rem;color:var(--slate-500);font-weight:500;margin-top:2px">Switch demo role</div>
+            <div class="sidebar-role-label">Switch demo role</div>
             <div class="sidebar-role-switcher" style="grid-template-columns: repeat(${publicAppConfig.superAdminDemoVisible ? 5 : 4}, 1fr); gap: 3px;">
               ${publicAppConfig.superAdminDemoVisible ? `<button class="role-switch-btn ${me.role === 'SUPER_ADMIN' ? 'active' : ''}" onclick="act.demoLogin('founder@eba.test')" title="Platform Vendor Super-Admin">SaaS</button>` : ''}
               <button class="role-switch-btn ${me.role === 'OWNER' ? 'active' : ''}" onclick="act.demoLogin('owner@eba.test')">Owner</button>
@@ -2041,9 +2040,9 @@ function shell(content, route) {
               <button class="role-switch-btn ${me.role === 'ADMIN' ? 'active' : ''}" onclick="act.demoLogin('admin@eba.test')">Admin</button>
             </div>
           ` : ''}
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;padding:5px 8px;background:#ffffff;border:1px solid var(--slate-200);border-radius:6px;font-size:0.7rem;color:var(--slate-600)">
+          <div class="sidebar-sync-row">
             <span title="Cloud Vault Sync Active"><span class="pulse-dot"></span>Cloud synced</span>
-            <button type="button" class="sec" style="padding:2px 7px;font-size:0.68rem" onclick="act.manualFirebaseSync()">Save</button>
+            <button type="button" class="sidebar-sync-btn" onclick="act.manualFirebaseSync()">Save</button>
           </div>
           <a class="nav-logout" onclick="act.logout()">Sign out</a>
         </div>
@@ -2120,160 +2119,194 @@ function loginView(err, notice = '') {
 
   return `
   <div class="login-container" data-fx-contour>
-    <div class="login-box">
-      <div class="login-brand">
-        ${brandEmblem('lg')}
-        <div style="min-width:0">
-          <h2 style="margin:0;font-family:var(--font-serif);font-size:1.45rem;font-weight:600;color:var(--slate-900);line-height:1.18">Effective Behavioral Approach</h2>
-          <div style="font-size:0.84rem;color:var(--slate-500);margin-top:4px">
-            Pediatric ABA clinical record and practice studio
+    <div class="login-split">
+      <aside class="login-aside">
+        <div>
+          <div style="display:flex;align-items:center;gap:11px">
+            ${brandEmblem('lg')}
+            <div>
+              <div style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:#ffffff;letter-spacing:-0.02em">Effective Behavioral Approach</div>
+              <div style="font-family:var(--font-mono);font-size:0.68rem;color:#7dd3fc;text-transform:uppercase;letter-spacing:0.06em;margin-top:2px">Unified Behavioral Health Record</div>
+            </div>
           </div>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:0.78rem">
-            <span style="color:var(--slate-500);font-family:var(--font-mono)">${isProd ? 'HIPAA Production · 15m lock' : 'Sandbox · Synthetic demo data'}</span>
-            <a href="/website.html" style="color:var(--primary);font-weight:600;text-decoration:none">Product overview & ROI →</a>
+          <h1 class="login-aside-title">Clinical precision.<br>One enterprise record.</h1>
+          <p class="login-aside-sub">
+            1-tap DTT &amp; NET data collection, recurring multi-clinician scheduling, sequential drive-time payroll, and 1-click CPT 97151–97156 insurance re-authorizations.
+          </p>
+        </div>
+
+        <div class="login-telemetry-grid">
+          <div class="login-telemetry-cell">
+            <div class="login-telemetry-val">8-min CMS</div>
+            <div class="login-telemetry-lbl">AUTOMATED UNIT ENGINE</div>
+          </div>
+          <div class="login-telemetry-cell">
+            <div class="login-telemetry-val">5% BACB</div>
+            <div class="login-telemetry-lbl">SUPERVISION RADAR</div>
+          </div>
+          <div class="login-telemetry-cell">
+            <div class="login-telemetry-val">AES-256</div>
+            <div class="login-telemetry-lbl">MULTI-TENANT HIPAA</div>
+          </div>
+          <div class="login-telemetry-cell">
+            <div class="login-telemetry-val">1-Click</div>
+            <div class="login-telemetry-lbl">RE-AUTH PACKETS</div>
           </div>
         </div>
-      </div>
 
-      ${!isProd ? `
-      <div style="margin-top:18px;margin-bottom:16px">
-        <div style="font-size:0.76rem;font-weight:600;color:var(--slate-500);margin-bottom:6px">Choose a role to enter the demo workspace</div>
-        <div class="demo-pills" style="margin-top:0">
-          ${publicAppConfig && publicAppConfig.superAdminDemoVisible ? `
-          <div class="demo-pill" onclick="act.demoLogin('founder@eba.test')">
-            <div style="display:flex;align-items:center;gap:11px;min-width:0">
-              <span class="role-emblem">HQ</span>
-              <div style="min-width:0">
-                <div style="font-weight:600;color:var(--slate-900)">Platform Super-Admin</div>
-                <div style="font-size:0.76rem;color:var(--slate-500)">Provision pilot clinics, HIPAA audits, BAA vault & CRM</div>
-              </div>
-            </div>
-            <span class="badge">Super Admin</span>
-          </div>
-          ` : ''}
-          <div class="demo-pill" onclick="act.demoLogin('owner@eba.test')">
-            <div style="display:flex;align-items:center;gap:11px;min-width:0">
-              <span class="role-emblem">SJ</span>
-              <div style="min-width:0">
-                <div style="font-weight:600;color:var(--slate-900)">Practice Owner · Sarah Jenkins</div>
-                <div style="font-size:0.76rem;color:var(--slate-500)">Clinic KPIs, 2FA/MFA security, HIPAA BAA & staff invites</div>
-              </div>
-            </div>
-            <span class="badge">Owner</span>
-          </div>
-          <div class="demo-pill" onclick="act.demoLogin('bcba@eba.test')">
-            <div style="display:flex;align-items:center;gap:11px;min-width:0">
-              <span class="role-emblem">DR</span>
-              <div style="min-width:0">
-                <div style="font-weight:600;color:var(--slate-900)">BCBA Supervisor · Dr. Dana Rivera</div>
-                <div style="font-size:0.76rem;color:var(--slate-500)">Monitor client progress, BIPs, supervision & re-auth packets</div>
-              </div>
-            </div>
-            <span class="badge p">BCBA</span>
-          </div>
-          <div class="demo-pill" onclick="act.demoLogin('rbt@eba.test')">
-            <div style="display:flex;align-items:center;gap:11px;min-width:0">
-              <span class="role-emblem">SL</span>
-              <div style="min-width:0">
-                <div style="font-weight:600;color:var(--slate-900)">RBT Therapist · Sam Lee</div>
-                <div style="font-size:0.76rem;color:var(--slate-500)">Opens straight to My Schedule with addresses & BCBA overlap</div>
-              </div>
-            </div>
-            <span class="badge">RBT</span>
-          </div>
-          <div class="demo-pill" onclick="act.demoLogin('admin@eba.test')">
-            <div style="display:flex;align-items:center;gap:11px;min-width:0">
-              <span class="role-emblem">MV</span>
-              <div style="min-width:0">
-                <div style="font-weight:600;color:var(--slate-900)">Administrator · Marcus Vance</div>
-                <div style="font-size:0.76rem;color:var(--slate-500)">Missing notes, incomplete sessions & billing workflows</div>
-              </div>
-            </div>
-            <span class="badge">Admin</span>
-          </div>
-          <div class="demo-pill" onclick="act.demoLogin('parent@eba.test')">
-            <div style="display:flex;align-items:center;gap:11px;min-width:0">
-              <span class="role-emblem">MC</span>
-              <div style="min-width:0">
-                <div style="font-weight:600;color:var(--slate-900)">Parent / Family · Mrs. Carter</div>
-                <div style="font-size:0.76rem;color:var(--slate-500)">View child goals and approved social stories</div>
-              </div>
-            </div>
-            <span class="badge">Parent</span>
+        <div class="login-aside-foot">
+          <span>${isProd ? 'HIPAA PRODUCTION · 15M IDLE LOCK' : 'SANDBOX · ZERO-PHI SYNTHETIC DATA'}</span>
+          <a href="/website.html">Product overview &amp; ROI →</a>
+        </div>
+      </aside>
+
+      <div class="login-box">
+        <div style="margin-bottom:14px">
+          <h2 style="margin:0;font-family:var(--font-display);font-size:1.35rem;font-weight:700;color:var(--slate-900);letter-spacing:-0.03em">Sign in to workspace</h2>
+          <div style="font-size:0.82rem;color:var(--slate-500);margin-top:3px">
+            ${isProd ? 'Authenticate with your verified clinic credentials.' : 'Select a role below to launch the interactive sandbox, or sign in directly.'}
           </div>
         </div>
-      </div>
-      ` : ''}
 
-      <div style="margin-top:14px;background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:12px 14px">
-        <div style="display:flex;gap:8px;margin-bottom:10px">
-          <button type="button" class="${loginAuthTab === 'signin' ? '' : 'sec'}" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="act.setLoginAuthTab('signin')">
-            Sign in with email
-          </button>
-          ${!isProd ? `
-          <button type="button" class="${loginAuthTab === 'register' ? '' : 'sec'}" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="act.setLoginAuthTab('register')">
-            Create clinician account
-          </button>
+        ${!isProd ? `
+        <div style="margin-bottom:14px">
+          <div class="demo-pills" style="margin-top:0">
+            ${publicAppConfig && publicAppConfig.superAdminDemoVisible ? `
+            <div class="demo-pill" onclick="act.demoLogin('founder@eba.test')">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="role-emblem">HQ</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;color:var(--slate-900)">Platform Super-Admin</div>
+                  <div style="font-size:0.74rem;color:var(--slate-500)">Provision pilot clinics, HIPAA audits &amp; CRM</div>
+                </div>
+              </div>
+              <span class="badge">Super Admin</span>
+            </div>
+            ` : ''}
+            <div class="demo-pill" onclick="act.demoLogin('owner@eba.test')">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="role-emblem">SJ</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;color:var(--slate-900)">Practice Owner · Sarah Jenkins</div>
+                  <div style="font-size:0.74rem;color:var(--slate-500)">Revenue KPIs, MFA security, HIPAA BAA &amp; payroll</div>
+                </div>
+              </div>
+              <span class="badge">Owner</span>
+            </div>
+            <div class="demo-pill" onclick="act.demoLogin('bcba@eba.test')">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="role-emblem">DR</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;color:var(--slate-900)">BCBA Supervisor · Dr. Dana Rivera</div>
+                  <div style="font-size:0.74rem;color:var(--slate-500)">Client mastery, BIPs, supervision &amp; re-auth packets</div>
+                </div>
+              </div>
+              <span class="badge p">BCBA</span>
+            </div>
+            <div class="demo-pill" onclick="act.demoLogin('rbt@eba.test')">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="role-emblem">SL</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;color:var(--slate-900)">RBT Therapist · Sam Lee</div>
+                  <div style="font-size:0.74rem;color:var(--slate-500)">My Schedule, sequential drive pay &amp; 1-tap sessions</div>
+                </div>
+              </div>
+              <span class="badge">RBT</span>
+            </div>
+            <div class="demo-pill" onclick="act.demoLogin('admin@eba.test')">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="role-emblem">MV</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;color:var(--slate-900)">Administrator · Marcus Vance</div>
+                  <div style="font-size:0.74rem;color:var(--slate-500)">Missing notes, claims readiness &amp; scheduling</div>
+                </div>
+              </div>
+              <span class="badge">Admin</span>
+            </div>
+            <div class="demo-pill" onclick="act.demoLogin('parent@eba.test')">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="role-emblem">MC</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;color:var(--slate-900)">Parent / Family · Mrs. Carter</div>
+                  <div style="font-size:0.74rem;color:var(--slate-500)">View child goals and approved social stories</div>
+                </div>
+              </div>
+              <span class="badge">Parent</span>
+            </div>
+          </div>
+        </div>
+        ` : ''}
+
+        <div style="margin-top:12px;background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:12px 14px">
+          <div style="display:flex;gap:8px;margin-bottom:10px">
+            <button type="button" class="${loginAuthTab === 'signin' ? '' : 'sec'}" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="act.setLoginAuthTab('signin')">
+              Sign in with email
+            </button>
+            ${!isProd ? `
+            <button type="button" class="${loginAuthTab === 'register' ? '' : 'sec'}" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="act.setLoginAuthTab('register')">
+              Create clinician account
+            </button>
+            ` : `
+            <button type="button" class="sec" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="window.location.href='/website.html#pricing'">
+              Enroll new clinic →
+            </button>
+            `}
+          </div>
+
+          ${loginAuthTab === 'register' && !isProd ? `
+            <div>
+              <div style="font-size:0.76rem;color:var(--slate-600);margin-bottom:8px">
+                Create a clinician sandbox account (to onboard a new clinic, <a href="/website.html#pricing" style="color:var(--accent);font-weight:600">request private HIPAA pilot access →</a>):
+              </div>
+              <label>Full Name &amp; Credentials</label>
+              <input id="reg_name" placeholder="e.g., Jordan Taylor, BCBA" autocomplete="name">
+              <div class="row">
+                <div>
+                  <label>Work Email</label>
+                  <input id="reg_em" placeholder="jordan@clinic.com" autocomplete="email">
+                </div>
+                <div>
+                  <label>Clinical Role</label>
+                  <select id="reg_role">
+                    <option value="BCBA">BCBA Supervisor</option>
+                    <option value="RBT">RBT Therapist</option>
+                    <option value="PARENT">Parent / Caregiver</option>
+                  </select>
+                </div>
+              </div>
+              <label>Password (min 6 characters)</label>
+              <input id="reg_pw" type="password" placeholder="Create password (6+ chars)" autocomplete="new-password">
+              <button style="width:100%;padding:10px;margin-top:8px" class="ok" onclick="act.registerAccount()">Create Account &amp; Sign In</button>
+            </div>
+          ` : loginAuthTab === 'reset' ? `
+            <div>
+              <div style="font-size:0.78rem;color:var(--slate-600);margin-bottom:8px">
+                Enter your account email and we'll send a secure <b>Firebase password reset link</b> to your inbox:
+              </div>
+              <label>Account Email</label>
+              <input id="reset_em" type="email" placeholder="name@practice.com" autocomplete="email">
+              <button style="width:100%;padding:10px;margin-top:8px" class="ok" onclick="act.sendPasswordReset()">Send Password Reset Email</button>
+              <div style="text-align:center;margin-top:8px">
+                <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.setLoginAuthTab('signin')">← Back to Sign In</button>
+              </div>
+            </div>
           ` : `
-          <button type="button" class="sec" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="window.location.href='/website.html#pricing'">
-            Enroll new clinic →
-          </button>
+            <div>
+              <label>Email</label>
+              <input id="em" value="${isProd ? '' : 'bcba@eba.test'}" placeholder="name@practice.com" autocomplete="username">
+              <label>Password</label>
+              <input id="pw" type="password" value="${isProd ? '' : 'password'}" placeholder="Enter your password" autocomplete="current-password">
+              <button style="width:100%;padding:10px;margin-top:10px" data-fx-magnetic onclick="act.login()">Sign In →</button>
+              <div style="text-align:center;margin-top:8px">
+                <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.openPasswordReset()">Forgot password? Reset via email</button>
+              </div>
+            </div>
           `}
         </div>
 
-        ${loginAuthTab === 'register' && !isProd ? `
-          <div>
-            <div style="font-size:0.76rem;color:var(--slate-600);margin-bottom:8px">
-              Create a clinician sandbox account (to onboard a new clinic, <a href="/website.html#pricing" style="color:var(--primary);font-weight:700">request private HIPAA pilot access →</a>):
-            </div>
-            <label>Full Name & Credentials</label>
-            <input id="reg_name" placeholder="e.g., Jordan Taylor, BCBA" autocomplete="name">
-            <div class="row">
-              <div>
-                <label>Work Email</label>
-                <input id="reg_em" placeholder="jordan@clinic.com" autocomplete="email">
-              </div>
-              <div>
-                <label>Clinical Role</label>
-                <select id="reg_role">
-                  <option value="BCBA">BCBA Supervisor</option>
-                  <option value="RBT">RBT Therapist</option>
-                  <option value="PARENT">Parent / Caregiver</option>
-                </select>
-              </div>
-            </div>
-            <label>Password (min 6 characters)</label>
-            <input id="reg_pw" type="password" placeholder="Create password (6+ chars)" autocomplete="new-password">
-            <button style="width:100%;padding:10px;margin-top:8px" class="ok" onclick="act.registerAccount()">Create Account & Sign In</button>
-          </div>
-        ` : loginAuthTab === 'reset' ? `
-          <div>
-            <div style="font-size:0.78rem;color:var(--slate-600);margin-bottom:8px">
-              Enter your account email and we'll send a secure <b>Firebase password reset link</b> to your inbox:
-            </div>
-            <label>Account Email</label>
-            <input id="reset_em" type="email" placeholder="name@practice.com" autocomplete="email">
-            <button style="width:100%;padding:10px;margin-top:8px" class="ok" onclick="act.sendPasswordReset()">Send Password Reset Email</button>
-            <div style="text-align:center;margin-top:8px">
-              <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.setLoginAuthTab('signin')">← Back to Sign In</button>
-            </div>
-          </div>
-        ` : `
-          <div>
-            <label>Email</label>
-            <input id="em" value="${isProd ? '' : 'bcba@eba.test'}" placeholder="name@practice.com" autocomplete="username">
-            <label>Password</label>
-            <input id="pw" type="password" value="${isProd ? '' : 'password'}" placeholder="Enter your password" autocomplete="current-password">
-            <button style="width:100%;padding:10px;margin-top:8px" data-fx-magnetic onclick="act.login()">Sign In</button>
-            <div style="text-align:center;margin-top:8px">
-              <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.openPasswordReset()">Forgot password? Reset via email</button>
-            </div>
-          </div>
-        `}
+        ${notice ? `<div style="text-align:center;margin-top:12px;padding:10px 12px;border-radius:8px;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:0.82rem;font-weight:600">${esc(notice)}</div>` : ''}
+        ${err ? `<div class="err" style="text-align:center;margin-top:12px">${esc(err)}</div>` : ''}
       </div>
-
-      ${notice ? `<div style="text-align:center;margin-top:12px;padding:10px 12px;border-radius:10px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.82rem;font-weight:600">${esc(notice)}</div>` : ''}
-      ${err ? `<div class="err" style="text-align:center;margin-top:12px">${esc(err)}</div>` : ''}
     </div>
   </div>`;
 }
@@ -2339,7 +2372,7 @@ function renderOwnerKpi(d) {
       </div>
       <span class="badge">${prod.filter(p => p.role === 'BCBA').length || 1} Active BCBA(s)</span>
     </div>
-    <div class="kpi-metric-strip" style="margin-bottom:0;box-shadow:none;background:#faf8f4">
+    <div class="kpi-metric-strip" style="margin-bottom:0;box-shadow:none;background:#f8f9fb">
       <div class="kpi-metric-cell is-link" onclick="go('clients')">
         <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Active Caseload & Goals</div>
         <div class="kpi-metric-val">${cap.activeClients}</div>
@@ -2688,7 +2721,7 @@ function renderClientBillingSnapshotsCard(snapshots, sectionTitle = 'Client Bill
     </div>
 
     <!-- Aggregate Billing & Reimbursement Strip -->
-    <div class="kpi-metric-strip" style="margin-bottom:14px;box-shadow:none;background:#faf8f4">
+    <div class="kpi-metric-strip" style="margin-bottom:14px;box-shadow:none;background:#f8f9fb">
       <div class="kpi-metric-cell">
         <div class="kpi-metric-head"><span class="kpi-dot"></span>Total Billed (Auth Cycle)</div>
         <div class="kpi-metric-val" style="font-size:1.38rem">$${totalBilledAll.toLocaleString()}</div>
@@ -2974,7 +3007,7 @@ function renderRbtKpi(d) {
             </div>
           </div>`;
       }).join('') : `
-        <div style="text-align:center;padding:24px 16px;color:#78746a;font-size:0.82rem">
+        <div style="text-align:center;padding:24px 16px;color:#667085;font-size:0.82rem">
           No sessions scheduled for ${esc(activeDayLabel)}. Select another day above or tap <b>+ Book</b>.
         </div>`}
     </div>
@@ -3010,20 +3043,20 @@ function renderRbtKpi(d) {
       <h3 style="margin:0 0 2px">Data Collection Requirements</h3>
       <p style="margin:0 0 12px;font-size:0.83rem;color:var(--slate-500)">Trials and step-by-step routines required during today's sessions.</p>
 
-      <div style="background:#faf8f4;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #ece7dc;margin-bottom:14px">
+      <div style="background:#f8f9fb;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #e4e7ec;margin-bottom:14px">
         <div class="flex-between" style="font-size:0.83rem;margin-bottom:6px">
           <span style="color:#57534e">Trial pace (${reqs.requiredTrialsPerSession || 25} per session)</span>
           <b style="font-variant-numeric:tabular-nums">${reqs.completedTrialsToday || 0} / ${trialTarget} logged</b>
         </div>
         <div class="bar" style="height:6px">
-          <div style="width:${Math.min(100, Math.round(((reqs.completedTrialsToday || 0) / Math.max(1, trialTarget)) * 100))}%;background:#0f5c5c"></div>
+          <div style="width:${Math.min(100, Math.round(((reqs.completedTrialsToday || 0) / Math.max(1, trialTarget)) * 100))}%;background:#2563eb"></div>
         </div>
       </div>
 
       <div style="font-size:0.78rem;font-weight:600;color:#57534e;margin-bottom:8px">Task analysis routines</div>
       ${(reqs.taskAnalyses && reqs.taskAnalyses.length) ? reqs.taskAnalyses.map(ta => `
-        <div style="padding:10px 12px;background:#faf8f4;border-radius:8px;border:1px solid #ece7dc;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.84rem">
-          <span><b>${esc(ta.title)}</b> <span style="color:#78746a">· ${esc(ta.clientName)}</span></span>
+        <div style="padding:10px 12px;background:#f8f9fb;border-radius:8px;border:1px solid #e4e7ec;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.84rem">
+          <span><b>${esc(ta.title)}</b> <span style="color:#667085">· ${esc(ta.clientName)}</span></span>
           <span class="rbt-sched-status"><span class="kpi-dot is-ok"></span>Active</span>
         </div>
       `).join('') : '<p style="color:var(--slate-500);font-size:0.83rem">No task analysis routines pending.</p>'}
@@ -3033,10 +3066,10 @@ function renderRbtKpi(d) {
       <h3 style="margin:0 0 2px">Training & Supervision Progress</h3>
       <p style="margin:0 0 12px;font-size:0.83rem;color:var(--slate-500)">Monthly BACB 5% supervision hours and latest supervisor observation.</p>
 
-      <div style="background:#faf8f4;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #ece7dc;margin-bottom:14px">
+      <div style="background:#f8f9fb;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #e4e7ec;margin-bottom:14px">
         <div class="flex-between" style="font-size:0.83rem;margin-bottom:6px">
-          <span style="color:#57534e">Direct hours: <b style="color:#191815">${train.directHours || 0}h</b></span>
-          <span style="color:#57534e">Supervised: <b style="color:#191815">${train.supervisionHours || 0}h (${train.personalSupPct || 0}%)</b></span>
+          <span style="color:#57534e">Direct hours: <b style="color:#090d16">${train.directHours || 0}h</b></span>
+          <span style="color:#57534e">Supervised: <b style="color:#090d16">${train.supervisionHours || 0}h (${train.personalSupPct || 0}%)</b></span>
         </div>
         <div class="bar" style="height:6px">
           <div style="width:${Math.min(100, Math.round(((train.personalSupPct || 0) / 5) * 100))}%;background:${train.compliant ? '#15803d' : '#b45309'}"></div>
@@ -3044,8 +3077,8 @@ function renderRbtKpi(d) {
       </div>
 
       <div class="rbt-editorial-quote">
-        <div style="font-size:0.74rem;font-weight:600;color:#6b6860">Latest BCBA observation note</div>
-        <p style="margin:5px 0 0;font-size:0.86rem;line-height:1.5;color:#191815">
+        <div style="font-size:0.74rem;font-weight:600;color:#667085">Latest BCBA observation note</div>
+        <p style="margin:5px 0 0;font-size:0.86rem;line-height:1.5;color:#090d16">
           “${esc(train.latestFeedback || 'Great fidelity adherence during trial runs.')}”
         </p>
       </div>
@@ -3166,7 +3199,7 @@ function renderAdminKpi(d) {
       </div>
 
       ${unstarted.length ? unstarted.map(u => `
-        <div style="background:#faf8f4;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #ece7dc;margin-bottom:8px">
+        <div style="background:#f8f9fb;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e4e7ec;margin-bottom:8px">
           <div class="flex-between" style="gap:8px;flex-wrap:wrap">
             <div>
               <b>${esc(u.clientName)}</b>
@@ -3190,11 +3223,11 @@ function renderAdminKpi(d) {
         <span class="badge ok">${bill.claimsReadyCount || 0} Clean Claims</span>
       </div>
 
-      <div style="background:#faf8f4;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #ece7dc;margin-bottom:12px">
+      <div style="background:#f8f9fb;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #e4e7ec;margin-bottom:12px">
         <div class="flex-between">
           <div>
-            <div style="font-size:0.74rem;color:#6b6860;font-weight:600">Ready to Bill</div>
-            <div style="font-size:1.35rem;font-weight:700;color:#191815;font-variant-numeric:tabular-nums">$${(bill.claimsReadyRevenue || 0).toLocaleString()} <span style="font-size:0.84rem;color:var(--slate-500);font-weight:500">(${bill.claimsReadyUnits || 0} units)</span></div>
+            <div style="font-size:0.74rem;color:#667085;font-weight:600">Ready to Bill</div>
+            <div style="font-size:1.35rem;font-weight:700;color:#090d16;font-variant-numeric:tabular-nums">$${(bill.claimsReadyRevenue || 0).toLocaleString()} <span style="font-size:0.84rem;color:var(--slate-500);font-weight:500">(${bill.claimsReadyUnits || 0} units)</span></div>
           </div>
           <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="act.exportClaimsBatch()">Export Billing Batch</button>
         </div>
@@ -3431,7 +3464,7 @@ async function clientsView() {
 
       <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: GOALS READY TO MASTER & STALLED / ACTIVE GOALS -->
       <div class="row" style="margin-bottom:14px">
-        <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px">
+        <div style="flex:1;background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:14px 16px">
           <div class="flex-between" style="margin-bottom:8px">
             <div>
               <h3 style="margin:0 0 2px;font-size:0.96rem;display:flex;align-items:center;gap:7px"><span class="kpi-dot is-ok"></span>Goals Ready to Master (${esc(c.name)})</h3>
@@ -3440,7 +3473,7 @@ async function clientsView() {
             <span class="tag approved">${readyGoals.length} Ready</span>
           </div>
           ${readyGoals.length ? readyGoals.map(g => `
-            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e6e1d6;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
+            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e4e7ec;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
               <div>
                 <b style="color:var(--primary);font-size:0.86rem">${esc(g.title)}</b>
                 <div style="font-size:0.76rem;color:var(--slate-500)">Independent Score: <b>${g.current}%</b> (${esc(g.indepNumDenom)}) · Target: ${g.target}%</div>
@@ -3450,7 +3483,7 @@ async function clientsView() {
           `).join('') : `<p style="color:var(--slate-500);font-size:0.82rem;padding:8px 0;margin:0">No goals waiting for mastery sign-off right now (${gs.masteredCount} mastered).</p>`}
         </div>
 
-        <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px">
+        <div style="flex:1;background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:14px 16px">
           <div class="flex-between" style="margin-bottom:8px">
             <div>
               <h3 style="margin:0 0 2px;font-size:0.96rem;display:flex;align-items:center;gap:7px"><span class="kpi-dot is-warn"></span>Stalled & Active Goals</h3>
@@ -3459,7 +3492,7 @@ async function clientsView() {
             <span class="tag draft">${stalledOrActiveGoals.length} Stalled</span>
           </div>
           ${(stalledOrActiveGoals.length ? stalledOrActiveGoals : allActiveGoals.slice(0, 3)).map(g => `
-            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e6e1d6;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
+            <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e4e7ec;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
               <div>
                 <b style="color:${g.stalled ? 'var(--warn)' : 'var(--slate-800)'};font-size:0.86rem">${esc(g.title)}</b>
                 <div style="font-size:0.76rem;color:var(--slate-500)">Current: <b>${g.current}%</b> (Started at ${g.baseline}% · Target ${g.target}%)</div>
@@ -3471,7 +3504,7 @@ async function clientsView() {
       </div>
 
       <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: PATTERNS IN BEHAVIOR -->
-      <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:14px 16px;margin-bottom:14px">
+      <div style="background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:14px 16px;margin-bottom:14px">
         <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
           <div>
             <h3 style="margin:0 0 2px;font-size:0.96rem">Patterns in Behavior (${esc(c.name)})</h3>
@@ -3483,7 +3516,7 @@ async function clientsView() {
           </div>
         </div>
 
-        <div style="background:#fff;padding:12px;border-radius:var(--radius-sm);border:1px solid #e6e1d6;margin-bottom:10px">
+        <div style="background:#fff;padding:12px;border-radius:var(--radius-sm);border:1px solid #e4e7ec;margin-bottom:10px">
           <div style="font-size:0.78rem;font-weight:700;color:var(--slate-700);margin-bottom:6px">Why Behaviors Occur (4 Functions of Behavior)</div>
           <div style="display:flex;height:20px;border-radius:6px;overflow:hidden">
             <div style="width:${escPct}%;background:#be123c;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.72rem;font-weight:700">${escPct > 10 ? `Escape ${escPct}%` : ''}</div>
@@ -4062,9 +4095,9 @@ async function clientView(id) {
                       </button>
                     ` : `<span class="tag approved" style="font-size:0.72rem">✓ Linked to Skill Targets</span>`}
                     <button type="button" class="ok" style="padding:7px 14px;font-size:0.82rem" onclick="act.submitTaRun(${ta.id}, ${ta.steps.length})">✓ Log Step-by-Step Run</button>
-                    ${(ta.history || []).length > 0 ? `<button type="button" class="sec" style="padding:6px 10px;font-size:0.76rem" onclick="act.undoLastTaRun(${ta.id}, ${JSON.stringify(ta.title).replace(/"/g, '&quot;')})">↩ Undo Run</button>` : ''}
+                    ${(ta.history || []).length > 0 ? `<button type="button" class="sec" style="padding:6px 10px;font-size:0.76rem" onclick="act.undoLastTaRun(${ta.id}, ${escJsonAttr(ta.title)})">↩ Undo Run</button>` : ''}
                     <button type="button" class="sec" style="padding:6px 10px;font-size:0.76rem" onclick="act.openEditTaModal(${c.id}, ${ta.id})">Edit</button>
-                    <button type="button" class="sec" style="padding:6px 10px;font-size:0.76rem;color:#b91c47;border-color:#fca5a5" onclick="act.deleteTaskAnalysis(${ta.id}, ${JSON.stringify(ta.title).replace(/"/g, '&quot;')})">Delete</button>
+                    <button type="button" class="sec" style="padding:6px 10px;font-size:0.76rem;color:#b91c47;border-color:#fca5a5" onclick="act.deleteTaskAnalysis(${ta.id}, ${escJsonAttr(ta.title)})">Delete</button>
                   </div>
                 </div>
 
@@ -4213,7 +4246,7 @@ async function clientView(id) {
           const streamsList = Array.isArray(bp.data_streams_list) && bp.data_streams_list.length > 0 ? bp.data_streams_list : [];
           const hasIntensityMethod = cfgMethods.some(m => m.method === 'intensity');
           return `
-            <div class="beh-program-card ${isArchived ? 'archived' : ''}" style="background:${isArchived ? '#faf8f4' : '#ffffff'};border:1px solid #e6e1d6;border-radius:12px;padding:15px 16px;box-shadow:0 1px 2px rgba(25,24,21,0.03);opacity:${isArchived ? '0.88' : '1'}">
+            <div class="beh-program-card ${isArchived ? 'archived' : ''}" style="background:${isArchived ? '#f8f9fb' : '#ffffff'};border:1px solid #e4e7ec;border-radius:12px;padding:15px 16px;box-shadow:0 1px 2px rgba(25,24,21,0.03);opacity:${isArchived ? '0.88' : '1'}">
               <div class="flex-between" style="gap:8px;align-items:flex-start">
                 <div style="flex:1;min-width:0">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -4401,7 +4434,7 @@ async function clientView(id) {
             All Behaviors (${totalAbc})
           </button>
           ${behMatrix.map((bm) => `
-            <button class="fba-chip ${fbaFilterBehavior === bm.behavior ? 'active' : ''}" onclick="act.setFbaBehavior(${JSON.stringify(bm.behavior).replace(/"/g, '&quot;')})">
+            <button class="fba-chip ${fbaFilterBehavior === bm.behavior ? 'active' : ''}" onclick="act.setFbaBehavior(${escJsonAttr(bm.behavior)})">
               ${esc(bm.behavior)} <b>(${bm.count} · ${bm.pct}%)</b>
             </button>
           `).join('')}
@@ -4449,7 +4482,7 @@ async function clientView(id) {
                 const pct = totalAbc ? Math.round((cnt / totalAbc) * 100) : 0;
                 const isSelected = fbaFilterFunction === f.key;
                 return `
-                  <div class="fba-fn-row ${isSelected ? 'selected' : ''}" style="border:1px solid ${isSelected ? f.color : '#e6e1d6'};background:${isSelected ? f.bg : '#ffffff'}" onclick="act.setFbaFunction('${f.key}')">
+                  <div class="fba-fn-row ${isSelected ? 'selected' : ''}" style="border:1px solid ${isSelected ? f.color : '#e4e7ec'};background:${isSelected ? f.bg : '#ffffff'}" onclick="act.setFbaFunction('${f.key}')">
                     <div class="flex-between" style="gap:8px">
                       <div>
                         <span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-serif);font-weight:600;font-size:0.88rem;color:var(--slate-900)"><span style="width:7px;height:7px;border-radius:50%;background:${f.color};display:inline-block;flex-shrink:0"></span>${f.label}</span>
@@ -4523,7 +4556,7 @@ async function clientView(id) {
                   </div>
                 </div>
                 <div class="fba-bar-track" style="margin-top:5px;height:7px">
-                  <div class="fba-bar-fill" style="width:${Math.max(6, item.pct)}%;background:#0f5c5c"></div>
+                  <div class="fba-bar-fill" style="width:${Math.max(6, item.pct)}%;background:#2563eb"></div>
                 </div>
                 <div style="font-size:0.72rem;color:var(--slate-500);margin-top:3px">
                   Targets Function: <b>${esc(item.primaryFunction)}</b>
@@ -5057,7 +5090,7 @@ function renderStoryDepthSceneSvg(pageOrIdx, sentenceType, visualStyle) {
     return window.EbaStoryArt.renderScene(page, idx, visualStyle || 'illustrated');
   }
   const sceneNo = String(idx + 1).padStart(2, '0');
-  return `<div class="story-depth-stage" data-story-depth-stage aria-hidden="true"><div class="story-depth-layer" data-depth="0.50"><svg viewBox="0 0 240 180"><rect width="240" height="180" fill="#f6f5f1"/><text x="120" y="95" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" fill="#0f5c5c">Scene ${sceneNo}</text></svg></div></div>`;
+  return `<div class="story-depth-stage" data-story-depth-stage aria-hidden="true"><div class="story-depth-layer" data-depth="0.50"><svg viewBox="0 0 240 180"><rect width="240" height="180" fill="#f7f8fa"/><text x="120" y="95" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" fill="#2563eb">Scene ${sceneNo}</text></svg></div></div>`;
 }
 
 function getStoryAuditSafe(s) {
@@ -5389,7 +5422,7 @@ function renderSequentialDriveConnector(prevAppt, nextAppt, driveSegments = [], 
             <div class="seq-drive-primary">
               <span>Sequential Drive</span>
               <span class="seq-drive-metric">${isExcl ? 'Excluded ($0.00)' : `${seg.paid_minutes}m paid · $${Number(seg.total_pay || 0).toFixed(2)}`}</span>
-              ${!isExcl && seg.miles > 0 ? `<span style="font-family:var(--font-mono);font-size:0.71rem;color:#6b6860">+ ${seg.miles} mi</span>` : ''}
+              ${!isExcl && seg.miles > 0 ? `<span style="font-family:var(--font-mono);font-size:0.71rem;color:#667085">+ ${seg.miles} mi</span>` : ''}
             </div>
             <div class="seq-drive-route">${esc(fromLbl)} → ${esc(toLbl)} · ${calFmt12(seg.from_end)} – ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</div>
           </div>
@@ -6440,7 +6473,7 @@ async function scheduleView() {
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Live Session</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#334155"></span>Completed</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#d97706"></span>Paused / Unavailable</span>
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#0f5c5c"></span>Sequential Drive (≤${(driveCfg && driveCfg.max_auto_gap_min) || 60}m)</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#2563eb"></span>Sequential Drive (≤${(driveCfg && driveCfg.max_auto_gap_min) || 60}m)</span>
         ${canViewDriveTime ? `<button type="button" class="cal-drive-quiet-btn" onclick="act.openDriveTimeModal()" title="${canManageDriveTime ? 'Open sequential drive-time payroll & rate rules' : 'View your sequential drive-time summary (read-only)'}">${canManageDriveTime ? 'Drive Time Comp' : 'My Drive Comp'}</button>` : ''}
       </div>
     </div>
@@ -6758,7 +6791,7 @@ async function sessionView(id) {
             <div style="font-size:0.72rem;color:#475569;margin-bottom:6px">
               Start: <b>${fmtExactTs(st.sessionStartTs || s.start)}</b> → End: <b>${st.sessionEndTs ? fmtExactTs(st.sessionEndTs) : 'Active'}</b>
             </div>
-            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick='act.traceSummaryEvents("sessionTiming", ${JSON.stringify(st.sourceEventIds || [])})'>
+            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick="act.traceSummaryEvents('sessionTiming', ${escJsonAttr(st.sourceEventIds || [])})">
                Trace Source Events (${(st.sourceEventIds || []).length})
             </button>
           </div>
@@ -6771,7 +6804,7 @@ async function sessionView(id) {
             <div style="font-size:0.72rem;color:#475569;margin-bottom:6px">
               Non-Instructional Time: <b>${(bp.totalBreakSec || 0) + (bp.totalPauseSec || 0)}s</b>
             </div>
-            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick='act.traceSummaryEvents("breaksAndPauses", ${JSON.stringify(bp.sourceEventIds || [])})'>
+            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick="act.traceSummaryEvents('breaksAndPauses', ${escJsonAttr(bp.sourceEventIds || [])})">
                Trace Break/Pause Events (${(bp.sourceEventIds || []).length})
             </button>
           </div>
@@ -6784,7 +6817,7 @@ async function sessionView(id) {
             <div style="font-size:0.72rem;color:#475569;margin-bottom:6px">
               Mean Duration: <b>${bd.avgDurationSec ?? behaviorSummary.avgDurationSec ?? 0}s</b> (Start/End Calculated)
             </div>
-            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick='act.traceSummaryEvents("behaviorDurationSummary", ${JSON.stringify(bd.sourceEventIds || [])})'>
+            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick="act.traceSummaryEvents('behaviorDurationSummary', ${escJsonAttr(bd.sourceEventIds || [])})">
                Trace Duration Episodes (${(bd.sourceEventIds || []).length})
             </button>
           </div>
@@ -6797,7 +6830,7 @@ async function sessionView(id) {
             <div style="font-size:0.72rem;color:#475569;margin-bottom:6px">
               Backdated: <b>${integ.backdatedEventsCount ?? 0}</b> · Edited (Audited): <b>${integ.editedEventsCount ?? 0}</b>
             </div>
-            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick='act.traceSummaryEvents("behaviorRateSummary", ${JSON.stringify(br.sourceEventIds || [])})'>
+            <button type="button" class="sec" style="font-size:0.7rem;padding:4px 8px;width:100%" onclick="act.traceSummaryEvents('behaviorRateSummary', ${escJsonAttr(br.sourceEventIds || [])})">
                Trace Behavior Records (${(br.sourceEventIds || []).length})
             </button>
           </div>
@@ -6920,7 +6953,7 @@ async function sessionView(id) {
                   </div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
                     ${!ended && (ta.history || []).length > 0 ? `
-                      <button type="button" class="sec" style="padding:7px 12px;font-size:0.78rem;border-color:#64748b;color:#1e293b;font-weight:700" onclick="act.undoLastTaRun(${ta.id}, ${JSON.stringify(ta.title).replace(/"/g, '&quot;')})">
+                      <button type="button" class="sec" style="padding:7px 12px;font-size:0.78rem;border-color:#64748b;color:#1e293b;font-weight:700" onclick="act.undoLastTaRun(${ta.id}, ${escJsonAttr(ta.title)})">
                         ↩ Undo Last Run
                       </button>
                     ` : ''}
@@ -6973,7 +7006,7 @@ async function sessionView(id) {
             const title = (st.content && st.content.title) || 'Social Story';
             const rs = st.readStats || { totalReads: 0 };
             return `
-              <button type="button" class="sec" style="padding:7px 12px;font-size:0.78rem;border-color:#93c5be;color:#0f5c5c;background:#f5faf9;font-weight:600"
+              <button type="button" class="sec" style="padding:7px 12px;font-size:0.78rem;border-color:#93c5be;color:#2563eb;background:#f5faf9;font-weight:600"
                 onclick="act.openStoryReader(${st.id}, 0, ${s.id})">
                 Read: ${esc(title.length > 34 ? title.slice(0, 33) + '…' : title)}${rs.totalReads ? ` (${rs.totalReads})` : ''} →
               </button>`;
@@ -7132,7 +7165,7 @@ async function sessionView(id) {
             pillColor = '#92400e';
           }
 
-          const safeBehArg = JSON.stringify(bp.name || '').replace(/"/g, '&quot;');
+          const safeBehArg = escJsonAttr(bp.name || '');
           const abcFollowBtn = `
             <button type="button" class="sess-btn-abc"
               onclick="act.openAbcModal(${client.id}, ${s.id}, ${safeBehArg}, ${bp.id})" ${ended ? 'disabled' : ''}>
@@ -7344,7 +7377,7 @@ async function sessionView(id) {
           const cfgPrompts = Array.isArray(g.configuredPrompts) && g.configuredPrompts.length
             ? g.configuredPrompts
             : String(g.configured_prompts || 'I,V,G').split(',').map((x) => x.trim()).filter(Boolean);
-          const safeGoalArg = JSON.stringify(g.title || '').replace(/"/g, '&quot;');
+          const safeGoalArg = escJsonAttr(g.title || '');
 
           return `
             <div class="sess-item-card">
@@ -7451,8 +7484,8 @@ async function sessionView(id) {
         <div class="sess-token-bar" style="grid-template-columns:repeat(${Math.min(10, targetTokens)},minmax(0,1fr))">
           ${Array.from({ length: targetTokens }).map((_, idx) => {
             const isEarned = idx < tokenCount;
-            const safeClientArg = JSON.stringify(client.name || '').replace(/"/g, '&quot;');
-            const safeRewardArg = JSON.stringify(activeRewardObj.label || 'Reward').replace(/"/g, '&quot;');
+            const safeClientArg = escJsonAttr(client.name || '');
+            const safeRewardArg = escJsonAttr(activeRewardObj.label || 'Reward');
             return `
               <button type="button" class="sess-token-slot ${isEarned ? 'earned' : ''}"
                 aria-label="Token ${idx + 1} ${isEarned ? 'earned' : 'not earned'}"
@@ -8327,7 +8360,7 @@ async function supervisionView() {
       </div>
       <div class="sup-gauge-scale">
         <span>0%</span>
-        <span style="color:#191815;font-weight:600">5% BACB Minimum</span>
+        <span style="color:#090d16;font-weight:600">5% BACB Minimum</span>
         <span>10%+</span>
       </div>
     </div>
@@ -10109,7 +10142,7 @@ async function facilityModelView() {
       </div>
 
       <div style="display:flex;height:34px;border-radius:8px;overflow:hidden;margin-bottom:14px;border:1.5px solid var(--slate-300);font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#fff">
-        <div style="width:${space.gymSqFtPct}%;background:#0f5c5c;display:flex;align-items:center;justify-content:center" title="Sensory & Gross-Motor Gym: ${space.gymSqFt.toLocaleString()} sq ft">Sensory Gym ${space.gymSqFtPct}% (${space.gymSqFt.toLocaleString()} sf)</div>
+        <div style="width:${space.gymSqFtPct}%;background:#2563eb;display:flex;align-items:center;justify-content:center" title="Sensory & Gross-Motor Gym: ${space.gymSqFt.toLocaleString()} sq ft">Sensory Gym ${space.gymSqFtPct}% (${space.gymSqFt.toLocaleString()} sf)</div>
         <div style="width:${space.dttRoomsPct}%;background:#44403c;display:flex;align-items:center;justify-content:center" title="1:1 DTT Suites: ${space.dttSqFt.toLocaleString()} sq ft">${space.dttRooms} DTT Suites ${space.dttRoomsPct}%</div>
         <div style="width:${space.groupRoomsPct}%;background:#d97706;display:flex;align-items:center;justify-content:center" title="Social Skills & Group Classrooms: ${space.groupSqFt.toLocaleString()} sq ft">Group ${space.groupRoomsPct}%</div>
         <div style="width:${space.calmingRoomsPct}%;background:#6366f1;display:flex;align-items:center;justify-content:center" title="Snoezelen Calming Rooms: ${space.calmingSqFt.toLocaleString()} sq ft">${space.calmingRoomsPct}%</div>
@@ -11173,7 +11206,7 @@ function renderModal() {
               const spec = CLIENT_MEASUREMENT_METHODS_SPEC[m.method] || CLIENT_MEASUREMENT_METHODS_SPEC.frequency;
               const unitOptions = spec.validUnits.includes(m.unit) ? spec.validUnits : [m.unit, ...spec.validUnits];
               return `
-                <div style="background:#ffffff;border:1px solid #e6e1d6;border-radius:10px;padding:12px 14px">
+                <div style="background:#ffffff;border:1px solid #e4e7ec;border-radius:10px;padding:12px 14px">
                   <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #efebe2">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                       <span class="badge p">Method #${idx + 1}${idx === 0 ? ' (Primary)' : ''}</span>
@@ -11325,7 +11358,7 @@ function renderModal() {
             const changes = Array.isArray(entry.changes) ? entry.changes : [];
             const isLatest = idx === 0;
             return `
-              <div style="background:#fff;border:1px solid ${isLatest ? '#0f5c5c' : '#e6e1d6'};border-radius:10px;padding:12px 14px">
+              <div style="background:#fff;border:1px solid ${isLatest ? '#2563eb' : '#e4e7ec'};border-radius:10px;padding:12px 14px">
                 <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:6px">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <span class="badge ${isLatest ? 'p' : 'att'}">Version v${entry.version || (history.length - idx)}</span>
@@ -11866,7 +11899,7 @@ function renderModal() {
             ${g.status !== 'mastered'
               ? `<button class="ok" style="font-size:0.82rem;padding:7px 14px" onclick="act.quickMasterGoal(${g.id})">Mark Goal Mastered</button>`
               : `<button class="sec" style="font-size:0.82rem;padding:7px 14px" onclick="act.quickReactivateGoal(${g.id})">Move Back to Active</button>`}
-            <button class="sec" style="font-size:0.82rem;padding:7px 12px" onclick="act.openCreateGoalModal(${g.client_id}, 'Next Step: ' + ${JSON.stringify(g.title).replace(/"/g, '&quot;')})">+ Add New Goal</button>
+            <button class="sec" style="font-size:0.82rem;padding:7px 12px" onclick="act.openCreateGoalModal(${g.client_id}, 'Next Step: ' + ${escJsonAttr(g.title)})">+ Add New Goal</button>
             <button class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
           </div>
         </div>
@@ -12014,7 +12047,7 @@ function renderModal() {
             </div>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:8px">
-            <button class="ok" onclick="act.masterAndAddNext(${g.id}, ${g.client_id}, ${JSON.stringify(g.title).replace(/"/g, '&quot;')})">
+            <button class="ok" onclick="act.masterAndAddNext(${g.id}, ${g.client_id}, ${escJsonAttr(g.title)})">
               ✓ Master This Goal & Create Next Progression Target →
             </button>
             <div style="display:flex;gap:8px">
@@ -12058,7 +12091,7 @@ function renderModal() {
           <div style="font-size:0.72rem;font-weight:800;color:var(--slate-500);text-transform:uppercase;margin-bottom:5px;font-family:var(--font-mono)">1-Tap Clinical ABA Goal Templates:</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap">
             ${templates.map((t) => `
-              <button type="button" class="sec" style="font-size:0.73rem;padding:4px 9px;border-radius:6px" onclick="act.fillGoalTemplate(${JSON.stringify(t.title).replace(/"/g, '&quot;')}, ${t.base}, ${t.target}, ${cid})">
+              <button type="button" class="sec" style="font-size:0.73rem;padding:4px 9px;border-radius:6px" onclick="act.fillGoalTemplate(${escJsonAttr(t.title)}, ${t.base}, ${t.target}, ${cid})">
                 + ${esc(t.title)}
               </button>
             `).join('')}
@@ -12449,25 +12482,25 @@ function renderModal() {
 
         <!-- Goals Ready to Master vs Stalled -->
         <div class="row" style="margin-bottom:14px">
-          <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:12px 14px">
+          <div style="flex:1;background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:12px 14px">
             <div class="flex-between" style="margin-bottom:6px">
               <b style="font-size:0.88rem;display:inline-flex;align-items:center;gap:6px"><span class="kpi-dot is-ok"></span>Goals Ready to Master</b>
               <span class="tag approved">${readyGoals.length} Ready</span>
             </div>
             ${readyGoals.length ? readyGoals.map(g => `
-              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e6e1d6;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
+              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e4e7ec;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
                 <span><b>${esc(g.title)}</b> (${g.current ?? 85}%)</span>
                 <button class="ok" style="padding:4px 8px;font-size:0.74rem" onclick="act.closeModal();act.quickMasterGoal(${g.id})">✓ Master</button>
               </div>
             `).join('') : '<div style="font-size:0.8rem;color:var(--slate-500)">No goals waiting for mastery sign-off.</div>'}
           </div>
-          <div style="flex:1;background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:12px 14px">
+          <div style="flex:1;background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:12px 14px">
             <div class="flex-between" style="margin-bottom:6px">
               <b style="font-size:0.88rem;display:inline-flex;align-items:center;gap:6px"><span class="kpi-dot is-warn"></span>Stalled / Active Goals</b>
               <span class="tag draft">${stalledGoals.length} Stalled</span>
             </div>
             ${(stalledGoals.length ? stalledGoals : activeGoals.slice(0, 2)).map(g => `
-              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e6e1d6;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
+              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e4e7ec;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
                 <span><b>${esc(g.title)}</b> (${g.current ?? g.baseline ?? 20}% / ${g.target ?? 80}%)</span>
                 <button class="sec" style="padding:4px 8px;font-size:0.74rem" onclick="act.closeModal();act.quickPillar(${c.id}, 'skills')">View →</button>
               </div>
@@ -12476,7 +12509,7 @@ function renderModal() {
         </div>
 
         <!-- Patterns in Behavior -->
-        <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:var(--radius-md);padding:12px 14px;margin-bottom:14px">
+        <div style="background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:12px 14px;margin-bottom:14px">
           <div class="flex-between" style="margin-bottom:8px">
             <b style="font-size:0.88rem">Patterns in Behavior (Why & When Behaviors Happen)</b>
             <span class="badge esc">Peak: ${esc(peak.label || '11:00 AM')}</span>
@@ -13184,7 +13217,7 @@ function renderModal() {
       <div class="modal-card story-reader-shell ${largeText ? 'is-large-text' : ''}" tabindex="0" onkeydown="if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement&&document.activeElement.tagName)||''))return;if(event.key==='ArrowRight')act.stepStoryReader(1);else if(event.key==='ArrowLeft')act.stepStoryReader(-1);else if(event.key==='Escape')act.closeModal();">
         <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid #dfd9cb;gap:10px;flex-wrap:wrap">
           <div style="min-width:0">
-            <h3 style="margin:0;font-family:var(--font-serif);font-size:1.38rem;letter-spacing:-0.015em;color:#191815">${esc((st.content && st.content.title) || 'Social Story')}</h3>
+            <h3 style="margin:0;font-family:var(--font-serif);font-size:1.38rem;letter-spacing:-0.015em;color:#090d16">${esc((st.content && st.content.title) || 'Social Story')}</h3>
             <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--slate-500);margin-top:3px;font-variant-numeric:tabular-nums">
               ${isCheckin ? `Final step · Interactive "Try It!" Check-In (${totalSteps} / ${totalSteps})` : `Page ${String(idx + 1).padStart(2, '0')} of ${String(sentences.length || 1).padStart(2, '0')} · Carol Gray 10.2 Storybook`}
             </div>
@@ -13222,8 +13255,8 @@ function renderModal() {
                 <div class="story-breath-core">${storyIco('wind', 13)}</div>
               </div>
               <div>
-                <div style="font-weight:700;font-size:0.9rem;color:#0f5c5c">Co-Regulation Calm Breath (4–4–4)</div>
-                <div id="storyBreathCue" style="font-family:var(--font-serif);font-size:1.05rem;color:#191815;margin-top:2px">Breathe in slowly through your nose…</div>
+                <div style="font-weight:700;font-size:0.9rem;color:#2563eb">Co-Regulation Calm Breath (4–4–4)</div>
+                <div id="storyBreathCue" style="font-family:var(--font-serif);font-size:1.05rem;color:#090d16;margin-top:2px">Breathe in slowly through your nose…</div>
               </div>
             </div>
             <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.toggleStoryBreath()">Hide pacer</button>
@@ -13253,7 +13286,7 @@ function renderModal() {
           ` : `
             <div class="story-quiz-wrap ${dirCls}" style="padding:22px 24px">
               ${storyTypeBadge('affirmative', 'check', 'Try It! Check-In')}
-              <h4 style="margin:2px 0 6px;font-family:var(--font-serif);font-size:1.28rem;color:#191815">${esc(comp.prompt)}</h4>
+              <h4 style="margin:2px 0 6px;font-family:var(--font-serif);font-size:1.28rem;color:#090d16">${esc(comp.prompt)}</h4>
               <div style="font-size:0.82rem;color:var(--slate-600)">Let the learner tap or point to a choice together. Every answer gives calm, supportive coaching.</div>
 
               <div class="story-quiz-grid">
@@ -13267,7 +13300,7 @@ function renderModal() {
                         <span style="font-family:var(--font-mono);font-size:0.68rem;font-weight:700;color:var(--primary);text-transform:uppercase">Choice ${String.fromCharCode(65 + oi)}${isSel ? (opt.helpful ? ' · Helpful' : ' · Gentle Coach') : ''}</span>
                         <span class="story-quiz-ico-pill">${storyIco(isSel && opt.helpful ? 'check' : (quizIcons[oi] || qIco), 14)}</span>
                       </div>
-                      <span style="font-size:0.9rem;font-weight:600;line-height:1.38;color:#191815">${esc(opt.label)}</span>
+                      <span style="font-size:0.9rem;font-weight:600;line-height:1.38;color:#090d16">${esc(opt.label)}</span>
                     </button>`;
                 }).join('')}
               </div>
@@ -13616,7 +13649,7 @@ function renderModal() {
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
       <div class="modal-card" style="max-width:880px;width:96%">
-        <div class="flex-between" style="padding-bottom:14px;border-bottom:1px solid #e6e1d6;margin-bottom:14px;gap:10px;align-items:flex-start">
+        <div class="flex-between" style="padding-bottom:14px;border-bottom:1px solid #e4e7ec;margin-bottom:14px;gap:10px;align-items:flex-start">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px">
               <span class="dt-policy-note">
@@ -13626,10 +13659,10 @@ function renderModal() {
               <span class="dt-policy-note">Gap ≤ ${maxGap}m · Paid up to ${maxPaid}m/leg · ${cfg.include_split_shift_allowance ? 'Split-shift allowance on' : 'Split shifts unpaid'}</span>
               ${skippedCount > 0 ? `<span class="dt-policy-note">${skippedCount} non-sequential break${skippedCount === 1 ? '' : 's'} skipped</span>` : ''}
             </div>
-            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.32rem;font-weight:600;letter-spacing:-0.02em;color:#191815">
+            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.32rem;font-weight:600;letter-spacing:-0.02em;color:#090d16">
               ${canManage ? 'Sequential Drive-Time Compensation' : 'My Sequential Drive-Time Compensation'}
             </h3>
-            <div style="font-size:0.8rem;color:#6b6860;margin-top:2px">
+            <div style="font-size:0.8rem;color:#667085;margin-top:2px">
               ${canManage
                 ? 'Automatically calculated for sequential in-person appointments at distinct client locations within the max gap window.'
                 : 'Your auto-calculated compensation for sequential inter-client drives (gap ≤ ' + maxGap + ' min). Supervisors review and approve for payroll.'}
@@ -13677,7 +13710,7 @@ function renderModal() {
           </div>
 
           ${!cfg.enabled ? `
-            <div style="background:#faf8f4;border:1px solid #d6c8a8;color:#78551a;padding:9px 12px;border-radius:8px;font-size:0.8rem;margin-bottom:12px">
+            <div style="background:#f8f9fb;border:1px solid #d6c8a8;color:#78551a;padding:9px 12px;border-radius:8px;font-size:0.8rem;margin-bottom:12px">
               Sequential drive-time compensation is currently <b>paused</b>${canManage ? ' in Rates & Rules. Enable it to calculate drive pay.' : ' by clinic administration.'}
             </div>` : ''}
 
@@ -13699,14 +13732,14 @@ function renderModal() {
             </div>
             <div class="kpi-metric-cell">
               <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Total Compensation</div>
-              <div class="kpi-metric-val" style="color:#0f5c5c">${fmtMoney(totals.totalCompensation)}</div>
+              <div class="kpi-metric-val" style="color:#2563eb">${fmtMoney(totals.totalCompensation)}</div>
               <div class="kpi-metric-foot">${totals.approvedLegs}/${totals.activeLegs} legs approved</div>
             </div>
           </div>
 
           ${canManage && byStaff.length ? `
             <div style="margin-bottom:14px">
-              <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:6px">Per-RBT Payroll Summary (${esc(period.start)} → ${esc(period.end)})</div>
+              <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#667085;margin-bottom:6px">Per-RBT Payroll Summary (${esc(period.start)} → ${esc(period.end)})</div>
               <div class="table-responsive">
                 <table>
                   <thead>
@@ -13725,12 +13758,12 @@ function renderModal() {
                     ${byStaff.map((s) => `
                       <tr>
                         <td><b>${esc(s.staff_name)}</b></td>
-                        <td>${s.active_legs}${s.excluded_legs ? ` <span style="color:#78746a;font-size:0.74rem">(${s.excluded_legs} excl)</span>` : ''}</td>
+                        <td>${s.active_legs}${s.excluded_legs ? ` <span style="color:#667085;font-size:0.74rem">(${s.excluded_legs} excl)</span>` : ''}</td>
                         <td style="font-family:var(--font-mono)">${s.total_minutes}m (${s.total_hours}h)</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.hourly_rate)}/hr</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.drive_pay)}</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.mileage_pay)}${s.total_miles ? ` (${s.total_miles} mi)` : ''}</td>
-                        <td style="font-family:var(--font-mono);font-weight:700;color:#0f5c5c">${fmtMoney(s.total_compensation)}</td>
+                        <td style="font-family:var(--font-mono);font-weight:700;color:#2563eb">${fmtMoney(s.total_compensation)}</td>
                         <td style="font-family:var(--font-mono)">${s.approved_legs}/${s.active_legs}</td>
                       </tr>`).join('')}
                   </tbody>
@@ -13739,7 +13772,7 @@ function renderModal() {
             </div>
           ` : ''}
 
-          <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:6px">Detected Sequential Drive Legs (${segments.length})</div>
+          <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#667085;margin-bottom:6px">Detected Sequential Drive Legs (${segments.length})</div>
           <div style="max-height:320px;overflow-y:auto;padding-right:2px">
             ${segments.length ? segments.map((seg, idx) => {
               const isExcl = seg.status === 'excluded';
@@ -13754,24 +13787,24 @@ function renderModal() {
                   <div class="flex-between" style="gap:10px;align-items:flex-start;flex-wrap:wrap">
                     <div style="min-width:0;flex:1">
                       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                        <span style="font-size:0.86rem;font-weight:600;color:#191815">${esc(seg.date)} · ${esc(seg.staff_name)}</span>
-                        <span style="font-family:var(--font-mono);font-size:0.75rem;color:#6b6860">${calFmt12(seg.from_end)} → ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</span>
+                        <span style="font-size:0.86rem;font-weight:600;color:#090d16">${esc(seg.date)} · ${esc(seg.staff_name)}</span>
+                        <span style="font-family:var(--font-mono);font-size:0.75rem;color:#667085">${calFmt12(seg.from_end)} → ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</span>
                       </div>
                       <div style="font-size:0.79rem;color:#3f3d38;margin-top:4px">
-                        <b>From:</b> ${esc(seg.from_client)} (${esc(seg.from_location)})${seg.from_address ? ` · <span style="color:#6b6860">${esc(seg.from_address)}</span>` : ''}
+                        <b>From:</b> ${esc(seg.from_client)} (${esc(seg.from_location)})${seg.from_address ? ` · <span style="color:#667085">${esc(seg.from_address)}</span>` : ''}
                       </div>
                       <div style="font-size:0.79rem;color:#3f3d38;margin-top:2px">
-                        <b>To:</b> ${esc(seg.to_client)} (${esc(seg.to_location)})${seg.to_address ? ` · <span style="color:#6b6860">${esc(seg.to_address)}</span>` : ''}
+                        <b>To:</b> ${esc(seg.to_client)} (${esc(seg.to_location)})${seg.to_address ? ` · <span style="color:#667085">${esc(seg.to_address)}</span>` : ''}
                         ${routeHref ? ` <a class="rbt-sched-dir-link" href="${routeHref}" target="_blank" rel="noopener noreferrer" style="margin-left:6px">Verify Route ↗</a>` : ''}
                       </div>
-                      <div style="font-size:0.73rem;color:#6b6860;margin-top:4px">
+                      <div style="font-size:0.73rem;color:#667085;margin-top:4px">
                         ${esc(seg.calculation_basis)} · ${fmtMoney(seg.hourly_rate)}/hr${seg.miles > 0 ? ` · ${seg.miles} mi` : ''}${seg.reviewed_by ? ` · Reviewed by ${esc(seg.reviewed_by)}` : ''}${!canManage && seg.notes ? ` · Note: ${esc(seg.notes)}` : ''}
                       </div>
                     </div>
                     <div style="text-align:right;flex-shrink:0">
                       <span class="rbt-sched-status"><span class="kpi-dot ${statusDotCls}"></span>${statusLbl}</span>
-                      <div style="font-family:var(--font-mono);font-size:1.02rem;font-weight:700;color:${isExcl ? '#8b867b' : '#0f5c5c'};margin-top:4px;font-variant-numeric:tabular-nums">${fmtMoney(seg.total_pay)}</div>
-                      <div style="font-family:var(--font-mono);font-size:0.71rem;color:#6b6860">${seg.paid_minutes}m paid</div>
+                      <div style="font-family:var(--font-mono);font-size:1.02rem;font-weight:700;color:${isExcl ? '#98a2b3' : '#2563eb'};margin-top:4px;font-variant-numeric:tabular-nums">${fmtMoney(seg.total_pay)}</div>
+                      <div style="font-family:var(--font-mono);font-size:0.71rem;color:#667085">${seg.paid_minutes}m paid</div>
                     </div>
                   </div>
                   ${canManage ? `
@@ -13794,26 +13827,26 @@ function renderModal() {
                   ` : ''}
                 </div>`;
             }).join('') : `
-              <div style="text-align:center;padding:24px 14px;background:#faf8f4;border:1px solid #e6e1d6;border-radius:10px;color:#6b6860;font-size:0.83rem">
+              <div style="text-align:center;padding:24px 14px;background:#f8f9fb;border:1px solid #e4e7ec;border-radius:10px;color:#667085;font-size:0.83rem">
                 No qualifying sequential drives found in <b>${esc(period.start)} → ${esc(period.end)}</b>.<br>
                 Sequential legs appear automatically when an RBT has consecutive same-day in-person appointments at distinct locations within <b>${maxGap} minutes</b>.${skippedCount > 0 ? `<br><span style="font-size:0.76rem">(${skippedCount} longer split-shift break${skippedCount === 1 ? '' : 's'} &gt; ${maxGap}m excluded by clinic rule.)</span>` : ''}
               </div>`}
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #e6e1d6">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #e4e7ec">
             ${canManage ? `
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 ${pendingCount > 0 ? `<button type="button" class="ok" style="padding:7px 13px;font-size:0.8rem" onclick="act.approveAllDriveTime()">✓ Approve All (${pendingCount})</button>` : ''}
                 <button type="button" class="sec" style="padding:7px 13px;font-size:0.8rem" onclick="act.exportDriveTimeCsv()">Export Payroll CSV</button>
               </div>
             ` : `
-              <span style="font-size:0.76rem;color:#6b6860">Read-only summary · Approved sequential legs flow into clinic payroll automatically.</span>
+              <span style="font-size:0.76rem;color:#667085">Read-only summary · Approved sequential legs flow into clinic payroll automatically.</span>
             `}
             <button type="button" class="sec" onclick="act.closeModal()">Close</button>
           </div>
         ` : `
-          <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:10px;padding:14px;margin-bottom:12px">
-            <label style="display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;cursor:pointer;font-weight:600;color:#191815">
+          <div style="background:#f8f9fb;border:1px solid #e4e7ec;border-radius:10px;padding:14px;margin-bottom:12px">
+            <label style="display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;cursor:pointer;font-weight:600;color:#090d16">
               <input id="dt_cfg_enabled" type="checkbox" style="width:auto;margin:0" ${cfg.enabled !== false ? 'checked' : ''}>
               Enable automatic sequential drive-time compensation between in-person appointments
             </label>
@@ -13848,8 +13881,8 @@ function renderModal() {
           </div>
 
           ${rbtStaff.length ? `
-            <div style="background:#ffffff;border:1px solid #e6e1d6;border-radius:10px;padding:14px;margin-bottom:12px">
-              <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:8px">Optional Per-RBT Drive Hourly Rates (blank uses default ${fmtMoney(cfg.hourly_rate ?? 20)}/hr)</div>
+            <div style="background:#ffffff;border:1px solid #e4e7ec;border-radius:10px;padding:14px;margin-bottom:12px">
+              <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#667085;margin-bottom:8px">Optional Per-RBT Drive Hourly Rates (blank uses default ${fmtMoney(cfg.hourly_rate ?? 20)}/hr)</div>
               <div class="row">
                 ${rbtStaff.map((s) => `
                   <div>
@@ -13860,10 +13893,10 @@ function renderModal() {
             </div>
           ` : ''}
 
-          <div style="background:#faf8f4;border:1px solid #e6e1d6;border-radius:10px;padding:14px;margin-bottom:12px">
-            <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#6b6860;margin-bottom:8px">Role Access & Transparency Controls</div>
+          <div style="background:#f8f9fb;border:1px solid #e4e7ec;border-radius:10px;padding:14px;margin-bottom:12px">
+            <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#667085;margin-bottom:8px">Role Access & Transparency Controls</div>
             <div style="display:flex;flex-direction:column;gap:7px;font-size:0.83rem">
-              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;color:#191815;font-weight:600">
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;color:#090d16;font-weight:600">
                 <input type="checkbox" checked disabled style="width:auto;margin:0"> BCBA Supervisors (Full review, overrides & export)
               </label>
               <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:#3f3d38">
@@ -13875,13 +13908,13 @@ function renderModal() {
               <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:#3f3d38">
                 <input id="dt_vis_rbt_self" type="checkbox" style="width:auto;margin:0" ${cfg.rbt_self_view !== false ? 'checked' : ''}> RBT Self-View (Read-Only) — RBTs can view only their own sequential drive legs (cannot edit, approve, or see other staff)
               </label>
-              <div style="font-size:0.75rem;color:#6b6860;margin-top:2px">
+              <div style="font-size:0.75rem;color:#667085;margin-top:2px">
                 <b>Parents</b> are permanently blocked at both the UI and API level (HTTP 403).
               </div>
             </div>
           </div>
 
-          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid #e6e1d6">
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid #e4e7ec">
             <button type="button" class="sec" onclick="act.setDriveTimeTab('ledger')">Back to Ledger</button>
             <button type="button" class="ok" onclick="act.saveDriveTimeSettings()">Save Drive-Time Rules</button>
           </div>
@@ -18086,7 +18119,7 @@ async function assessmentCenterView(id) {
     <div class="card" style="padding:16px 20px;margin-bottom:16px">
       <div class="flex-between" style="flex-wrap:wrap;gap:12px">
         <div>
-          <h2 style="margin:0 0 4px;font-family:var(--font-serif);font-size:1.38rem;color:#191815">ABA Assessment & Clinical Planning Center</h2>
+          <h2 style="margin:0 0 4px;font-family:var(--font-serif);font-size:1.38rem;color:#090d16">ABA Assessment & Clinical Planning Center</h2>
           <div style="font-size:0.83rem;color:var(--slate-600)">
             View or auto-populate <b>VB-MAPP</b>, <b>ABLLS-R</b>, <b>AFLS</b>, <b>Essential for Living (EFL)</b>, and <b>Vineland-3</b> report templates, build operational definitions, and configure measurement plans.
           </div>

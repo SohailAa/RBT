@@ -6,10 +6,13 @@
 #
 # Prerequisites:
 #   1. Execute Google Cloud HIPAA BAA in GCP Console (Organization / Compliance)
-#   2. Install gcloud CLI and authenticate: `gcloud auth login`
-#   3. Export required environment variables before running:
+#   2. Configure Private Services Access on your VPC for Cloud SQL private IP:
+#      https://cloud.google.com/sql/docs/postgres/configure-private-ip
+#   3. Install gcloud CLI and authenticate: `gcloud auth login`
+#   4. Export required environment variables before running:
 #        export GCP_PROJECT_ID="your-hipaa-project-id"
 #        export GCP_REGION="us-central1"
+#        export VPC_NETWORK="default"
 #        export APP_BASE_URL="https://app.yourbrand.com"
 #        export SUPER_ADMIN_EMAIL="founder@yourbrand.com"
 #        export SUPER_ADMIN_PASSWORD="Your-Strong-16+Char-Password!"
@@ -18,6 +21,7 @@ set -euo pipefail
 
 PROJECT_ID="${GCP_PROJECT_ID:?Set GCP_PROJECT_ID before running}"
 REGION="${GCP_REGION:-us-central1}"
+VPC_NETWORK="${VPC_NETWORK:-default}"
 SERVICE_NAME="${CLOUD_RUN_SERVICE:-eba-clinical-prod}"
 SQL_INSTANCE="${CLOUD_SQL_INSTANCE:-eba-pg-prod}"
 SQL_TIER="${CLOUD_SQL_TIER:-db-custom-1-3840}"
@@ -26,6 +30,7 @@ DB_USER="${CLOUD_SQL_USER:-eba_app}"
 APP_URL="${APP_BASE_URL:?Set APP_BASE_URL (e.g. https://app.yourbrand.com)}"
 SA_EMAIL="${SUPER_ADMIN_EMAIL:?Set SUPER_ADMIN_EMAIL}"
 SA_PASS="${SUPER_ADMIN_PASSWORD:?Set SUPER_ADMIN_PASSWORD (12+ chars, upper/lower/num/sym)}"
+ROTATE_SECRETS="${ROTATE_SECRETS:-0}"
 
 echo "=== [1/7] Configuring GCP project & enabling HIPAA-covered APIs ==="
 gcloud config set project "${PROJECT_ID}"
@@ -35,6 +40,7 @@ gcloud services enable \
   secretmanager.googleapis.com \
   artifactregistry.googleapis.com \
   cloudbuild.googleapis.com \
+  servicenetworking.googleapis.com \
   vpcaccess.googleapis.com \
   logging.googleapis.com
 
@@ -45,16 +51,18 @@ gcloud iam service-accounts describe "${RUNTIME_SA}" >/dev/null 2>&1 || \
 
 gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
   --member="serviceAccount:${RUNTIME_SA}" --role="roles/cloudsql.client" >/dev/null
-gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
-  --member="serviceAccount:${RUNTIME_SA}" --role="roles/secretmanager.secretAccessor" >/dev/null
 
-echo "=== [3/7] Provisioning Cloud SQL PostgreSQL 16 (Encrypted + Daily Backups + PITR) ==="
-DB_PASS="$(openssl rand -hex 24)"
+echo "=== [3/7] Provisioning Cloud SQL PostgreSQL 16 (Private VPC + Encrypted + Daily Backups + PITR) ==="
+CREATED_SQL_INSTANCE=0
+DB_PASS=""
 if ! gcloud sql instances describe "${SQL_INSTANCE}" >/dev/null 2>&1; then
+  DB_PASS="$(openssl rand -hex 24)"
   gcloud sql instances create "${SQL_INSTANCE}" \
     --database-version=POSTGRES_16 \
     --tier="${SQL_TIER}" \
     --region="${REGION}" \
+    --network="projects/${PROJECT_ID}/global/networks/${VPC_NETWORK}" \
+    --no-assign-ip \
     --storage-type=SSD \
     --storage-size=20GB \
     --storage-auto-increase \
@@ -65,30 +73,49 @@ if ! gcloud sql instances describe "${SQL_INSTANCE}" >/dev/null 2>&1; then
     --deletion-protection
   gcloud sql databases create "${DB_NAME}" --instance="${SQL_INSTANCE}"
   gcloud sql users create "${DB_USER}" --instance="${SQL_INSTANCE}" --password="${DB_PASS}"
+  CREATED_SQL_INSTANCE=1
 else
-  echo "Cloud SQL instance ${SQL_INSTANCE} already exists — skipping creation."
+  echo "Cloud SQL instance ${SQL_INSTANCE} already exists — preserving existing DB user credentials."
 fi
 
 CONNECTION_NAME="$(gcloud sql instances describe "${SQL_INSTANCE}" --format='value(connectionName)')"
 
-echo "=== [4/7] Storing HIPAA secrets in Google Secret Manager ==="
-create_or_update_secret() {
+echo "=== [4/7] Storing HIPAA secrets in Google Secret Manager (idempotent, per-secret least-privilege IAM) ==="
+ensure_secret() {
   local name="$1"
   local val="$2"
+  local allow_update="${3:-0}"
   if ! gcloud secrets describe "${name}" >/dev/null 2>&1; then
     printf "%s" "${val}" | gcloud secrets create "${name}" --data-file=- --replication-policy="automatic"
-  else
+  elif [ "${allow_update}" = "1" ]; then
     printf "%s" "${val}" | gcloud secrets versions add "${name}" --data-file=-
+  else
+    echo "Secret ${name} already exists — preserving current version (set ROTATE_SECRETS=1 to rotate intentionally)."
   fi
+  gcloud secrets add-iam-policy-binding "${name}" \
+    --member="serviceAccount:${RUNTIME_SA}" \
+    --role="roles/secretmanager.secretAccessor" >/dev/null
 }
 
+# Only create SESSION_SECRET on first boot (or explicit ROTATE_SECRETS=1) so deploys never forcibly sign out clinicians
 SESSION_SECRET_VAL="$(openssl rand -hex 32)"
-# Cloud Run mounts Cloud SQL via encrypted Unix socket at /cloudsql/<CONNECTION_NAME>
-DATABASE_URL_VAL="postgresql://${DB_USER}:${DB_PASS}@localhost/${DB_NAME}?host=/cloudsql/${CONNECTION_NAME}"
+ensure_secret "eba-session-secret" "${SESSION_SECRET_VAL}" "${ROTATE_SECRETS}"
 
-create_or_update_secret "eba-session-secret" "${SESSION_SECRET_VAL}"
-create_or_update_secret "eba-database-url" "${DATABASE_URL_VAL}"
-create_or_update_secret "eba-super-admin-password" "${SA_PASS}"
+# Only write DATABASE_URL when SQL instance was newly created (or if secret doesn't exist yet)
+if [ "${CREATED_SQL_INSTANCE}" = "1" ]; then
+  DATABASE_URL_VAL="postgresql://${DB_USER}:${DB_PASS}@localhost/${DB_NAME}?host=/cloudsql/${CONNECTION_NAME}"
+  ensure_secret "eba-database-url" "${DATABASE_URL_VAL}" "1"
+elif ! gcloud secrets describe "eba-database-url" >/dev/null 2>&1; then
+  echo "ERROR: Cloud SQL instance exists but secret 'eba-database-url' does not. Create it manually or set DB password before deploying." >&2
+  exit 1
+else
+  gcloud secrets add-iam-policy-binding "eba-database-url" \
+    --member="serviceAccount:${RUNTIME_SA}" \
+    --role="roles/secretmanager.secretAccessor" >/dev/null
+  echo "Secret eba-database-url already exists — preserving active database connection string."
+fi
+
+ensure_secret "eba-super-admin-password" "${SA_PASS}" "${ROTATE_SECRETS}"
 
 echo "=== [5/7] Building hardened Node 24 container image via Cloud Build ==="
 ARTIFACT_REPO="eba-containers"
@@ -110,7 +137,7 @@ gcloud run deploy "${SERVICE_NAME}" \
   --concurrency=8 \
   --cpu=1 \
   --memory=512Mi \
-  --set-env-vars="NODE_ENV=production,EBA_PRODUCTION_MODE=1,HIPAA_IDLE_TIMEOUT_MIN=15,APP_BASE_URL=${APP_URL},EBA_SUPER_ADMIN_EMAIL=${SA_EMAIL},EBA_DISABLE_NETWORK_FIREBASE=1" \
+  --set-env-vars="NODE_ENV=production,EBA_PRODUCTION_MODE=1,TRUST_PROXY=1,HIPAA_IDLE_TIMEOUT_MIN=15,APP_BASE_URL=${APP_URL},EBA_SUPER_ADMIN_EMAIL=${SA_EMAIL},EBA_DISABLE_NETWORK_FIREBASE=1" \
   --set-secrets="SESSION_SECRET=eba-session-secret:latest,DATABASE_URL=eba-database-url:latest,EBA_SUPER_ADMIN_PASSWORD=eba-super-admin-password:latest"
 
 echo "=== [7/7] Verifying live /api/health endpoint ==="
