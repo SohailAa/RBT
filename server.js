@@ -2056,7 +2056,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261219_2';
+const EBA_SERVER_BUILD = '20261219_3';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 

@@ -328,88 +328,61 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
   const populateTargetId = activeReportTemplateId === 'all' ? 'vbmapp' : activeReportTemplateId;
   const populateTargetName = selectedTplMeta ? selectedTplMeta.name : 'VB-MAPP';
 
+  const shortTplLabel = (t) => t.id === 'efl' ? 'EFL' : (t.id === 'peak' ? 'PEAK' : t.name);
   return `
-    <!-- Document-Style Header Banner (Matching Uploaded RBT Sepia PDFs #113f59 / #0f766e) -->
-    <div class="card" style="padding:0;overflow:hidden;border:1.5px solid #0f766e;margin-bottom:16px">
-      <div style="background:#142625;color:#fff;padding:18px 22px">
-        <div class="flex-between" style="flex-wrap:wrap;gap:12px">
-          <div>
-            <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#99f6e4;margin-bottom:4px">
-              RBT SEPIA · AUTO-POPULATED ASSESSMENT & CLINICAL PROGRESS REPORT TEMPLATE
-            </div>
-            <h3 style="margin:0;color:#fff;font-size:1.28rem">
-               ${esc(c.name)} — Multi-Domain Assessment-to-Goal & Measurement Report
-            </h3>
-            <div style="font-size:0.83rem;color:#e2e8f0;margin-top:4px">
-              Auto-populates domains from <b>VB-MAPP</b>, <b>ABLLS-R</b>, <b>AFLS</b>, <b>Essential for Living (EFL)</b>, and <b>Vineland-3</b> with traceable <b>Operational Definitions</b>, <b>Primary & Secondary Measurement Systems</b>, and separated <b>Raw Data vs. Calculated Metrics vs. AI Narrative</b>.
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            ${canPopulate && activeReportTemplateId !== 'peak' ? `
-              <button type="button" class="ok" style="background:#10b981;border-color:#059669;padding:9px 15px;font-size:0.82rem;font-weight:800;box-shadow:0 4px 12px rgba(0,0,0,0.2)" onclick="act.populateReportTemplateDomains(${c.id}, '${populateTargetId}')">
-                 1-Click Auto-Populate All ${esc(populateTargetName)} Domains
-              </button>
-            ` : ''}
-            ${!isModal ? `
-              <button type="button" class="sec" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.3);padding:8px 14px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">
-                 Open Printable Full Packet
-              </button>
-            ` : ''}
-          </div>
-        </div>
-
-        <!-- Template Selector Pills -->
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.18)">
-          <span style="font-size:0.75rem;font-weight:700;color:#cbd5e1;align-self:center;margin-right:4px">Filter / Select Template:</span>
-          <button type="button" class="${activeReportTemplateId === 'all' ? 'ok' : 'sec'}" style="padding:5px 12px;font-size:0.78rem;${activeReportTemplateId !== 'all' ? 'background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.22)' : ''}" onclick="act.selectReportTemplate(${c.id}, 'all')">
-             All Frameworks (${allRows.length} Domains)
+    <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px">
+      <div class="assess-filter-bar">
+        <div class="assess-chip-group" role="tablist" aria-label="Assessment framework">
+          <button type="button" class="assess-chip ${activeReportTemplateId === 'all' ? 'is-active' : ''}" onclick="act.selectReportTemplate(${c.id}, 'all')">
+            All <span class="assess-chip-cnt">${allRows.length}</span>
           </button>
           ${availableTemplates.map(t => `
-            <button type="button" class="${activeReportTemplateId === t.id ? 'ok' : 'sec'}" style="padding:5px 12px;font-size:0.78rem;${activeReportTemplateId !== t.id ? 'background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.22)' : ''}" onclick="act.selectReportTemplate(${c.id}, '${t.id}')">
-              ${t.id === 'peak' ? ' ' : ' '}${esc(t.name)} (${t.domainCount})
+            <button type="button" class="assess-chip ${activeReportTemplateId === t.id ? 'is-active' : ''}" onclick="act.selectReportTemplate(${c.id}, '${t.id}')">
+              ${esc(shortTplLabel(t))} <span class="assess-chip-cnt">${t.domainCount}</span>
             </button>
           `).join('')}
         </div>
-      </div>
-
-      <!-- Summary Status Strip -->
-      <div style="background:#f8fafc;padding:12px 20px;border-bottom:1px solid var(--slate-200);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;font-size:0.82rem">
-        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
-          <span><b>Selected Template:</b> <span class="badge p">${esc(selectedTplMeta ? `${selectedTplMeta.name} — ${selectedTplMeta.fullName}` : 'Consolidated Multi-Framework Clinical Report')}</span></span>
-          <span><b>Clinician-Populated Domains:</b> <span class="tag approved">${populatedRows.length} Active / Documented</span></span>
-          ${unpopulatedRows.length ? `<span><b>Remaining Template Domains:</b> <span class="tag draft">${unpopulatedRows.length} Ready to Auto-Populate</span></span>` : ''}
-        </div>
-        <div style="font-size:0.76rem;color:#0f766e;font-weight:700">
-           Zero Fabricated Scores · 100% Traceable to Clinician Evidence · BCBA Sign-Off Required
-        </div>
-      </div>
-
-      <!-- SECTION 1 TABLE: ASSESSMENT-TO-GOAL MAPPING & AUTO-POPULATED DOMAIN MATRIX (PDF Page 2 Style) -->
-      <div style="padding:18px 20px">
-        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
-          <div>
-            <h4 style="margin:0;color:#113f59;font-size:1.05rem">1. Auto-Populated Assessment-to-Goal & Domain Matrix</h4>
-            <p style="margin:2px 0 0;font-size:0.8rem;color:var(--slate-600)">
-              Maps each assessment domain to its clinician-entered area of need, operational definition (onset/offset/exclusions), primary + secondary measurement system, and separated raw vs. calculated progress metrics.
-            </p>
-          </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           ${canPopulate && unpopulatedRows.length && activeReportTemplateId !== 'peak' ? `
-            <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.populateReportTemplateDomains(${c.id}, '${populateTargetId}')">
-              + Auto-Populate Remaining ${unpopulatedRows.length} Domain(s)
+            <button type="button" class="ok" style="padding:6px 12px;font-size:0.79rem" onclick="act.populateReportTemplateDomains(${c.id}, '${populateTargetId}')">
+              Auto-Populate ${esc(populateTargetName)}
+            </button>
+          ` : ''}
+          ${!isModal ? `
+            <button type="button" class="sec" style="padding:6px 12px;font-size:0.79rem" onclick="act.openReauthReportModal(${c.id})">
+              Print Packet
             </button>
           ` : ''}
         </div>
+      </div>
+
+      <div class="assess-meta-strip">
+        <div class="assess-meta-counts">
+          <span><b>${esc(c.name)}</b> · ${esc(selectedTplMeta ? selectedTplMeta.name : 'All Frameworks')}</span>
+          <span><b>${populatedRows.length}</b> documented</span>
+          ${unpopulatedRows.length ? `<span><b>${unpopulatedRows.length}</b> ready</span>` : ''}
+        </div>
+        <span class="assess-guard-note">Clinician evidence only · BCBA sign-off required</span>
+      </div>
+
+      <div style="padding:18px 20px">
+        <div class="assess-section-head">
+          <div>
+            <h3>Domain Matrix</h3>
+            <p>Clinician-entered needs mapped to operational definitions, measurement plans, and progress.</p>
+          </div>
+        </div>
 
         <div class="table-responsive">
-          <table style="border:1px solid #cbd5e1;border-collapse:collapse">
+          <table class="assess-matrix-table">
             <thead>
-              <tr style="background:#113f59;color:#fff">
-                <th style="background:#113f59;color:#fff;padding:10px 12px;font-size:0.76rem;text-transform:uppercase;letter-spacing:0.04em;width:15%">Assessment & Domain</th>
-                <th style="background:#113f59;color:#fff;padding:10px 12px;font-size:0.76rem;text-transform:uppercase;letter-spacing:0.04em;width:19%">Documented Area of Need (Clinician-Entered)</th>
-                <th style="background:#113f59;color:#fff;padding:10px 12px;font-size:0.76rem;text-transform:uppercase;letter-spacing:0.04em;width:23%">Draft / Active Goal & Operational Definition</th>
-                <th style="background:#113f59;color:#fff;padding:10px 12px;font-size:0.76rem;text-transform:uppercase;letter-spacing:0.04em;width:18%">Recommended Measurement & Data Fields</th>
-                <th style="background:#113f59;color:#fff;padding:10px 12px;font-size:0.76rem;text-transform:uppercase;letter-spacing:0.04em;width:16%">Progress Monitoring (Raw vs. Calculated vs. AI)</th>
-                <th style="background:#113f59;color:#fff;padding:10px 12px;font-size:0.76rem;text-transform:uppercase;letter-spacing:0.04em;width:9%">Status / Action</th>
+              <tr>
+                <th style="width:15%">Domain</th>
+                <th style="width:19%">Observed Need</th>
+                <th style="width:23%">Goal &amp; Definition</th>
+                <th style="width:18%">Measurement</th>
+                <th style="width:16%">Progress</th>
+                <th style="width:9%">Status</th>
               </tr>
             </thead>
             <tbody>
@@ -419,7 +392,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                 return `
                   <tr style="background:${rowBg};vertical-align:top;border-bottom:1px solid #e2e8f0">
                     <td style="padding:10px 12px">
-                      <div style="font-weight:800;color:#113f59;font-size:0.86rem">${esc(row.instrumentName)}</div>
+                      <div style="font-weight:800;color:#071710;font-size:0.86rem">${esc(row.instrumentName)}</div>
                       <div style="font-weight:700;color:var(--slate-900);font-size:0.84rem;margin-top:2px">${esc(row.domain)}</div>
                       <div style="font-size:0.72rem;color:var(--slate-500);margin-top:3px">${esc(row.domainGroup || '')}</div>
                       <span class="badge" style="margin-top:5px;font-size:0.68rem">${row.goalType === 'behavior_reduction' ? ' Behavior Reduction' : ' Skill Acquisition'}</span>
@@ -437,7 +410,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                       </div>
                     </td>
                     <td style="padding:10px 12px;font-size:0.81rem">
-                      <div style="font-weight:700;color:#0f5c59;line-height:1.4;margin-bottom:5px">${esc(row.goalStatement)}</div>
+                      <div style="font-weight:700;color:#065f46;line-height:1.4;margin-bottom:5px">${esc(row.goalStatement)}</div>
                       <div style="font-size:0.77rem;color:var(--slate-700);line-height:1.4">
                         <b>Operational Definition:</b> ${esc(row.operationalDefinition?.summary || '')}
                       </div>
@@ -507,84 +480,80 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
         </div>
       </div>
 
-      <!-- SECTION 2: INDIVIDUAL SMART GOAL BUILDER & OPERATIONAL DEFINITION PLAN SHEETS (PDF Page 1 Exact Layout) -->
       <div style="padding:0 20px 20px">
-        <div style="border-top:2px solid #e2e8f0;padding-top:16px;margin-bottom:12px">
-          <h4 style="margin:0;color:#113f59;font-size:1.05rem">
-            2. Operational Definition & Data-Collection Plan Sheets (Smart Goal Builder Template Format)
-          </h4>
-          <p style="margin:2px 0 0;font-size:0.8rem;color:var(--slate-600)">
-            Structured 2-column operational definition & measurement sheets with sample session recording tables (matching <i>RBT Sepia Smart Goal Builder</i> specification).
-          </p>
+        <div class="assess-section-head" style="border-top:1px solid var(--slate-200);padding-top:18px">
+          <div>
+            <h3>Operational Definition Sheets</h3>
+            <p>Target definitions, measurement methods, exclusions, and sample recording tables.</p>
+          </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px">
           ${(populatedRows.length ? populatedRows : filteredRows.slice(0, 4)).map(row => {
             const sampleRows = row.measurementPlan?.sampleRows || [];
             return `
-              <div style="border:1px solid #e4e7ec;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 1px 2px rgba(25,24,21,0.03)">
-                <div style="background:#f8f9fb;padding:12px 14px;border-bottom:1px solid #e4e7ec">
+              <div class="assess-sheet-card">
+                <div class="assess-sheet-head">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                    <span class="badge p" style="font-size:0.7rem">${esc(row.instrumentName)} · ${esc(row.domain)}</span>
-                    <span class="tag ${row.goalStatus === 'active' || row.goalStatus === 'approved' ? 'approved' : 'draft'}" style="font-size:0.68rem">
-                      ${esc(row.progressMonitoring?.clinicianReviewStatus || 'Draft Plan')}
+                    <span class="badge p">${esc(row.instrumentName)} · ${esc(row.domain)}</span>
+                    <span class="tag ${row.goalStatus === 'active' || row.goalStatus === 'approved' ? 'approved' : 'draft'}">
+                      ${esc(row.progressMonitoring?.clinicianReviewStatus || 'Draft')}
                     </span>
                   </div>
-                  <div style="font-weight:700;color:#071710;font-size:0.92rem;margin-top:5px">
-                    Goal: "${esc(row.goalStatement)}"
+                  <div style="font-weight:600;color:var(--slate-900);font-size:0.9rem;margin-top:6px;line-height:1.4">
+                    ${esc(row.goalStatement)}
                   </div>
                 </div>
 
-                <!-- 2-Column PDF-Style Specification Table -->
-                <table style="width:100%;border-collapse:collapse;font-size:0.8rem">
+                <table class="assess-sheet-table">
                   <thead>
-                    <tr style="background:#113f59;color:#fff">
-                      <th style="background:#113f59;color:#fff;padding:7px 12px;width:34%;font-size:0.73rem">Plan Element</th>
-                      <th style="background:#113f59;color:#fff;padding:7px 12px;font-size:0.73rem">Recommended Clinical Specification</th>
+                    <tr>
+                      <th>Element</th>
+                      <th>Specification</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr style="border-bottom:1px solid #e2e8f0">
-                      <td style="padding:8px 12px;font-weight:700;background:#f8fafc;color:#1e293b">Operational definition</td>
-                      <td style="padding:8px 12px;color:#334155">
+                    <tr>
+                      <td class="is-key">Operational definition</td>
+                      <td>
                         ${esc(row.operationalDefinition?.summary || '')}
-                        <div style="font-size:0.74rem;color:#475569;margin-top:3px">
+                        <div style="font-size:0.74rem;color:var(--slate-500);margin-top:4px">
                           <b>Onset:</b> ${esc(row.operationalDefinition?.onsetCriteria || '—')} · <b>Offset:</b> ${esc(row.operationalDefinition?.offsetCriteria || '—')}
                         </div>
                       </td>
                     </tr>
-                    <tr style="border-bottom:1px solid #e2e8f0">
-                      <td style="padding:8px 12px;font-weight:700;background:#f8fafc;color:#1e293b">Measurement</td>
-                      <td style="padding:8px 12px;color:#0f766e;font-weight:700">${esc(row.measurementPlan?.primaryLabel || '')}</td>
+                    <tr>
+                      <td class="is-key">Primary measure</td>
+                      <td style="color:var(--primary);font-weight:600">${esc(row.measurementPlan?.primaryLabel || '')}</td>
                     </tr>
-                    <tr style="border-bottom:1px solid #e2e8f0">
-                      <td style="padding:8px 12px;font-weight:700;background:#f8fafc;color:#1e293b">Additional measure</td>
-                      <td style="padding:8px 12px;color:#334155">${esc(row.measurementPlan?.secondaryLabel || 'Tracked via session prompt hierarchy')}</td>
+                    <tr>
+                      <td class="is-key">Secondary measure</td>
+                      <td>${esc(row.measurementPlan?.secondaryLabel || 'Session prompt hierarchy')}</td>
                     </tr>
-                    <tr style="border-bottom:1px solid #e2e8f0">
-                      <td style="padding:8px 12px;font-weight:700;background:#f8fafc;color:#1e293b">Data fields</td>
-                      <td style="padding:8px 12px;color:#334155">${esc((row.measurementPlan?.dataFields || []).join(', '))}</td>
+                    <tr>
+                      <td class="is-key">Data fields</td>
+                      <td>${esc((row.measurementPlan?.dataFields || []).join(', '))}</td>
                     </tr>
-                    <tr style="border-bottom:1px solid #e2e8f0">
-                      <td style="padding:8px 12px;font-weight:700;background:#f8fafc;color:#1e293b">Possible exclusion</td>
-                      <td style="padding:8px 12px;color:#334155">${esc((row.operationalDefinition?.exclusions || [])[0] || 'Prompted responses tracked separately and excluded from independent mastery numerator')}</td>
+                    <tr>
+                      <td class="is-key">Exclusion</td>
+                      <td>${esc((row.operationalDefinition?.exclusions || [])[0] || 'Prompted responses tracked separately from independent mastery.')}</td>
                     </tr>
-                    <tr style="border-bottom:1px solid #e2e8f0">
-                      <td style="padding:8px 12px;font-weight:700;background:#f8fafc;color:#1e293b">Mastery criterion</td>
-                      <td style="padding:8px 12px;color:#334155"><b>${esc(row.masteryCriteria || '80% across 3 consecutive sessions')}</b> <i>(Baseline: ${esc(row.baselineData || 'Pending')})</i></td>
+                    <tr>
+                      <td class="is-key">Mastery criterion</td>
+                      <td><b>${esc(row.masteryCriteria || '80% across 3 consecutive sessions')}</b> <span style="color:var(--slate-500)">(Baseline: ${esc(row.baselineData || 'Pending')})</span></td>
                     </tr>
                   </tbody>
                 </table>
 
                 ${sampleRows.length ? `
-                  <div style="padding:10px 12px;background:#f8fafc;border-top:1px solid #cbd5e1">
-                    <div style="font-size:0.72rem;font-weight:800;color:#113f59;text-transform:uppercase;margin-bottom:6px">
-                      Sample Data-Collection Recording Sheet:
+                  <div style="padding:12px 14px;background:var(--slate-50);border-top:1px solid var(--slate-200)">
+                    <div style="font-family:var(--font-mono);font-size:0.68rem;font-weight:600;color:var(--slate-500);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">
+                      Sample Recording Sheet
                     </div>
-                    <table style="width:100%;border-collapse:collapse;font-size:0.75rem;background:#fff">
+                    <table class="assess-sheet-table" style="background:#fff;border:1px solid var(--slate-200);border-radius:6px;overflow:hidden;font-size:0.75rem">
                       <thead>
-                        <tr style="background:#0f5c59;color:#fff">
-                          ${Object.keys(sampleRows[0]).map(k => `<th style="background:#0f5c59;color:#fff;padding:5px 8px;font-size:0.7rem">${esc(k.replace(/([A-Z])/g, ' $1').replace(/^./, ch => ch.toUpperCase()))}</th>`).join('')}
+                        <tr>
+                          ${Object.keys(sampleRows[0]).map(k => `<th style="padding:6px 8px;font-size:0.67rem">${esc(k.replace(/([A-Z])/g, ' $1').replace(/^./, ch => ch.toUpperCase()))}</th>`).join('')}
                         </tr>
                       </thead>
                       <tbody>
@@ -707,91 +676,39 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
   const selectedInst = instruments.find(inst => inst.id === selectedAssessmentInstrumentId) || instruments[0];
 
   return `
-  <!-- Top Clinical Planning Header & 3-Step Workflow Banner -->
-  <div class="card" style="background:#142625;color:#fff;border:none;margin-bottom:16px">
-    <div class="flex-between" style="flex-wrap:wrap;gap:14px">
-      <div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-          <span class="badge" style="background:#14b8a6;color:#042f2e;font-weight:800">AI Clinical Planning Assistant · Phase 1</span>
-          <span class="badge" style="background:rgba(255,255,255,0.14);color:#e2e8f0">100% Traceable Assessment → Goal → Measurement Pipeline</span>
-          <span class="badge" style="background:#fef3c7;color:#92400e;font-weight:800">Mandatory BCBA Review & Approval Guardrail</span>
-        </div>
-        <h3 style="margin:0 0 4px;color:#fff;font-size:1.3rem">Smart Goal Builder, Operational Definition Generator & ABA Assessment Center</h3>
-        <p style="margin:0;font-size:0.85rem;color:#cbd5e1;max-width:920px;line-height:1.5">
-          Turn any natural-language behavioral or skill-acquisition goal (or clinician-entered assessment finding) into a clear, observable, measurable, and trackable ABA plan—complete with <b>Operational Definition</b>, <b>Onset/Offset</b>, <b>Primary & Secondary Measurement System</b>, <b>Plain-Language Rationale</b>, and <b>Sample Data-Collection Sheet</b>.
-        </p>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="act.openReauthReportModal(${c.id})">Preview Auto-Populated Progress Report</button>
-      </div>
-    </div>
-
-    <!-- 4 Sub-Navigation Pills -->
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.15)">
-      <button type="button" class="${assessmentPlannerSubTab === 'report_templates' ? 'ok' : 'sec'}" style="padding:8px 16px;font-size:0.84rem;${assessmentPlannerSubTab !== 'report_templates' ? 'background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2)' : ''}" onclick="act.setAssessmentSubTab('report_templates')">
-         1. Auto-Populated Domain Report Templates (VB-MAPP · ABLLS-R · AFLS · EFL · Vineland-3)
-      </button>
-      <button type="button" class="${assessmentPlannerSubTab === 'smart_builder' ? 'ok' : 'sec'}" style="padding:8px 16px;font-size:0.84rem;${assessmentPlannerSubTab !== 'smart_builder' ? 'background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2)' : ''}" onclick="act.setAssessmentSubTab('smart_builder')">
-         2. Smart Goal, Definition & Measurement Assistant
-      </button>
-      <button type="button" class="${assessmentPlannerSubTab === 'findings' ? 'ok' : 'sec'}" style="padding:8px 16px;font-size:0.84rem;${assessmentPlannerSubTab !== 'findings' ? 'background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2)' : ''}" onclick="act.setAssessmentSubTab('findings')">
-         3. Assessment Findings & Skill-Gap Mapping (${assessmentFindings.length})
-      </button>
-      <button type="button" class="${assessmentPlannerSubTab === 'library' ? 'ok' : 'sec'}" style="padding:8px 16px;font-size:0.84rem;${assessmentPlannerSubTab !== 'library' ? 'background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2)' : ''}" onclick="act.setAssessmentSubTab('library')">
-         4. ABA Assessment Reference Library
-      </button>
-    </div>
+  <div class="tabs assess-subtabs">
+    <button type="button" class="${assessmentPlannerSubTab === 'report_templates' ? 'on' : ''}" onclick="act.setAssessmentSubTab('report_templates')">Report Templates</button>
+    <button type="button" class="${assessmentPlannerSubTab === 'smart_builder' ? 'on' : ''}" onclick="act.setAssessmentSubTab('smart_builder')">Goal Builder</button>
+    <button type="button" class="${assessmentPlannerSubTab === 'findings' ? 'on' : ''}" onclick="act.setAssessmentSubTab('findings')">Findings (${assessmentFindings.length})</button>
+    <button type="button" class="${assessmentPlannerSubTab === 'library' ? 'on' : ''}" onclick="act.setAssessmentSubTab('library')">Reference Library</button>
   </div>
 
   ${assessmentPlannerSubTab === 'report_templates' ? renderAutoPopulatedReportTemplateSection(c, data, false) : ''}
 
   ${assessmentPlannerSubTab === 'smart_builder' ? `
-    <!-- SUB-TAB 1: SMART GOAL BUILDER, OPERATIONAL DEFINITION & MEASUREMENT ASSISTANT -->
-    <div class="card" style="border-top:1px solid var(--slate-200)">
-      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
+    <div class="card">
+      <div class="assess-section-head">
         <div>
-          <span class="badge p">Step 1 · Enter Behavioral or Skill-Acquisition Goal</span>
-          <h3 style="margin:4px 0 2px">AI Smart Goal Builder & Smart Measurement Assistant</h3>
-          <p style="margin:0;font-size:0.83rem;color:var(--slate-600)">
-            Type any goal below or tap a clinical scenario preset. The assistant checks goal clarity, flags vague/internal-state language, and recommends an editable <b>Operational Definition</b> + <b>Primary & Secondary Measurement System</b>.
-          </p>
+          <h3>Goal &amp; Measurement Builder</h3>
+          <p>Draft an observable operational definition and primary/secondary measurement plan.</p>
         </div>
         ${smartGoalFindingId ? `
-          <div style="background:#f0fdf4;border:1px solid #86efac;padding:6px 12px;border-radius:8px;font-size:0.78rem;color:#14532d;display:flex;align-items:center;gap:8px">
-            <span> <b>Traceable to Assessment Finding #${smartGoalFindingId}:</b> ${esc(smartGoalFindingText)}</span>
-            <button type="button" class="sec" style="padding:2px 6px;font-size:0.7rem" onclick="act.clearSmartGoalFinding()">✕ Clear</button>
+          <div style="background:var(--primary-light);border:1px solid var(--primary-border);padding:5px 10px;border-radius:6px;font-size:0.76rem;color:var(--primary-dark);display:flex;align-items:center;gap:8px">
+            <span>Linked to Finding #${smartGoalFindingId}: ${esc(smartGoalFindingText)}</span>
+            <button type="button" class="sec" style="padding:2px 6px;font-size:0.7rem" onclick="act.clearSmartGoalFinding()">Clear</button>
           </div>
         ` : ''}
       </div>
 
-      <!-- 1-Click Clinical Scenario & Vague Goal Quality-Check Presets -->
-      <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:var(--radius-md);padding:12px;margin-bottom:14px">
-        <div style="font-size:0.74rem;font-weight:800;color:var(--slate-600);text-transform:uppercase;margin-bottom:6px;font-family:var(--font-mono)">
-          1-Click Clinical Goal Examples & Vague-Goal Quality Check Demos:
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Leon will initiate movement toward the next activity within 5 seconds of a transition cue', 'skill_acquisition', 'Transitions & Cooperation')">
-             Leon's 5s Transition Goal (Latency + % Opps)
-          </button>
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Client will decrease hitting behavior during structured demands', 'behavior_reduction', 'Behavior Reduction — Aggression')">
-             Decrease Hitting Behavior (Frequency/Rate + ABC)
-          </button>
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'When assistance is needed, ${escJs(c.name)} will independently request a break or help across 80% of opportunities across 3 consecutive sessions', 'skill_acquisition', 'Functional Communication (Mand / FCT)')">
-             Request Break / Assistance (FCT % Opps + Trial-by-Trial)
-          </button>
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Decrease crying and screaming tantrum episodes during transitions', 'behavior_reduction', 'Behavior Reduction — Tantrum')">
-             Decrease Tantrum Episodes (Duration + Frequency)
-          </button>
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px;border-color:#fcd34d;background:#fffbeb;color:#92400e" onclick="act.loadSmartGoalPreset(${c.id}, 'Be respectful', 'skill_acquisition', 'Social & Classroom')">
-             Vague Goal Test: "Be respectful"
-          </button>
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px;border-color:#fcd34d;background:#fffbeb;color:#92400e" onclick="act.loadSmartGoalPreset(${c.id}, 'Improve social skills', 'skill_acquisition', 'Socialization')">
-             Vague Goal Test: "Improve social skills"
-          </button>
-          <button type="button" class="sec" style="font-size:0.76rem;padding:5px 10px;border-color:#fcd34d;background:#fffbeb;color:#92400e" onclick="act.loadSmartGoalPreset(${c.id}, 'Reduce tantrums', 'behavior_reduction', 'Behavior Reduction')">
-             Vague Goal Test: "Reduce tantrums"
-          </button>
-        </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--slate-100)">
+        <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--slate-500);align-self:center;margin-right:4px">Examples:</span>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Leon will initiate movement toward the next activity within 5 seconds of a transition cue', 'skill_acquisition', 'Transitions & Cooperation')">5s Transition</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Client will decrease hitting behavior during structured demands', 'behavior_reduction', 'Behavior Reduction — Aggression')">Aggression (Hitting)</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'When assistance is needed, ${escJs(c.name)} will independently request a break or help across 80% of opportunities across 3 consecutive sessions', 'skill_acquisition', 'Functional Communication (Mand / FCT)')">Break / Help Mand</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Decrease crying and screaming tantrum episodes during transitions', 'behavior_reduction', 'Behavior Reduction — Tantrum')">Tantrum Duration</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Be respectful', 'skill_acquisition', 'Social & Classroom')">Vague: &ldquo;Be respectful&rdquo;</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Improve social skills', 'skill_acquisition', 'Socialization')">Vague: &ldquo;Social skills&rdquo;</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Reduce tantrums', 'behavior_reduction', 'Behavior Reduction')">Vague: &ldquo;Reduce tantrums&rdquo;</button>
       </div>
 
       <div class="row">
@@ -811,32 +728,28 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
-        <button type="button" class="ok" style="padding:10px 20px;font-size:0.9rem" onclick="act.runSmartGoalAnalysis(${c.id})">
-           Analyze Goal & Recommend Operational Definition + Measurement Plan
+        <button type="button" class="ok" style="padding:8px 16px" onclick="act.runSmartGoalAnalysis(${c.id})">
+          Generate Definition &amp; Plan
         </button>
       </div>
     </div>
 
     ${activeAnalysis ? `
-      <!-- 6-PART STRUCTURED CLINICAL RECOMMENDATION & EDITABLE WORKSPACE -->
-      <div class="card" style="border:2px solid var(--primary);background:#fff">
+      <div class="card">
         <div class="flex-between" style="flex-wrap:wrap;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--slate-200)">
           <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span class="badge p">Step 2 · Review & Customize AI Clinical Recommendations</span>
-              <span class="tag ${activeAnalysis.qualityCheck?.isClear ? 'approved' : 'draft'}">
-                ${activeAnalysis.qualityCheck?.isClear ? `✓ Observable & Measurable (Clarity Score: ${activeAnalysis.qualityCheck.qualityScore}/100)` : ` Needs Clarification Before Finalizing (Clarity Score: ${activeAnalysis.qualityCheck?.qualityScore || 45}/100)`}
-              </span>
-            </div>
-            <h3 style="margin:6px 0 0;font-size:1.2rem;color:var(--slate-900)">Recommended Operational Definition, Measurement System & Data Plan</h3>
+            <h3 style="margin:0;font-size:1.04rem;color:var(--slate-900)">Recommended Definition &amp; Measurement Plan</h3>
+            <p style="margin:2px 0 0;font-size:0.8rem;color:var(--slate-500)">All fields editable before BCBA approval.</p>
           </div>
-          <span class="badge tan">All Fields Editable by BCBA</span>
+          <span class="tag ${activeAnalysis.qualityCheck?.isClear ? 'approved' : 'draft'}">
+            ${activeAnalysis.qualityCheck?.isClear ? `Clarity ${activeAnalysis.qualityCheck.qualityScore}/100` : `Needs Clarification · ${activeAnalysis.qualityCheck?.qualityScore || 45}/100`}
+          </span>
         </div>
 
         <!-- PART 1: Goal Clarity & Quality Check -->
-        <div style="margin-top:14px;padding:14px;border-radius:10px;background:${activeAnalysis.qualityCheck?.isClear ? '#f0fdf4' : '#fffbeb'};border:1.5px solid ${activeAnalysis.qualityCheck?.isClear ? '#86efac' : '#fcd34d'}">
-          <div style="font-size:0.76rem;font-weight:800;color:${activeAnalysis.qualityCheck?.isClear ? '#065f46' : '#92400e'};text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;font-family:var(--font-mono)">
-            1. Goal Clarity, Component Extraction & Quality Check
+        <div style="margin-top:14px;padding:14px;border-radius:8px;background:${activeAnalysis.qualityCheck?.isClear ? 'var(--slate-50)' : '#fffbeb'};border:1px solid ${activeAnalysis.qualityCheck?.isClear ? 'var(--slate-200)' : '#fde68a'}">
+          <div style="font-size:0.71rem;font-weight:600;color:${activeAnalysis.qualityCheck?.isClear ? 'var(--slate-600)' : '#92400e'};text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;font-family:var(--font-mono)">
+            1. Goal Clarity &amp; Components
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;font-size:0.82rem;margin-bottom:10px">
             <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid var(--slate-200)">
@@ -1082,14 +995,11 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
 
   ${assessmentPlannerSubTab === 'findings' ? `
     <!-- SUB-TAB 2: CLINICIAN-ENTERED ASSESSMENT FINDINGS & TRACEABLE SKILL-GAP SUGGESTIONS -->
-    <div class="card" style="border-top:1px solid var(--slate-200)">
-      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
+    <div class="card">
+      <div class="assess-section-head">
         <div>
-          <span class="badge p">Clinician-Entered Assessment Findings · Zero Fabricated Scores</span>
-          <h3 style="margin:4px 0 2px">Log Assessment Finding & Generate Traceable Skill-Gap Suggestion</h3>
-          <p style="margin:0;font-size:0.83rem;color:var(--slate-600)">
-            Record findings from <b>VB-MAPP</b>, <b>ABLLS-R</b>, <b>AFLS</b>, <b>Essential for Living (EFL)</b>, or <b>Vineland-3</b>. Every recommended skill target maintains 100% traceability back to the clinician-entered finding.
-          </p>
+          <h3>Log Assessment Finding</h3>
+          <p>Record clinician observations from VB-MAPP, ABLLS-R, AFLS, EFL, or Vineland-3.</p>
         </div>
       </div>
 
@@ -1145,14 +1055,14 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
             <option value="priority_goal">Priority Treatment Goal</option>
             <option value="further_assessment">Needs Further Assessment</option>
             <option value="environmental_support">Environmental / Caregiver Support</option>
-            <option value="no_action">⏸️ No Immediate Action</option>
+            <option value="no_action">No Immediate Action</option>
           </select>
         </div>
       </div>
 
       <div style="display:flex;justify-content:flex-end;margin-top:8px">
         <button type="button" class="ok" onclick="act.addAssessmentFinding(${c.id})">
-          + Log Assessment Finding & Generate Skill-Gap Suggestion
+          + Save Finding
         </button>
       </div>
     </div>
@@ -1161,9 +1071,9 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
     <div class="card">
       <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
         <div>
-          <h3 style="margin:0">Traceable Skill-Gap Suggestions (${suggestions.length})</h3>
-          <p style="margin:2px 0 0;font-size:0.83rem;color:var(--slate-500)">
-            Each candidate target is directly linked to a specific clinician-entered assessment finding and can be sent to the Smart Goal Builder in 1 click.
+          <h3 style="margin:0">Skill-Gap Suggestions (${suggestions.length})</h3>
+          <p style="margin:2px 0 0;font-size:0.81rem;color:var(--slate-500)">
+            Candidate targets linked to logged findings.
           </p>
         </div>
       </div>
@@ -1182,10 +1092,10 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
                 <option value="priority_goal" ${s.priorityStatus === 'priority_goal' ? 'selected' : ''}>Priority Goal</option>
                 <option value="further_assessment" ${s.priorityStatus === 'further_assessment' ? 'selected' : ''}>Needs Further Assessment</option>
                 <option value="environmental_support" ${s.priorityStatus === 'environmental_support' ? 'selected' : ''}>Environmental Support</option>
-                <option value="no_action" ${s.priorityStatus === 'no_action' ? 'selected' : ''}>⏸️ No Action</option>
+                <option value="no_action" ${s.priorityStatus === 'no_action' ? 'selected' : ''}>No Action</option>
               </select>
               <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.sendFindingToSmartBuilder(${c.id}, ${s.findingId}, ${escJsonAttr(s.suggestedGoalStatement)}, '${escJs(s.goalType)}', '${escJs(s.domain)}', ${escJsonAttr(s.findingText)})">
-                 Open in Smart Goal Builder →
+                Build Goal →
               </button>
             </div>
           </div>
@@ -1212,24 +1122,13 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
   ` : ''}
 
   ${assessmentPlannerSubTab === 'library' ? `
-    <!-- SUB-TAB 3: ABA ASSESSMENT REFERENCE LIBRARY -->
-    <div class="card" style="background:#fffbeb;border:1.5px solid #fcd34d;margin-bottom:16px">
-      <div style="display:flex;align-items:flex-start;gap:12px">
-        
-        <div style="font-size:0.83rem;color:#78350f;line-height:1.5">
-          <b>Copyright, Content & Clinical Integrity Safeguards (Phase 1 Specification):</b><br>
-          The RBT Sepia Assessment Reference Library stores <b>high-level domain organization, clinical purpose, learner profiles, and clinician-entered summary findings only</b>. It never reproduces proprietary test forms, verbatim copyrighted scoring grids, or fabricated normative scores.
-        </div>
-      </div>
-    </div>
-
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px">
       ${instruments.map(inst => `
         <div class="card" style="margin:0;display:flex;flex-direction:column;justify-content:space-between">
           <div>
             <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
               <span class="badge p">${esc(inst.category)}</span>
-              <span class="tag ${inst.phaseStatus === 'Phase 1 Supported' ? 'approved' : 'draft'}">${esc(inst.phaseStatus)}</span>
+              <span class="tag ${inst.phaseStatus === 'Phase 1 Supported' ? 'approved' : 'draft'}">${inst.phaseStatus === 'Phase 1 Supported' ? 'Supported' : 'Planned'}</span>
             </div>
             <h3 style="margin:4px 0 2px;font-size:1.15rem;color:var(--slate-900)">${esc(inst.name)}</h3>
             <div style="font-size:0.8rem;font-weight:600;color:var(--slate-500);margin-bottom:10px">${esc(inst.fullName)}</div>
@@ -1256,15 +1155,18 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
           <div style="padding-top:10px;border-top:1px solid var(--slate-200);display:flex;justify-content:space-between;align-items:center;gap:8px">
             <span style="font-size:0.72rem;color:var(--slate-500)">${esc(inst.copyrightNote)}</span>
             ${inst.phaseStatus === 'Phase 1 Supported' ? `
-              <button type="button" class="ok" style="padding:6px 12px;font-size:0.76rem;white-space:nowrap" onclick="act.openLogFindingForInstrument('${inst.id}')">
-                + Log ${esc(inst.name)} Finding →
+              <button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;white-space:nowrap" onclick="act.openLogFindingForInstrument('${inst.id}')">
+                + Log Finding
               </button>
             ` : `
-              <span class="badge">Scheduled Later Phase</span>
+              <span class="badge">Planned</span>
             `}
           </div>
         </div>
       `).join('')}
+    </div>
+    <div class="assess-footnote">
+      <b>Clinical Integrity Note:</b> Stores high-level domain structure and clinician-entered summaries only — never proprietary test forms, copyrighted scoring protocols, or fabricated normative scores.
     </div>
   ` : ''}
   `;
@@ -1665,7 +1567,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261219_2';
+const EBA_CLIENT_BUILD = '20261219_3';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3331,8 +3233,8 @@ async function clientsView() {
   return `
   <div class="page-header">
     <div>
-      <h1>Clients — 360 Clinical Records & Snapshots</h1>
-      <p class="page-sub">Each client's profile, clinical vitals, skill goal mastery/stall snapshot, behavior function patterns, and 9-method measurement data are displayed right below their profile.</p>
+      <h1>Clients</h1>
+      <p class="page-sub">Clinical records, skill mastery, behavior patterns, and authorizations.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <div style="width:280px">
@@ -4161,18 +4063,15 @@ async function clientView(id) {
     const maxHourlyCount = Math.max(1, ...((abcSummary.scatterplot ? abcSummary.scatterplot.hourly : []).map((h) => h.count)));
 
     body = `
-    <!-- Clinical Advisor Principle Banner (Durriya Anwar, MS, BCBA Checklist §14) -->
-    <div class="card" style="background:#142625;color:#ecfeff;border:1.5px solid #14b8a6;padding:16px 20px">
+    <div class="card" style="padding:14px 18px">
       <div class="flex-between" style="flex-wrap:wrap;gap:12px">
         <div>
-          <div style="font-family:var(--font-mono);font-size:0.7rem;color:#6ee7b7;font-weight:700;letter-spacing:0.08em;text-transform:uppercase">CLINICAL DATA INTEGRITY STANDARD · DURRIYA ANWAR, MS, BCBA</div>
-          <div style="font-family:var(--font-serif);font-size:1.02rem;font-style:italic;margin-top:4px;color:#ffffff">
-            "Every number in the app should trace back to a clear operational definition, a known observation period, a consistent measurement method, and a separated prompt history."
-          </div>
+          <div style="font-family:var(--font-mono);font-size:0.69rem;color:var(--primary);font-weight:600;letter-spacing:0.05em;text-transform:uppercase">Data Integrity Standard</div>
+          <div style="font-size:0.84rem;color:var(--slate-600);margin-top:2px">Every metric traces to an operational definition, observation period, and separated prompt history.</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="sec" style="background:rgba(255,255,255,0.12);color:#ecfeff;border-color:#6ee7b7;font-size:0.78rem;padding:6px 12px" onclick="window.open('/api/clients/${c.id}/export-csv?type=behaviors','_blank')">Export Behavior & ABC CSV</button>
-          <button class="ok" style="font-size:0.78rem;padding:6px 12px" onclick="act.openBehaviorProgramModal(${c.id})">+ Define Target Behavior</button>
+          <button class="sec" onclick="window.open('/api/clients/${c.id}/export-csv?type=behaviors','_blank')">Export CSV</button>
+          <button class="ok" onclick="act.openBehaviorProgramModal(${c.id})">+ Target Behavior</button>
         </div>
       </div>
     </div>
@@ -4282,10 +4181,10 @@ async function clientView(id) {
               ` : ''}
 
               <!-- Multiple Measurement Methods & Independent Baselines/Goals Table -->
-              <div style="margin:8px 0;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#ffffff">
-                <div style="background:#113f59;color:#ffffff;padding:5px 10px;font-size:0.72rem;font-weight:800;display:flex;justify-content:space-between;align-items:center">
-                  <span>Configured Measurement Methods (${cfgMethods.length}) — Independent Baselines & Goals</span>
-                  <a href="javascript:void(0)" style="color:#99f6e4;text-decoration:none;font-size:0.7rem" onclick="act.openEditBehaviorModal(${bp.id}, 'measurement')">+ Add / Edit Methods</a>
+              <div style="margin:8px 0;border:1px solid var(--slate-200);border-radius:8px;overflow:hidden;background:#ffffff">
+                <div style="background:var(--slate-50);color:var(--slate-700);padding:6px 10px;font-size:0.74rem;font-weight:600;border-bottom:1px solid var(--slate-200);display:flex;justify-content:space-between;align-items:center">
+                  <span>Measurement Methods (${cfgMethods.length})</span>
+                  <a href="javascript:void(0)" style="color:var(--primary);text-decoration:none;font-size:0.73rem;font-weight:600" onclick="act.openEditBehaviorModal(${bp.id}, 'measurement')">Edit Methods</a>
                 </div>
                 <div style="overflow-x:auto">
                   <table style="width:100%;border-collapse:collapse;font-size:0.73rem">
@@ -4329,7 +4228,7 @@ async function clientView(id) {
                     ${streamsList.map((st) => `
                       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 8px">
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-                          <span style="font-size:0.7rem;font-weight:800;color:#113f59">${esc(st.method_label)}</span>
+                          <span style="font-size:0.7rem;font-weight:800;color:#071710">${esc(st.method_label)}</span>
                           <span style="font-size:0.64rem;background:#ecfdf5;color:#047857;padding:1px 5px;border-radius:4px;font-family:var(--font-mono)">${esc(st.unit)}</span>
                         </div>
                         <div style="font-family:var(--font-mono);font-size:0.84rem;font-weight:800;color:#0f766e;margin-top:3px">
@@ -4632,7 +4531,7 @@ async function clientView(id) {
           <tbody>
             ${filteredAbc.map((a) => `
               <tr>
-                <td><span style="font-family:'JetBrains Mono',monospace;font-size:0.85rem">${fmtT(a.ts)}</span></td>
+                <td><span style="font-family:var(--font-mono);font-size:0.85rem">${fmtT(a.ts)}</span></td>
                 <td><b style="color:var(--bad)">${esc(a.behavior)}</b></td>
                 <td>${esc(a.antecedent)}</td>
                 <td>${esc(a.consequence)}</td>
@@ -4937,7 +4836,7 @@ async function clientView(id) {
           <tbody>
             ${supervisionLogs.map(s => `
               <tr>
-                <td><span style="font-family:'JetBrains Mono',monospace">${fmtT(s.ts)}</span></td>
+                <td><span style="font-family:var(--font-mono)">${fmtT(s.ts)}</span></td>
                 <td><b>${esc(s.bcba)}</b></td>
                 <td>${esc(s.rbt)}</td>
                 <td><b>${s.minutes} mins</b></td>
@@ -6404,23 +6303,23 @@ async function scheduleView() {
   <div class="cal-shell">
     <div class="page-header" style="margin-bottom:0">
       <div>
-        <h1>${me.role === 'RBT' ? 'My Schedule & Field Appointments' : 'Agency Scheduling & Recurring Calendar'}</h1>
+        <h1>${me.role === 'RBT' ? 'My Schedule' : 'Schedule'}</h1>
         <p class="page-sub">${me.role === 'RBT'
-          ? 'Your primary workspace: view client name, service address, location, and meeting point for each appointment, start live data collection in 1 tap, or add/delete appointments.'
-          : `Single source of truth across all clinicians & clients (${allAppts.length} appointments · ${activeSeriesCount} active recurring series). Click any open time slot to book, or click any appointment for location, client profile & series controls.`}</p>
+          ? 'Assigned sessions, locations, and 1-tap session tracking.'
+          : `${allAppts.length} appointments · ${activeSeriesCount} recurring series. Select any slot to book or inspect.`}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${canViewDriveTime ? `
           <button type="button" class="cal-drive-hdr-btn" onclick="act.openDriveTimeModal()" title="${canManageDriveTime ? 'Review sequential inter-client drive-time compensation, rates, and payroll export' : 'View your compensated sequential inter-client drives (read-only)'}">
-            <span>${canManageDriveTime ? 'Drive-Time Comp' : 'My Drive Comp'}</span>
+            <span>${canManageDriveTime ? 'Drive Comp' : 'My Drive Comp'}</span>
             ${activeDriveSegments.length ? `<span class="cal-drive-hdr-meta">${canManageDriveTime ? `${activeDriveSegments.length} leg${activeDriveSegments.length === 1 ? '' : 's'} · ` : ''}$${activeDriveTotalPay.toFixed(2)}</span>` : ''}
           </button>
         ` : ''}
         ${canManage ? `
-          <button type="button" class="sec" style="border-color:#7c3aed;color:#5b21b6;background:#f5f3ff;font-weight:700" onclick="act.openBcbaSupervisionPickerModal()">Pick Supervision Days</button>
-          <button type="button" class="ok" onclick="act.openRecurringScheduleModal()">+ Recurring Schedule</button>
-          <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.openFindAvailabilityModal()">Find Availability</button>
-          <button type="button" class="sec" onclick="act.openScheduleAvailabilityModal()">Hours & Holidays</button>
+          <button type="button" class="sec" onclick="act.openBcbaSupervisionPickerModal()">Supervision Days</button>
+          <button type="button" class="sec" onclick="act.openFindAvailabilityModal()">Availability</button>
+          <button type="button" class="sec" onclick="act.openScheduleAvailabilityModal()">Hours &amp; Holidays</button>
+          <button type="button" class="ok" onclick="act.openRecurringScheduleModal()">+ Recurring</button>
         ` : ''}
         ${canBook ? `
           <button type="button" class="sec" onclick="scheduleShowQuickForm=!scheduleShowQuickForm;render()">${scheduleShowQuickForm ? '✕ Close Quick Form' : '+ Single Session'}</button>
@@ -7059,7 +6958,7 @@ async function sessionView(id) {
         <!-- Primary Session Control Bar (PAUSE / RESUME | END SESSION) -->
         ${ended ? `
           <div style="padding:10px 14px;background:#E7F4F3;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <span style="font-size:0.86rem;font-weight:800;color:#174B5A">✓ Session Completed · ${s.units || 0} Billable Units (${(s.units || 0) * 15} mins)</span>
+            <span style="font-size:0.86rem;font-weight:800;color:#071710">✓ Session Completed · ${s.units || 0} Billable Units (${(s.units || 0) * 15} mins)</span>
             <button type="button" class="sess-undo-inline" onclick="act.openSessionNotesSection(${s.id})">Review Session Note</button>
           </div>
         ` : `
@@ -7084,7 +6983,7 @@ async function sessionView(id) {
           </div>
           <div style="display:flex;gap:6px;align-items:center">
             ${!ended && activeFeedback.canUndoSid ? `
-              <button type="button" class="sess-undo-inline" style="background:#ffffff;border-color:#0f7d75;color:#174B5A" onclick="act.undoLastSessionAction(${activeFeedback.canUndoSid})">↩ Undo</button>
+              <button type="button" class="sess-undo-inline" style="background:#ffffff;border-color:#0f7d75;color:#071710" onclick="act.undoLastSessionAction(${activeFeedback.canUndoSid})">↩ Undo</button>
             ` : ''}
             <button type="button" class="sess-undo-inline" style="background:#ffffff" onclick="sessionSaveFeedback=null;lastUndoFeedbackMsg='';render()">✕</button>
           </div>
@@ -7142,19 +7041,19 @@ async function sessionView(id) {
           if (isMultiMethod) {
             pillLabel = cfgMethods.map(m => m.method.toUpperCase().replace('_', ' ')).join(' + ');
             pillBg = '#E7F4F3';
-            pillColor = '#174B5A';
+            pillColor = '#071710';
           } else if (mType === 'duration' || mType === 'irt') {
             pillLabel = 'DURATION';
             pillBg = '#E7F4F3';
-            pillColor = '#174B5A';
+            pillColor = '#071710';
           } else if (mType === 'latency') {
             pillLabel = 'LATENCY';
             pillBg = '#E7F4F3';
-            pillColor = '#174B5A';
+            pillColor = '#071710';
           } else if (mType === 'partial_interval' || mType === 'whole_interval' || mType === 'mts') {
             pillLabel = 'INTERVAL';
             pillBg = '#E7F4F3';
-            pillColor = '#174B5A';
+            pillColor = '#071710';
           } else if (mType === 'abc') {
             pillLabel = 'ABC RECORD';
             pillBg = '#fef3c7';
@@ -7211,7 +7110,7 @@ async function sessionView(id) {
             ctrlParts.push(abcFollowBtn);
             const intensityRow = methodKeys.includes('intensity') ? `
               <div style="display:flex;align-items:center;gap:6px;margin-top:8px;background:#F5FAFA;padding:6px 8px;border-radius:10px;border:1px solid #B8DCDA">
-                <span style="font-size:0.72rem;font-weight:800;color:#174B5A">Intensity:</span>
+                <span style="font-size:0.72rem;font-weight:800;color:#071710">Intensity:</span>
                 <button type="button" style="flex:1;min-height:36px;background:#159F95;color:#fff;border:none;border-radius:7px;padding:6px;font-size:0.76rem;font-weight:800;cursor:pointer"
                   onclick="act.quickIntensityBehavior(${client.id}, ${s.id}, ${bp.id}, 'Mild')" ${ended ? 'disabled' : ''}>Mild</button>
                 <button type="button" style="flex:1;min-height:36px;background:#d97706;color:#fff;border:none;border-radius:7px;padding:6px;font-size:0.76rem;font-weight:800;cursor:pointer"
@@ -7383,7 +7282,7 @@ async function sessionView(id) {
             <div class="sess-item-card">
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                  <div style="font-size:1.02rem;font-weight:800;color:#174B5A;${isClinicalSupervisor ? 'cursor:pointer;' : ''}line-height:1.25"
+                  <div style="font-size:1.02rem;font-weight:800;color:#071710;${isClinicalSupervisor ? 'cursor:pointer;' : ''}line-height:1.25"
                     ${isClinicalSupervisor ? `onclick="act.openGoalModal(${g.id})" title="Click to review or configure prompt levels"` : ''}>
                     ${esc(g.title)}
                   </div>
@@ -7406,7 +7305,7 @@ async function sessionView(id) {
                 <div class="sess-prompt-grid" style="grid-template-columns:repeat(${Math.min(4, Math.max(1, cfgPrompts.length))},minmax(0,1fr))">
                   ${cfgPrompts.map((code) => {
                     const pLbl = PROMPT_SHORT_LABELS[code] || code;
-                    const pBg = code === 'I' ? '#159F95' : (code === 'INC' ? '#B51F4A' : '#174B5A');
+                    const pBg = code === 'I' ? '#159F95' : (code === 'INC' ? '#B51F4A' : '#071710');
                     const cnt = (g.summary && g.summary.counts && g.summary.counts[code]) || 0;
                     return `
                       <button type="button" class="sess-prompt-btn" style="background:${pBg}"
@@ -7445,7 +7344,7 @@ async function sessionView(id) {
           <div class="sess-item-card" style="border-style:dashed;background:#F5FAFA">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
               <div>
-                <div style="font-size:0.94rem;font-weight:800;color:#174B5A">
+                <div style="font-size:0.94rem;font-weight:800;color:#071710">
                   ${activeBehPrograms.length > 0
                     ? `✓ ${activeBehPrograms.length} Target Behavior Goal${activeBehPrograms.length === 1 ? '' : 's'} active in Section 1 above.`
                     : `No Skill Acquisition (NET / DTT) Goals Added Yet for ${esc(client.name)}`}
@@ -7471,13 +7370,13 @@ async function sessionView(id) {
         <div class="flex-between" style="flex-wrap:wrap;gap:8px">
           <div>
             <span style="font-size:0.72rem;font-weight:800;color:#159F95;letter-spacing:0.06em;text-transform:uppercase">REINFORCEMENT</span>
-            <div style="font-size:0.94rem;font-weight:800;color:#174B5A;margin-top:2px">
+            <div style="font-size:0.94rem;font-weight:800;color:#071710;margin-top:2px">
               ${esc(theme.name)} · FR-${targetTokens}
               <span style="font-weight:600;color:#475569;font-size:0.82rem">· ${esc(activeRewardObj.label)}</span>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <span style="font-family:var(--font-mono);font-size:0.9rem;font-weight:900;color:#174B5A">${tokenCount} / ${targetTokens} tokens</span>
+            <span style="font-family:var(--font-mono);font-size:0.9rem;font-weight:900;color:#071710">${tokenCount} / ${targetTokens} tokens</span>
             ${!ended && tokenCount > 0 ? `<button type="button" class="sess-undo-inline" onclick="act.resetTokens(${s.id})">Reset</button>` : ''}
           </div>
         </div>
@@ -7499,7 +7398,7 @@ async function sessionView(id) {
           ${kidAutoToken ? ' Auto-token awards on Independent (IND) trials only · Manual taps logged in audit trail.' : 'Manual token delivery mode · Every token award is logged in the session audit trail.'}
         </div>
         <details ${showKidMode ? 'open' : ''} style="margin-top:8px">
-          <summary style="cursor:pointer;font-size:0.76rem;font-weight:700;color:#174B5A;user-select:none">
+          <summary style="cursor:pointer;font-size:0.76rem;font-weight:700;color:#071710;user-select:none">
              Token Board Theme, Schedule & Auto-Token Settings ▾
           </summary>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
@@ -7507,7 +7406,7 @@ async function sessionView(id) {
               <button type="button" class="sess-undo-inline" style="${kidTheme === th.id ? 'background:#159F95;color:#fff;border-color:#159F95' : ''}" onclick="act.setKidTheme('${th.id}')">${th.name}</button>
             `).join('')}
             ${[3, 5, 10].map((num) => `
-              <button type="button" class="sess-undo-inline" style="${targetTokens === num ? 'background:#174B5A;color:#fff;border-color:#174B5A' : ''}" onclick="act.setTargetTokens(${num})">FR-${num}</button>
+              <button type="button" class="sess-undo-inline" style="${targetTokens === num ? 'background:#071710;color:#fff;border-color:#071710' : ''}" onclick="act.setTargetTokens(${num})">FR-${num}</button>
             `).join('')}
             <button type="button" class="sess-undo-inline" onclick="act.toggleKidAutoToken()">
               ${kidAutoToken ? ' Auto-Token (IND): ON' : ' Auto-Token: OFF'}
@@ -7564,7 +7463,7 @@ async function sessionView(id) {
           <button type="button" class="sess-undo-inline" onclick="go('client', ${client.id})">Open Client Profile</button>
           <button type="button" class="sess-undo-inline" onclick="act.toggleKidMode()">★ ${showKidMode ? 'Collapse Token Settings' : 'Expand Token Settings'}</button>
           ${isClinicalSupervisor ? `
-            <button type="button" class="sess-undo-inline" style="background:#174B5A;color:#fff;border-color:#174B5A" onclick="rbtFullClinicalView=true;render()">
+            <button type="button" class="sess-undo-inline" style="background:#071710;color:#fff;border-color:#071710" onclick="rbtFullClinicalView=true;render()">
                BCBA Full Clinical Controls
             </button>
           ` : ''}
@@ -7577,7 +7476,7 @@ async function sessionView(id) {
       <div id="session_doc_card" class="sess-item-card" style="margin-bottom:18px">
         <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
           <div>
-            <div style="font-size:1rem;font-weight:900;color:#174B5A;letter-spacing:0.01em">
+            <div style="font-size:1rem;font-weight:900;color:#071710;letter-spacing:0.01em">
               SESSION DOCUMENTATION
               <span class="tag ${s.note_status === 'none' ? 'draft' : s.note_status}" style="margin-left:8px">
                 ${s.note_status === 'pending_approval' ? 'Pending BCBA Co-Signature' : s.note_status}
@@ -7586,7 +7485,7 @@ async function sessionView(id) {
             <div style="font-size:0.84rem;color:#334155;margin-top:4px">
               Attendance: <b>${esc((s.attendance_status || 'Present').replace('Present - Full Session', 'Present'))}</b> · Barriers: <b>${esc(s.barriers || 'None reported')}</b>
             </div>
-            <div style="font-family:var(--font-mono);font-size:0.75rem;color:#174B5A;margin-top:4px">
+            <div style="font-family:var(--font-mono);font-size:0.75rem;color:#071710;margin-top:4px">
               Summary KPIs: <b>${kpiBehaviorEvents}</b> Behavior Events · <b>${esc(kpiSkillTrialsDisplay)}</b> Skill Trials · <b>${esc(kpiIndepDisplay)}</b> Indep · <b>${kpiBreaksPausesCount}</b> Breaks/Pauses
             </div>
           </div>
@@ -7612,7 +7511,7 @@ async function sessionView(id) {
         ` : ''}
 
         <details ${ended || showSessionNotesBox || s.note ? 'open' : ''} style="margin-top:8px">
-          <summary style="cursor:pointer;font-weight:700;font-size:0.84rem;color:#174B5A">
+          <summary style="cursor:pointer;font-weight:700;font-size:0.84rem;color:#071710">
              Edit Attendance, Barriers & Session SOAP Note
           </summary>
           <div class="row" style="margin-top:10px">
@@ -8189,8 +8088,8 @@ async function notesView() {
   return `
   <div class="page-header">
     <div>
-      <h1>Clinical Session Notes & Dual Sign-Off</h1>
-      <p class="page-sub">Review RBT drafts, co-sign clinical notes, and monitor authorization deductions.</p>
+      <h1>Session Notes</h1>
+      <p class="page-sub">Review RBT drafts, co-sign clinical notes, and track units.</p>
     </div>
   </div>
   <div class="card">
@@ -8211,10 +8110,10 @@ async function notesView() {
           const k = n.sessionKpis || null;
           return `
           <tr>
-            <td><span style="font-family:'JetBrains Mono',monospace">${fmtT(n.start)}</span></td>
+            <td><span style="font-family:var(--font-mono)">${fmtT(n.start)}</span></td>
             <td><b>${esc(n.client)}</b></td>
             <td>${n.units} units (${n.units * 15} mins)</td>
-            <td style="font-family:var(--font-mono);font-size:0.78rem;color:#174B5A">
+            <td style="font-family:var(--font-mono);font-size:0.78rem;color:#071710">
               ${k
                 ? `<b>${k.behaviorEventsCount}</b> Beh · <b>${esc(k.skillTrialsDisplay)}</b> Trials · <b>${esc(k.independentDisplay)}</b> Indep · <b>${k.breaksAndPausesCount}</b> Brk/Pau`
                 : '—'}
@@ -8328,8 +8227,8 @@ async function supervisionView() {
   return `
   <div class="page-header">
     <div>
-      <h1>BACB Supervision, Fidelity & IOA</h1>
-      <p class="page-sub">Monthly 5% minimum RBT supervision threshold, procedural treatment integrity, and interobserver agreement.</p>
+      <h1>Supervision &amp; Fidelity</h1>
+      <p class="page-sub">Monthly 5% BACB supervision ratio, treatment integrity, and IOA.</p>
     </div>
   </div>
 
@@ -8403,7 +8302,7 @@ async function supervisionView() {
         <tbody>
           ${fidLogs.map(fl => `
             <tr>
-              <td><span style="font-family:'JetBrains Mono',monospace">${fmtT(fl.ts)}</span></td>
+              <td><span style="font-family:var(--font-mono)">${fmtT(fl.ts)}</span></td>
               <td><b>${esc(fl.client)}</b></td>
               <td>${esc(fl.rbt)}</td>
               <td>${esc(fl.bcba)}</td>
@@ -8437,7 +8336,7 @@ async function supervisionView() {
         <tbody>
           ${sup.logs.map(l => `
             <tr>
-              <td><span style="font-family:'JetBrains Mono',monospace">${fmtT(l.ts)}</span></td>
+              <td><span style="font-family:var(--font-mono)">${fmtT(l.ts)}</span></td>
               <td><b>${esc(l.client)}</b></td>
               <td>${esc(l.bcba)}</td>
               <td>${esc(l.rbt)}</td>
@@ -8461,16 +8360,14 @@ async function leadsView() {
   const scheduledCount = leads.filter(l => l.status === 'demo_scheduled').length;
 
   return `
-  <div class="flex-between" style="flex-wrap:wrap;gap:12px;margin-bottom:18px">
+  <div class="page-header">
     <div>
-      <h1 style="margin:0 0 4px">Inbound Growth & Practice CRM</h1>
-      <p style="margin:0;font-size:0.9rem;color:var(--slate-500)">Manage inquiries from clinic owners and clinical directors switching from MeasurePM & CentralReach.</p>
+      <h1>Inbound CRM</h1>
+      <p class="page-sub">Practice inquiries, demo pipeline, and onboarding conversions.</p>
     </div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <a href="/website.html" target="_blank" class="btn sec" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">
-         Open Marketing Website & ROI
-      </a>
-      <button class="btn p" onclick="act.promptAddDemoLead()">+ Log Practice Lead</button>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <a href="/website.html" target="_blank" class="btn sec" style="text-decoration:none">Product Site</a>
+      <button class="ok" onclick="act.promptAddDemoLead()">+ Log Lead</button>
     </div>
   </div>
 
@@ -8620,22 +8517,16 @@ async function licensingView() {
 
   return `
   <div class="page-header">
-    <div style="display:flex;align-items:center;gap:16px">
-      ${brandEmblem('lg')}
-      <div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span style="font-family:var(--font-mono);font-size:0.74rem;color:#047857;font-weight:800;letter-spacing:0.08em;text-transform:uppercase">${isVendorAdmin ? 'HIPAA PLATFORM GOVERNANCE · MULTI-TENANT CLINIC ONBOARDING' : 'CLINIC HIPAA SECURITY, 2FA/MFA, TEAM INVITES & BAA VAULT'}</span>
-          <span class="badge ${dbEngine === 'postgres' ? 'ok' : 'tan'}">${dbEngine === 'postgres' ? ' POSTGRESQL HIPAA CLOUD' : dbEngine === 'sqlite' ? ' SQLITE LOCAL DB' : ' DEMO SANDBOX DB'}</span>
-          <span class="badge p">${hipaa.idleTimeoutMinutes || 15}m AUTO-LOCK</span>
-        </div>
-        <h1>${isVendorAdmin ? 'HIPAA Security, Pilot Clinic Provisioning & BAA HQ' : 'Clinic HIPAA Security, 2FA & Team Access'}</h1>
-        <p class="page-sub">${isVendorAdmin ? 'Provision isolated multi-tenant pilot clinics (no payment gateway required), monitor 2FA/MFA adoption, revoke compromised sessions, and inspect immutable PHI audit trails.' : 'Configure 2FA Authenticator protection, invite clinic staff with verified single-use links, revoke sessions for offboarded staff, and manage your executed HIPAA BAA.'}</p>
-      </div>
+    <div>
+      <h1>${isVendorAdmin ? 'Security &amp; Provisioning' : 'Security &amp; Team Access'}</h1>
+      <p class="page-sub">${isVendorAdmin ? 'Tenant provisioning, 2FA compliance, active sessions, and HIPAA audit logs.' : 'Authenticator 2FA, staff invites, active sessions, and executed HIPAA BAA.'}</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      ${isVendorAdmin ? `<button class="ok" style="padding:9px 14px;font-size:0.82rem" onclick="licensingSubTab='workspace';showProvisionClinicForm=!showProvisionClinicForm;render()">Provision New Pilot Clinic</button>` : ''}
-      ${isVendorAdmin ? `<button class="sec" style="padding:9px 14px;font-size:0.82rem" onclick="licensingSubTab='portfolio';showIssueLicenseForm=true;render()">+ Issue License Key</button>` : ''}
-      <a href="/website.html" target="_blank" class="btn sec" style="text-decoration:none;padding:9px 14px;font-size:0.82rem">Public Marketing Site</a>
+      <span class="badge ${dbEngine === 'postgres' ? 'ok' : ''}">${dbEngine === 'postgres' ? 'PostgreSQL Cloud' : dbEngine === 'sqlite' ? 'SQLite' : 'Sandbox DB'}</span>
+      <span class="badge p">${hipaa.idleTimeoutMinutes || 15}m Auto-Lock</span>
+      ${isVendorAdmin ? `<button class="ok" onclick="licensingSubTab='workspace';showProvisionClinicForm=!showProvisionClinicForm;render()">+ Provision Clinic</button>` : ''}
+      ${isVendorAdmin ? `<button class="sec" onclick="licensingSubTab='portfolio';showIssueLicenseForm=true;render()">Issue License</button>` : ''}
+      <a href="/website.html" target="_blank" class="btn sec" style="text-decoration:none">Product Site</a>
     </div>
   </div>
 
@@ -8692,42 +8583,12 @@ async function licensingView() {
     </div>
   </div>
 
-  <!-- 4-Tab Sub-Navigation (Tenant-Aware) -->
-  <div class="kpi-persona-switcher" style="margin-bottom:18px">
-    <button class="kpi-persona-tab ${licensingSubTab === 'workspace' ? 'active' : ''}" onclick="act.setLicensingSubTab('workspace')">
-      <div class="kpi-tab-icon"></div>
-      <div class="kpi-tab-text">
-        <div class="kpi-tab-title">1. HIPAA Security, 2FA, Invites &amp; Audits</div>
-        <div class="kpi-tab-sub">Authenticator 2FA, Session Revocation, Invites &amp; PHI Audit Trail</div>
-      </div>
-      <span class="badge ${licensingSubTab === 'workspace' ? 'ok' : 'sec'}">${auditLogs.length} Logs</span>
-    </button>
-    <button class="kpi-persona-tab ${licensingSubTab === 'agreements' ? 'active' : ''}" onclick="act.setLicensingSubTab('agreements')">
-      <div class="kpi-tab-icon"></div>
-      <div class="kpi-tab-text">
-        <div class="kpi-tab-title">2. MSA, HIPAA BAA &amp; EULA Contracts</div>
-        <div class="kpi-tab-sub">Legal Contract Templates, 21 CFR e-Signatures &amp; Print</div>
-      </div>
-      <span class="badge ${licensingSubTab === 'agreements' ? 'p' : 'sec'}">3 Contracts</span>
-    </button>
-    <button class="kpi-persona-tab ${licensingSubTab === 'overview' ? 'active' : ''}" onclick="act.setLicensingSubTab('overview')">
-      <div class="kpi-tab-icon"></div>
-      <div class="kpi-tab-text">
-        <div class="kpi-tab-title">3. License Key, Caps &amp; Lockout</div>
-        <div class="kpi-tab-sub">HMAC-SHA256 Key Vault, Client/Seat Caps</div>
-      </div>
-      <span class="badge ${pLic.isLockedOut ? 'bad' : 'ok'}">${pLic.isLockedOut ? 'Locked' : 'Active'}</span>
-    </button>
-    ${isVendorAdmin ? `
-    <button class="kpi-persona-tab ${licensingSubTab === 'portfolio' ? 'active' : ''}" onclick="act.setLicensingSubTab('portfolio')">
-      <div class="kpi-tab-icon">01</div>
-      <div class="kpi-tab-text">
-        <div class="kpi-tab-title">4. All Onboarded Clinics (${list.length})</div>
-        <div class="kpi-tab-sub">Multi-Tenant Pilot &amp; Active Clinic Directory</div>
-      </div>
-      <span class="badge ${licensingSubTab === 'portfolio' ? 'sen' : 'sec'}">${summary.activeCount}/${list.length} Active</span>
-    </button>
-    ` : ''}
+  <!-- Clean Underline Sub-Navigation -->
+  <div class="tabs" style="margin-bottom:18px">
+    <button type="button" class="${licensingSubTab === 'workspace' ? 'on' : ''}" onclick="act.setLicensingSubTab('workspace')">Security &amp; 2FA (${auditLogs.length})</button>
+    <button type="button" class="${licensingSubTab === 'agreements' ? 'on' : ''}" onclick="act.setLicensingSubTab('agreements')">Legal &amp; BAA (3)</button>
+    <button type="button" class="${licensingSubTab === 'overview' ? 'on' : ''}" onclick="act.setLicensingSubTab('overview')">License &amp; Caps</button>
+    ${isVendorAdmin ? `<button type="button" class="${licensingSubTab === 'portfolio' ? 'on' : ''}" onclick="act.setLicensingSubTab('portfolio')">Clinics (${list.length})</button>` : ''}
   </div>
 
   ${licensingSubTab === 'workspace' ? `
@@ -8924,14 +8785,14 @@ async function licensingView() {
 
   ${licensingSubTab === 'agreements' ? `
     <!-- TAB 1: COMMERCIAL & LEGAL LICENSING TEMPLATES (MSA, HIPAA BAA, CLINICAL EULA) -->
-    <div class="card" style="background:#142625;color:#fff;border:1.5px solid #2dd4bf;margin-bottom:16px">
+    <div class="card" style="padding:14px 18px;margin-bottom:16px">
       <div class="flex-between" style="flex-wrap:wrap;gap:12px">
         <div>
-          <div style="font-family:var(--font-mono);font-size:0.74rem;color:#6ee7b7;font-weight:700;text-transform:uppercase">Select Licensed Clinic for Contract Generation & Execution</div>
-          <div style="font-size:1.05rem;font-weight:700;margin-top:2px">${esc(activeLicObj.clinic_name)} — <span style="font-family:var(--font-mono);color:#34d399">${esc(activeLicObj.license_key)}</span></div>
+          <div style="font-family:var(--font-mono);font-size:0.69rem;color:var(--slate-500);font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Licensed Clinic</div>
+          <div style="font-size:0.98rem;font-weight:600;color:var(--slate-900);margin-top:2px">${esc(activeLicObj.clinic_name)} · <span style="font-family:var(--font-mono);font-size:0.84rem;color:var(--primary)">${esc(activeLicObj.license_key)}</span></div>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <select onchange="act.selectAgreementLicense(+this.value)" style="margin:0;padding:8px 12px;border-radius:8px;font-weight:700;background:#fff;color:var(--slate-900);min-width:260px">
+          <select onchange="act.selectAgreementLicense(+this.value)" style="margin:0;padding:7px 11px;border-radius:7px;font-weight:500;background:#fff;color:var(--slate-900);min-width:240px">
             ${list.map((l) => `
               <option value="${l.id}" ${l.id === activeLicObj.id ? 'selected' : ''}>
                 ${l.isPrimary ? ' [Primary] ' : ' '}${esc(l.clinic_name)} (${esc(l.tier.toUpperCase())})
@@ -9020,7 +8881,7 @@ async function licensingView() {
           <span class="badge ${pLic.signatureValid ? 'ok' : 'bad'}">${pLic.signatureValid ? '✓ HMAC-SHA256 VERIFIED' : '✗ INVALID SIGNATURE'}</span>
         </div>
 
-        <div style="background:#142625;color:#fff;padding:16px;border-radius:10px;border:1.5px solid #14b8a6;margin-bottom:14px">
+        <div style="background:#06150f;color:#fff;padding:16px;border-radius:10px;border:1px solid rgba(52,211,153,0.28);margin-bottom:14px">
           <div style="font-size:0.72rem;font-family:var(--font-mono);color:#6ee7b7;text-transform:uppercase;letter-spacing:0.06em">Active Tenant Cryptographic License Key</div>
           <div style="font-family:var(--font-mono);font-size:1.05rem;font-weight:800;color:#ecfeff;margin:6px 0;word-break:break-all">${esc(pLic.license_key)}</div>
           <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:0.76rem;color:#99f6e4;margin-top:8px">
@@ -9829,7 +9690,7 @@ function renderFacilityJCurveSvg(months, capex, kpis) {
   const paybackX = kpis.paybackMonth ? x(kpis.paybackMonth) : null;
 
   return `
-  <svg viewBox="0 0 ${w} ${h}" width="100%" style="background:#142625;border-radius:10px;border:1.5px solid #0d9488;display:block;overflow:visible">
+  <svg viewBox="0 0 ${w} ${h}" width="100%" style="background:#06150f;border-radius:10px;border:1.5px solid #0d9488;display:block;overflow:visible">
     <defs>
       <linearGradient id="jCurveFill" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="#10b981" stop-opacity="0.38"/>
@@ -9964,18 +9825,17 @@ async function facilityModelView() {
   </div>
 
   <!-- Scenario Preset Switcher Bar -->
-  <div class="card" style="padding:14px 18px;margin-bottom:16px;background:#142625;color:#fff;border:1.5px solid #2dd4bf">
+  <div class="card" style="padding:14px 18px;margin-bottom:16px">
     <div class="flex-between" style="flex-wrap:wrap;gap:12px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span style="font-family:var(--font-mono);font-size:0.74rem;font-weight:700;color:#6ee7b7;text-transform:uppercase;letter-spacing:0.06em">Facility Footprint Presets:</span>
+      <div class="assess-chip-group">
         ${models.map((m) => `
-          <button class="${m.id === activeFacilityModelId ? 'ok' : 'sec'}" style="padding:7px 14px;font-size:0.8rem;${m.id === activeFacilityModelId ? 'background:#10b981;border-color:#a7f3d0;color:#fff' : 'background:rgba(255,255,255,0.1);color:#e2f8f5;border-color:rgba(255,255,255,0.25)'}" onclick="act.selectFacilityModel(${m.id})">
-             ${esc(m.name.split(':')[0])} <span style="opacity:0.85;font-family:var(--font-mono);font-size:0.74rem">(${(m.config.totalSqFt || 6000).toLocaleString()} sf)</span>
+          <button type="button" class="assess-chip ${m.id === activeFacilityModelId ? 'is-active' : ''}" onclick="act.selectFacilityModel(${m.id})">
+            ${esc(m.name.split(':')[0])} <span class="assess-chip-cnt">${(m.config.totalSqFt || 6000).toLocaleString()} sf</span>
           </button>
         `).join('')}
       </div>
-      <div style="font-family:var(--font-mono);font-size:0.76rem;color:#99f6e4">
-        Live Signup Pipeline: <b>${sigSum.totalSignups} Children</b> (${fmt$(sigSum.projectedMonthlyGrossFromSignups)}/mo gross demand)
+      <div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--slate-600)">
+        Pipeline: <b style="color:var(--slate-900)">${sigSum.totalSignups} clients</b> (${fmt$(sigSum.projectedMonthlyGrossFromSignups)}/mo)
       </div>
     </div>
   </div>
@@ -10883,7 +10743,7 @@ function renderModal() {
       <div class="modal-card modal-flex" style="max-width:560px;width:95%">
         <div class="modal-fixed-head">
           <div>
-            <h3 style="margin:0;color:#174B5A">Review & End Session</h3>
+            <h3 style="margin:0;color:#071710">Review & End Session</h3>
             <div style="font-size:0.8rem;color:#475569;margin-top:2px">Client: <b>${esc(snap.clientName || 'Client')}</b> · Confirm before completing</div>
           </div>
           <button type="button" class="sec" style="padding:4px 10px" onclick="act.closeModal()">✕</button>
@@ -10893,7 +10753,7 @@ function renderModal() {
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px">
             <div style="background:#F5FAFA;border:1.5px solid #B8DCDA;border-radius:12px;padding:10px 12px">
               <div style="font-size:0.7rem;font-weight:800;color:#475569;text-transform:uppercase">Active Session Duration</div>
-              <div style="font-family:var(--font-mono);font-size:1.25rem;font-weight:900;color:#174B5A;margin-top:2px">${esc(snap.activeElapsedStr || '00:00:00')}</div>
+              <div style="font-family:var(--font-mono);font-size:1.25rem;font-weight:900;color:#071710;margin-top:2px">${esc(snap.activeElapsedStr || '00:00:00')}</div>
               <div style="font-size:0.7rem;color:#64748b">${snap.totalPauseSec > 0 ? `${Math.round(snap.totalPauseSec / 60)}m paused excluded` : 'No pause time excluded'}</div>
             </div>
             <div style="background:#F5FAFA;border:1.5px solid #B8DCDA;border-radius:12px;padding:10px 12px">
@@ -10966,7 +10826,7 @@ function renderModal() {
       <div class="modal-card modal-flex" style="max-width:640px;width:95%">
         <div class="modal-fixed-head">
           <div>
-            <h3 style="margin:0;color:#174B5A">Quick ABC Context Entry</h3>
+            <h3 style="margin:0;color:#071710">Quick ABC Context Entry</h3>
             ${prefillBeh ? `<div style="font-size:0.78rem;color:#159F95;font-weight:700;margin-top:2px">Linked to behavior: ${esc(prefillBeh)}</div>` : ''}
           </div>
           <button type="button" class="sec" style="padding:4px 10px" onclick="act.closeModal()">✕</button>
@@ -11152,7 +11012,7 @@ function renderModal() {
         <div style="margin-top:10px;padding:14px;border-radius:10px;border:2px solid ${focus === 'measurement' ? '#0f766e' : '#cbd5e1'};background:${focus === 'measurement' ? '#f0fdfa' : '#f8fafc'}">
           <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
             <div>
-              <div style="font-size:0.78rem;font-weight:800;color:#113f59;text-transform:uppercase;letter-spacing:0.04em;font-family:var(--font-mono)">
+              <div style="font-size:0.78rem;font-weight:800;color:#071710;text-transform:uppercase;letter-spacing:0.04em;font-family:var(--font-mono)">
                 2. Multiple Measurement Methods — Independent Baselines, Units & Goals
               </div>
               <div style="font-size:0.75rem;color:var(--slate-600);margin-top:2px">
@@ -11163,8 +11023,8 @@ function renderModal() {
               <button type="button" class="sec" style="padding:6px 10px;font-size:0.74rem;border-color:#0f766e;color:#0f766e" onclick="act.loadMultiMethodPreset()">
                  Load Multi-Method Example (Freq + Duration + Intensity)
               </button>
-              <button type="button" class="ok" style="padding:6px 12px;font-size:0.76rem;background:#113f59" onclick="act.addBehaviorModalMethod()">
-                + Add measurement method
+              <button type="button" class="ok" style="padding:6px 12px;font-size:0.76rem" onclick="act.addBehaviorModalMethod()">
+                + Add method
               </button>
             </div>
           </div>
@@ -11178,7 +11038,7 @@ function renderModal() {
           <div style="margin-bottom:12px;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#ffffff">
             <table style="width:100%;border-collapse:collapse;font-size:0.75rem">
               <thead>
-                <tr style="background:#113f59;color:#ffffff;text-align:left">
+                <tr style="background:var(--slate-50);color:var(--slate-600);text-align:left;border-bottom:1px solid var(--slate-200)">
                   <th style="padding:6px 10px">Measurement method</th>
                   <th style="padding:6px 10px">Baseline value</th>
                   <th style="padding:6px 10px">Unit / format</th>
@@ -11210,7 +11070,7 @@ function renderModal() {
                   <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #efebe2">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                       <span class="badge p">Method #${idx + 1}${idx === 0 ? ' (Primary)' : ''}</span>
-                      <b style="font-size:0.88rem;color:#113f59">${esc(spec.label)}</b>
+                      <b style="font-size:0.88rem;color:#071710">${esc(spec.label)}</b>
                       <span style="font-size:0.7rem;color:#64748b;font-family:var(--font-mono)">Dimension: ${esc(spec.dimensionCategory)}</span>
                     </div>
                     ${methods.length > 1 ? `
@@ -18116,25 +17976,21 @@ async function assessmentCenterView(id) {
   const c = data.client;
   const B = ['BCBA', 'OWNER'].includes(me.role);
   return `
-    <div class="card" style="padding:16px 20px;margin-bottom:16px">
-      <div class="flex-between" style="flex-wrap:wrap;gap:12px">
-        <div>
-          <h2 style="margin:0 0 4px;font-family:var(--font-serif);font-size:1.38rem;color:#071710">ABA Assessment & Clinical Planning Center</h2>
-          <div style="font-size:0.83rem;color:var(--slate-600)">
-            View or auto-populate <b>VB-MAPP</b>, <b>ABLLS-R</b>, <b>AFLS</b>, <b>Essential for Living (EFL)</b>, and <b>Vineland-3</b> report templates, build operational definitions, and configure measurement plans.
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <span style="font-size:0.78rem;font-weight:700;color:var(--slate-500)">Active Learner:</span>
+    <div class="page-header">
+      <div>
+        <h1>Assessments & Clinical Planning</h1>
+        <p class="page-sub">Domain templates, operational definitions, and measurement plans for ${esc(c.name)}.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="assess-learner-seg" role="group" aria-label="Select learner">
           ${clients.map(cl => `
-            <button type="button" class="${Number(cl.id) === Number(cid) ? 'ok' : 'sec'}" style="padding:6px 12px;font-size:0.82rem" onclick="act.selectAssessmentCenterClient(${cl.id})">
-              ${cl.id === 1 ? '' : ''} ${esc(cl.name)}
+            <button type="button" class="${Number(cl.id) === Number(cid) ? 'is-active' : ''}" onclick="act.selectAssessmentCenterClient(${cl.id})">
+              ${esc(cl.name)}
             </button>
           `).join('')}
-          <button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="go('client', ${cid})">
-            Open Full Client 360 Record →
-          </button>
         </div>
+        <button type="button" class="sec" onclick="go('client', ${cid})">Client 360 →</button>
+        <button type="button" class="ok" onclick="act.openReauthReportModal(${cid})">Progress Report</button>
       </div>
     </div>
     ${renderSmartPlannerAndAssessmentsTab(c, data, B)}
