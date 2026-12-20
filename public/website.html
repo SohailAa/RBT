@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
-<meta name="theme-color" content="#070b14">
+<meta name="theme-color" content="#06130d">
 <title>Effective Behavioral Approach — Pediatric ABA Software on One Record</title>
 <link rel="canonical" href="https://effectivebehavioralapproach.com/website">
 <meta name="description" content="Pediatric ABA clinical software uniting 1-tap DTT and NET session data, Google-Calendar recurring scheduling, Kid Mode token boards, and 1-click CPT 97151–97156 insurance re-authorizations.">
@@ -29,7 +29,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23090d16'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%2338bdf8' stroke-width='1.5' stroke-opacity='0.45'/%3E%3Cpath d='M12 35h10l5-15 8 26 5-16 4 5h8' fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='14' r='4' fill='%2338bdf8'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23061810'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%2334d399' stroke-width='1.5' stroke-opacity='0.45'/%3E%3Cpath d='M12 35h10l5-15 8 26 5-16 4 5h8' fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='14' r='4' fill='%2334d399'/%3E%3C/svg%3E">
 <style>
 :root {
   --font-display: 'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -38,34 +38,34 @@
 
   --bg: #ffffff;
   --surface: #ffffff;
-  --surface-alt: #f7f8fa;
-  --ink: #090d16;
-  --ink-2: #344054;
-  --ink-muted: #667085;
-  --line: #e4e7ec;
-  --line-strong: #d0d5dd;
+  --surface-alt: #f6f8f7;
+  --ink: #071710;
+  --ink-2: #33413c;
+  --ink-muted: #64746d;
+  --line: #e1e7e4;
+  --line-strong: #cbd5d0;
 
-  --primary: #090d16;
-  --primary-hover: #1d2638;
-  --primary-tint: #eff4ff;
-  --accent: #2563eb;
-  --accent-cyan: #38bdf8;
+  --primary: #047857;
+  --primary-hover: #065f46;
+  --primary-tint: #ecfdf5;
+  --accent: #059669;
+  --accent-cyan: #34d399;
   --emerald: #059669;
   --emerald-tint: #ecfdf5;
-  --cerulean: #2563eb;
-  --cerulean-tint: #eff4ff;
-  --dark-bg: #070b14;
-  --dark-surface: #101625;
-  --dark-line: rgba(255, 255, 255, 0.10);
+  --cerulean: #047857;
+  --cerulean-tint: #ecfdf5;
+  --dark-bg: #06130d;
+  --dark-surface: #0b2017;
+  --dark-line: rgba(52, 211, 153, 0.14);
   --dark-ink: #f8fafc;
-  --dark-muted: #94a3b8;
+  --dark-muted: #9eb8aa;
 
   --radius-sm: 7px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --shadow-sm: 0 1px 2px rgba(9, 13, 22, 0.05), 0 4px 12px rgba(9, 13, 22, 0.03);
-  --shadow-md: 0 4px 12px rgba(9, 13, 22, 0.07), 0 16px 32px rgba(9, 13, 22, 0.08);
-  --shadow-lg: 0 12px 32px rgba(6, 8, 15, 0.18), 0 28px 56px rgba(6, 8, 15, 0.16);
+  --shadow-sm: 0 1px 2px rgba(6, 21, 15, 0.05), 0 4px 12px rgba(6, 21, 15, 0.03);
+  --shadow-md: 0 4px 12px rgba(6, 21, 15, 0.07), 0 16px 32px rgba(6, 21, 15, 0.08);
+  --shadow-lg: 0 12px 32px rgba(4, 12, 8, 0.18), 0 28px 56px rgba(4, 12, 8, 0.16);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -92,7 +92,7 @@ body {
 }
 
 ::selection {
-  background: rgba(37, 99, 235, 0.18);
+  background: rgba(16, 185, 129, 0.18);
   color: var(--ink);
 }
 
@@ -207,8 +207,8 @@ p {
     transform: translateY(-1px);
   }
   .btn-ghost-dark:hover:not(:disabled) {
-    background: rgba(56, 189, 248, 0.18);
-    border-color: #38bdf8;
+    background: rgba(52, 211, 153, 0.18);
+    border-color: #34d399;
   }
 }
 
@@ -217,23 +217,23 @@ p {
   position: sticky;
   top: 0;
   z-index: 1000;
-  background: rgba(7, 11, 20, 0.90);
+  background: rgba(6, 19, 13, 0.90);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .site-header .btn-primary {
-  background: #ffffff;
-  color: #090d16;
-  border-color: #ffffff;
+  background: #10b981;
+  color: #04120c;
+  border-color: #10b981;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .site-header .btn-primary:hover:not(:disabled) {
-    background: #e2e8f0;
-    border-color: #e2e8f0;
-    color: #090d16;
+    background: #34d399;
+    border-color: #34d399;
+    color: #04120c;
   }
 }
 
@@ -275,7 +275,7 @@ p {
 .brand-sub {
   font-family: var(--font-mono);
   font-size: 0.68rem;
-  color: #7dd3fc;
+  color: #6ee7b7;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -327,7 +327,7 @@ p {
 
 .mobile-drawer {
   display: none;
-  background: #041c23;
+  background: #061810;
   border-top: 1px solid var(--dark-line);
   padding: 14px 24px 20px;
 }
@@ -404,9 +404,9 @@ p {
 .ba-layer--after {
   position: relative;
   z-index: 1;
-  background-color: #070b14;
+  background-color: #06130d;
   background-image:
-    radial-gradient(ellipse 65% 50% at 50% 0%, rgba(37, 99, 235, 0.16), transparent 68%),
+    radial-gradient(ellipse 65% 50% at 50% 0%, rgba(16, 185, 129, 0.16), transparent 68%),
     linear-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
   background-size: 100% 100%, 48px 48px, 48px 48px;
@@ -418,7 +418,7 @@ p {
   inset: 0;
   z-index: 2;
   background: #eef1f5;
-  color: #090d16;
+  color: #071710;
   clip-path: inset(0 0 0 68%);
   will-change: clip-path;
   pointer-events: none;
@@ -445,9 +445,9 @@ p {
 
 .ba-layer--after .ba-corner-tag {
   left: 24px;
-  color: #7dd3fc;
-  background: rgba(11, 15, 25, 0.88);
-  border: 1px solid rgba(56, 189, 248, 0.30);
+  color: #6ee7b7;
+  background: rgba(8, 25, 18, 0.88);
+  border: 1px solid rgba(52, 211, 153, 0.30);
 }
 
 .ba-layer--before .ba-corner-tag {
@@ -473,11 +473,11 @@ p {
 }
 
 .ba-layer--after .hero-title .accent-word {
-  color: #38bdf8;
+  color: #34d399;
 }
 
 .ba-layer--before .ba-heading-mirror {
-  color: #090d16;
+  color: #071710;
 }
 
 .ba-layer--before .ba-heading-mirror .accent-word {
@@ -509,22 +509,22 @@ p {
 }
 
 .ba-layer--after .btn-primary {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #090d16;
+  background: #10b981;
+  border-color: #10b981;
+  color: #04120c;
 }
 
 .ba-layer--after .btn-secondary {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(52, 211, 153, 0.08);
+  border-color: rgba(52, 211, 153, 0.28);
   color: #f8fafc;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .ba-layer--after .btn-primary:hover:not(:disabled) {
-    background: #e2e8f0;
-    border-color: #e2e8f0;
-    color: #090d16;
+    background: #34d399;
+    border-color: #34d399;
+    color: #04120c;
   }
   .ba-layer--after .btn-secondary:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.12);
@@ -534,15 +534,15 @@ p {
 }
 
 .ba-layer--before .btn-primary {
-  background: #090d16;
-  border-color: #090d16;
+  background: #071710;
+  border-color: #071710;
   color: #ffffff;
 }
 
 .ba-layer--before .btn-secondary {
   background: #ffffff;
   border-color: #cbd5e1;
-  color: #090d16;
+  color: #071710;
 }
 
 .hero-facts {
@@ -573,7 +573,7 @@ p {
 }
 
 .ba-layer--before .hero-fact-val {
-  color: #090d16;
+  color: #071710;
 }
 
 .hero-fact-lbl {
@@ -595,9 +595,9 @@ p {
   background: #ffffff;
   border: 1px solid #d0d5dd;
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(9, 13, 22, 0.08);
+  box-shadow: 0 8px 24px rgba(6, 21, 15, 0.08);
   overflow: hidden;
-  color: #090d16;
+  color: #071710;
 }
 
 .legacy-frame-bar {
@@ -669,7 +669,7 @@ p {
 }
 
 .ba-divider:focus-visible .ba-knob {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid #34d399;
   outline-offset: 3px;
 }
 
@@ -687,7 +687,7 @@ p {
   width: 44px;
   height: 44px;
   border-radius: 999px;
-  background: #090d16;
+  background: #071710;
   color: #ffffff;
   border: 2px solid #ffffff;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
@@ -778,9 +778,9 @@ p {
 }
 
 .exploded-part.is-core {
-  background: #06252e;
+  background: #061c14;
   color: #f0fdfa;
-  border-color: #60a5fa;
+  border-color: #34d399;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
 }
 
@@ -793,7 +793,7 @@ p {
 }
 
 .exploded-part.is-core .exploded-part-tag {
-  color: #38bdf8;
+  color: #34d399;
 }
 
 .exploded-part-title {
@@ -824,14 +824,14 @@ p {
 
 .callout-line path {
   fill: none;
-  stroke: #2563eb;
+  stroke: #059669;
   stroke-width: 1.5;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
 }
 
 .callout-line circle {
-  fill: #2563eb;
+  fill: #059669;
   opacity: 0;
 }
 
@@ -986,7 +986,7 @@ p {
 .app-frame-status {
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  color: #38bdf8;
+  color: #34d399;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1084,8 +1084,8 @@ p {
 
 .prompt-btn.is-verb {
   background: var(--cerulean-tint);
-  border-color: #7dd3fc;
-  color: #0c4a6e;
+  border-color: #6ee7b7;
+  color: #065f46;
 }
 
 .prompt-btn.is-gest {
@@ -1415,14 +1415,14 @@ p {
   font-family: var(--font-mono);
   font-size: 1.06rem;
   font-weight: 700;
-  color: #38bdf8;
+  color: #34d399;
   font-variant-numeric: tabular-nums;
 }
 
 .slider-box input[type="range"] {
   width: 100%;
   height: 6px;
-  accent-color: #38bdf8;
+  accent-color: #34d399;
   cursor: pointer;
 }
 
@@ -1456,7 +1456,7 @@ p {
 }
 
 .roi-tile.is-dollars .roi-num {
-  color: #38bdf8;
+  color: #34d399;
 }
 
 .roi-lbl {
@@ -1473,16 +1473,16 @@ p {
 }
 
 .section-dark .btn-primary {
-  background: #ffffff;
-  color: #090d16;
-  border-color: #ffffff;
+  background: #10b981;
+  color: #04120c;
+  border-color: #10b981;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .section-dark .btn-primary:hover:not(:disabled) {
-    background: #e2e8f0;
-    border-color: #e2e8f0;
-    color: #090d16;
+    background: #34d399;
+    border-color: #34d399;
+    color: #04120c;
   }
 }
 
@@ -1524,7 +1524,7 @@ p {
 }
 
 .cycle-btn.active {
-  background: #090d16;
+  background: #047857;
   color: #ffffff;
 }
 
@@ -1532,9 +1532,9 @@ p {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 600;
-  color: #2563eb;
-  background: #eff4ff;
-  border: 1px solid #bfd4fe;
+  color: #059669;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
   padding: 7px 12px;
   border-radius: 7px;
 }
@@ -1557,14 +1557,14 @@ p {
 }
 
 .tier-card.featured {
-  background: #0b0f19;
-  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: #081912;
+  border: 1px solid rgba(52, 211, 153, 0.34);
   color: #f8fafc;
-  box-shadow: 0 20px 50px rgba(6, 8, 15, 0.24);
+  box-shadow: 0 20px 50px rgba(4, 12, 8, 0.24);
 }
 
 .tier-card.featured .tier-name {
-  color: #7dd3fc;
+  color: #6ee7b7;
 }
 
 .tier-card.featured .tier-price {
@@ -1578,7 +1578,7 @@ p {
 }
 
 .tier-card.featured .tier-sub {
-  color: #38bdf8;
+  color: #34d399;
 }
 
 .tier-card.featured .tier-list {
@@ -1586,20 +1586,20 @@ p {
 }
 
 .tier-card.featured .tier-list svg {
-  color: #38bdf8;
+  color: #34d399;
 }
 
 .tier-card.featured .btn-primary {
-  background: #ffffff;
-  color: #090d16;
-  border-color: #ffffff;
+  background: #10b981;
+  color: #04120c;
+  border-color: #10b981;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .tier-card.featured .btn-primary:hover:not(:disabled) {
-    background: #e2e8f0;
-    border-color: #e2e8f0;
-    color: #090d16;
+    background: #34d399;
+    border-color: #34d399;
+    color: #04120c;
   }
 }
 
@@ -1607,7 +1607,7 @@ p {
   font-family: var(--font-mono);
   font-size: 0.74rem;
   font-weight: 700;
-  color: #2563eb;
+  color: #059669;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -1898,7 +1898,7 @@ p {
   flex-wrap: wrap;
   gap: 12px;
   font-size: 0.78rem;
-  color: #7dd3fc;
+  color: #6ee7b7;
 }
 
 /* Accessible Lead Modal (Centered Emil Entrance) */
@@ -1906,7 +1906,7 @@ p {
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(6, 8, 15, 0.78);
+  background: rgba(4, 12, 8, 0.78);
   backdrop-filter: blur(5px);
   z-index: 2000;
   align-items: center;
@@ -2178,8 +2178,8 @@ p {
   opacity: 0;
   background: radial-gradient(
     260px circle at var(--fx-mx, 50%) var(--fx-my, 50%),
-    rgba(37, 99, 235, 0.1),
-    rgba(37, 99, 235, 0.03) 45%,
+    rgba(16, 185, 129, 0.1),
+    rgba(16, 185, 129, 0.03) 45%,
     transparent 74%
   );
   transition: opacity 220ms var(--ease-out);
@@ -2189,8 +2189,8 @@ p {
 .section-dark .fx-spot-surface::after {
   background: radial-gradient(
     240px circle at var(--fx-mx, 50%) var(--fx-my, 50%),
-    rgba(56, 189, 248, 0.14),
-    rgba(56, 189, 248, 0.04) 45%,
+    rgba(52, 211, 153, 0.14),
+    rgba(52, 211, 153, 0.04) 45%,
     transparent 74%
   );
 }
@@ -2208,9 +2208,9 @@ p {
   display: grid;
   place-items: center;
   overflow: clip;
-  background-color: #070b14;
+  background-color: #06130d;
   background-image:
-    radial-gradient(circle at 50% 50%, rgba(37, 99, 235, 0.14), transparent 62%),
+    radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.14), transparent 62%),
     linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
   background-size: 100% 100%, 48px 48px, 48px 48px;
@@ -2226,7 +2226,7 @@ p {
   text-align: center;
   padding: 28px 24px;
   border-radius: 999px;
-  background: radial-gradient(circle, rgba(7, 11, 20, 0.96) 56%, rgba(7, 11, 20, 0) 100%);
+  background: radial-gradient(circle, rgba(6, 19, 13, 0.96) 56%, rgba(6, 19, 13, 0) 100%);
 }
 
 .spiral-kicker {
@@ -2235,7 +2235,7 @@ p {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #38bdf8;
+  color: #34d399;
   margin-bottom: 8px;
 }
 
@@ -2256,9 +2256,9 @@ p {
 }
 
 .spiral-center .btn-primary {
-  background: #ffffff;
-  color: #090d16;
-  border-color: #ffffff;
+  background: #10b981;
+  color: #04120c;
+  border-color: #10b981;
 }
 
 .spiral-orbit {
@@ -2285,7 +2285,7 @@ p {
   margin-top: -28px;
   padding: 10px 13px;
   border-radius: 10px;
-  background: #101625;
+  background: #0b2017;
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
   color: #f8fafc;
@@ -2301,16 +2301,16 @@ p {
 .spiral-node:hover,
 .spiral-node.is-focused,
 .spiral-node:focus-visible {
-  border-color: #38bdf8;
-  box-shadow: 0 12px 30px rgba(37, 99, 235, 0.28);
-  background: #151e33;
+  border-color: #34d399;
+  box-shadow: 0 12px 30px rgba(16, 185, 129, 0.28);
+  background: #123325;
 }
 
 .spiral-node-num {
   font-family: var(--font-mono);
   font-size: 0.63rem;
   font-weight: 600;
-  color: #38bdf8;
+  color: #34d399;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -2368,10 +2368,10 @@ p {
     <a class="brand-link" href="/">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 64 64" width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="64" height="64" rx="14" fill="#0d1322"/>
-          <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-opacity="0.45"/>
+          <rect width="64" height="64" rx="14" fill="#0b2017"/>
+          <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#34d399" stroke-width="1.6" stroke-opacity="0.45"/>
           <path d="M12 35h10l5-15 8 26 5-16 4 5h8" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="32" cy="14" r="4" fill="#38bdf8"/>
+          <circle cx="32" cy="14" r="4" fill="#34d399"/>
         </svg>
       </span>
       <span>
@@ -3006,8 +3006,8 @@ p {
   <!-- Signature Effect #05: Orbiting Polar Spiral of the 8 Clinical Record Pillars -->
   <section id="clinical-ecosystem" class="spiral-ecosystem" data-spiral-gallery aria-label="Eight interconnected clinical pillars orbiting the unified record">
     <svg class="spiral-rings" viewBox="0 0 1200 680" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      <ellipse cx="600" cy="340" rx="285" ry="200" fill="none" stroke="#d5e2df" stroke-width="1" stroke-dasharray="3 7"/>
-      <ellipse cx="600" cy="340" rx="435" ry="290" fill="none" stroke="#dfeae7" stroke-width="1"/>
+      <ellipse cx="600" cy="340" rx="285" ry="200" fill="none" stroke="rgba(52, 211, 153, 0.24)" stroke-width="1" stroke-dasharray="3 7"/>
+      <ellipse cx="600" cy="340" rx="435" ry="290" fill="none" stroke="rgba(52, 211, 153, 0.13)" stroke-width="1"/>
     </svg>
     <div class="spiral-center">
       <div class="spiral-kicker">Eight Connected Pillars</div>
@@ -3807,7 +3807,7 @@ p {
     applyFrame(0);
   })();
 </script>
-<script src="/eba-fx.js?v=20261219_1"></script>
+<script src="/eba-fx.js?v=20261219_2"></script>
 <script>
   (function initWebsiteEbaFx() {
     if (!window.EbaFx) return;

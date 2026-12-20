@@ -465,7 +465,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                     </td>
                     <td style="padding:10px 12px;font-size:0.77rem">
                       <div class="eba-callout is-info" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
-                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#2563eb"><span class="kpi-dot is-pri"></span>Raw Observations</div>
+                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#059669"><span class="kpi-dot is-pri"></span>Raw Observations</div>
                         <div style="color:var(--slate-800);margin-top:2px">${esc(row.progressMonitoring?.rawObservations || '')}</div>
                       </div>
                       <div class="eba-callout is-ok" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
@@ -530,7 +530,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                       ${esc(row.progressMonitoring?.clinicianReviewStatus || 'Draft Plan')}
                     </span>
                   </div>
-                  <div style="font-weight:700;color:#090d16;font-size:0.92rem;margin-top:5px">
+                  <div style="font-weight:700;color:#071710;font-size:0.92rem;margin-top:5px">
                     Goal: "${esc(row.goalStatement)}"
                   </div>
                 </div>
@@ -952,8 +952,8 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
               <div style="font-weight:800;color:#92400e;font-size:0.73rem;text-transform:uppercase">What Primary Does NOT Capture Alone</div>
               <div style="margin-top:4px;color:var(--slate-800)">${esc(activeAnalysis.measurementPlan?.whatPrimaryDoesNotCapture || '')}</div>
             </div>
-            <div style="background:#fff;padding:10px 12px;border-radius:8px;border:1px solid #bfdbfe">
-              <div style="font-weight:800;color:#1d4ed8;font-size:0.73rem;text-transform:uppercase">What Secondary Measurement Adds</div>
+            <div style="background:#fff;padding:10px 12px;border-radius:8px;border:1px solid #a7f3d0">
+              <div style="font-weight:800;color:#047857;font-size:0.73rem;text-transform:uppercase">What Secondary Measurement Adds</div>
               <div style="margin-top:4px;color:var(--slate-800)">${esc(activeAnalysis.measurementPlan?.whatSecondaryCaptures || 'Optional supplementary context')}</div>
             </div>
           </div>
@@ -1665,7 +1665,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261219_1';
+const EBA_CLIENT_BUILD = '20261219_2';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -1941,9 +1941,9 @@ const NAV = {
 const brandEmblem = (cls = '') => `
   <div class="brand-icon ${cls}" title="Effective Behavioral Approach">
     <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <rect x="6" y="6" width="52" height="52" rx="11" stroke="#38bdf8" stroke-width="1.6" opacity="0.5"/>
+      <rect x="6" y="6" width="52" height="52" rx="11" stroke="#34d399" stroke-width="1.6" opacity="0.55"/>
       <path d="M11 34H21L26 20L34 46L39 30L43 34H53" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="32" cy="14" r="4" fill="#38bdf8"/>
+      <circle cx="32" cy="14" r="4" fill="#34d399"/>
     </svg>
   </div>`;
 
@@ -2126,7 +2126,7 @@ function loginView(err, notice = '') {
             ${brandEmblem('lg')}
             <div>
               <div style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:#ffffff;letter-spacing:-0.02em">Effective Behavioral Approach</div>
-              <div style="font-family:var(--font-mono);font-size:0.68rem;color:#7dd3fc;text-transform:uppercase;letter-spacing:0.06em;margin-top:2px">Unified Behavioral Health Record</div>
+              <div style="font-family:var(--font-mono);font-size:0.68rem;color:#6ee7b7;text-transform:uppercase;letter-spacing:0.06em;margin-top:2px">Unified Behavioral Health Record</div>
             </div>
           </div>
           <h1 class="login-aside-title">Clinical precision.<br>One enterprise record.</h1>
@@ -3049,7 +3049,7 @@ function renderRbtKpi(d) {
           <b style="font-variant-numeric:tabular-nums">${reqs.completedTrialsToday || 0} / ${trialTarget} logged</b>
         </div>
         <div class="bar" style="height:6px">
-          <div style="width:${Math.min(100, Math.round(((reqs.completedTrialsToday || 0) / Math.max(1, trialTarget)) * 100))}%;background:#2563eb"></div>
+          <div style="width:${Math.min(100, Math.round(((reqs.completedTrialsToday || 0) / Math.max(1, trialTarget)) * 100))}%;background:#059669"></div>
         </div>
       </div>
 
@@ -3068,8 +3068,8 @@ function renderRbtKpi(d) {
 
       <div style="background:#f8f9fb;padding:12px 14px;border-radius:var(--radius-md);border:1px solid #e4e7ec;margin-bottom:14px">
         <div class="flex-between" style="font-size:0.83rem;margin-bottom:6px">
-          <span style="color:#57534e">Direct hours: <b style="color:#090d16">${train.directHours || 0}h</b></span>
-          <span style="color:#57534e">Supervised: <b style="color:#090d16">${train.supervisionHours || 0}h (${train.personalSupPct || 0}%)</b></span>
+          <span style="color:#57534e">Direct hours: <b style="color:#071710">${train.directHours || 0}h</b></span>
+          <span style="color:#57534e">Supervised: <b style="color:#071710">${train.supervisionHours || 0}h (${train.personalSupPct || 0}%)</b></span>
         </div>
         <div class="bar" style="height:6px">
           <div style="width:${Math.min(100, Math.round(((train.personalSupPct || 0) / 5) * 100))}%;background:${train.compliant ? '#15803d' : '#b45309'}"></div>
@@ -3078,7 +3078,7 @@ function renderRbtKpi(d) {
 
       <div class="rbt-editorial-quote">
         <div style="font-size:0.74rem;font-weight:600;color:#667085">Latest BCBA observation note</div>
-        <p style="margin:5px 0 0;font-size:0.86rem;line-height:1.5;color:#090d16">
+        <p style="margin:5px 0 0;font-size:0.86rem;line-height:1.5;color:#071710">
           “${esc(train.latestFeedback || 'Great fidelity adherence during trial runs.')}”
         </p>
       </div>
@@ -3227,7 +3227,7 @@ function renderAdminKpi(d) {
         <div class="flex-between">
           <div>
             <div style="font-size:0.74rem;color:#667085;font-weight:600">Ready to Bill</div>
-            <div style="font-size:1.35rem;font-weight:700;color:#090d16;font-variant-numeric:tabular-nums">$${(bill.claimsReadyRevenue || 0).toLocaleString()} <span style="font-size:0.84rem;color:var(--slate-500);font-weight:500">(${bill.claimsReadyUnits || 0} units)</span></div>
+            <div style="font-size:1.35rem;font-weight:700;color:#071710;font-variant-numeric:tabular-nums">$${(bill.claimsReadyRevenue || 0).toLocaleString()} <span style="font-size:0.84rem;color:var(--slate-500);font-weight:500">(${bill.claimsReadyUnits || 0} units)</span></div>
           </div>
           <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="act.exportClaimsBatch()">Export Billing Batch</button>
         </div>
@@ -4330,7 +4330,7 @@ async function clientView(id) {
                       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 8px">
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
                           <span style="font-size:0.7rem;font-weight:800;color:#113f59">${esc(st.method_label)}</span>
-                          <span style="font-size:0.64rem;background:#e0f2fe;color:#0369a1;padding:1px 5px;border-radius:4px;font-family:var(--font-mono)">${esc(st.unit)}</span>
+                          <span style="font-size:0.64rem;background:#ecfdf5;color:#047857;padding:1px 5px;border-radius:4px;font-family:var(--font-mono)">${esc(st.unit)}</span>
                         </div>
                         <div style="font-family:var(--font-mono);font-size:0.84rem;font-weight:800;color:#0f766e;margin-top:3px">
                           ${esc(st.summary_label || `${st.current_value ?? 0} ${st.unit}`)}
@@ -4556,7 +4556,7 @@ async function clientView(id) {
                   </div>
                 </div>
                 <div class="fba-bar-track" style="margin-top:5px;height:7px">
-                  <div class="fba-bar-fill" style="width:${Math.max(6, item.pct)}%;background:#2563eb"></div>
+                  <div class="fba-bar-fill" style="width:${Math.max(6, item.pct)}%;background:#059669"></div>
                 </div>
                 <div style="font-size:0.72rem;color:var(--slate-500);margin-top:3px">
                   Targets Function: <b>${esc(item.primaryFunction)}</b>
@@ -5090,7 +5090,7 @@ function renderStoryDepthSceneSvg(pageOrIdx, sentenceType, visualStyle) {
     return window.EbaStoryArt.renderScene(page, idx, visualStyle || 'illustrated');
   }
   const sceneNo = String(idx + 1).padStart(2, '0');
-  return `<div class="story-depth-stage" data-story-depth-stage aria-hidden="true"><div class="story-depth-layer" data-depth="0.50"><svg viewBox="0 0 240 180"><rect width="240" height="180" fill="#f7f8fa"/><text x="120" y="95" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" fill="#2563eb">Scene ${sceneNo}</text></svg></div></div>`;
+  return `<div class="story-depth-stage" data-story-depth-stage aria-hidden="true"><div class="story-depth-layer" data-depth="0.50"><svg viewBox="0 0 240 180"><rect width="240" height="180" fill="#f7f8fa"/><text x="120" y="95" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" fill="#059669">Scene ${sceneNo}</text></svg></div></div>`;
 }
 
 function getStoryAuditSafe(s) {
@@ -6473,7 +6473,7 @@ async function scheduleView() {
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Live Session</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#334155"></span>Completed</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#d97706"></span>Paused / Unavailable</span>
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#2563eb"></span>Sequential Drive (≤${(driveCfg && driveCfg.max_auto_gap_min) || 60}m)</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Sequential Drive (≤${(driveCfg && driveCfg.max_auto_gap_min) || 60}m)</span>
         ${canViewDriveTime ? `<button type="button" class="cal-drive-quiet-btn" onclick="act.openDriveTimeModal()" title="${canManageDriveTime ? 'Open sequential drive-time payroll & rate rules' : 'View your sequential drive-time summary (read-only)'}">${canManageDriveTime ? 'Drive Time Comp' : 'My Drive Comp'}</button>` : ''}
       </div>
     </div>
@@ -6750,7 +6750,7 @@ async function sessionView(id) {
       BREAK_END: { bg: '#fde68a', color: '#78350f' },
       PAUSE_START: { bg: '#ffedd5', color: '#9a3412' },
       PAUSE_END: { bg: '#fed7aa', color: '#7c2d12' },
-      DURATION_EPISODE: { bg: '#e0f2fe', color: '#075985' },
+      DURATION_EPISODE: { bg: '#ecfdf5', color: '#075985' },
       BEHAVIOR_EVENT: { bg: '#fee2e2', color: '#991b1b' },
       ABC_EVENT: { bg: '#fef9c3', color: '#854d0e' },
       TRIAL_EVENT: { bg: '#f1f5f9', color: '#334155' }
@@ -6837,8 +6837,8 @@ async function sessionView(id) {
         </div>
 
         ${traceFilterMetric ? `
-          <div style="background:#e0f2fe;border:1.5px solid #38bdf8;border-radius:10px;padding:8px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <span style="font-size:0.8rem;font-weight:700;color:#0369a1">
+          <div style="background:#ecfdf5;border:1.5px solid #34d399;border-radius:10px;padding:8px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <span style="font-size:0.8rem;font-weight:700;color:#047857">
                Active Traceability Filter: <b>${esc(traceFilterMetric)}</b> — Showing ${filteredTimeline.length} underlying source event record(s)
             </span>
             <button type="button" class="sec" style="font-size:0.73rem;padding:4px 10px;background:#fff" onclick="act.clearTraceSummaryFilter()">
@@ -7006,7 +7006,7 @@ async function sessionView(id) {
             const title = (st.content && st.content.title) || 'Social Story';
             const rs = st.readStats || { totalReads: 0 };
             return `
-              <button type="button" class="sec" style="padding:7px 12px;font-size:0.78rem;border-color:#93c5be;color:#2563eb;background:#f5faf9;font-weight:600"
+              <button type="button" class="sec" style="padding:7px 12px;font-size:0.78rem;border-color:#93c5be;color:#059669;background:#f5faf9;font-weight:600"
                 onclick="act.openStoryReader(${st.id}, 0, ${s.id})">
                 Read: ${esc(title.length > 34 ? title.slice(0, 33) + '…' : title)}${rs.totalReads ? ` (${rs.totalReads})` : ''} →
               </button>`;
@@ -7819,7 +7819,7 @@ async function sessionView(id) {
       <div class="first-then-grid">
         <div class="first-box ${kidFirstDone ? 'done' : ''}">
           <div class="flex-between" style="margin-bottom:8px">
-            <div class="ft-label" style="color:#1d4ed8;margin:0">01 · FIRST (My Learning Task)</div>
+            <div class="ft-label" style="color:#047857;margin:0">01 · FIRST (My Learning Task)</div>
             <button class="${kidFirstDone ? 'ok' : 'sec'}" style="font-size:0.78rem;padding:4px 10px;border-radius:999px" onclick="act.toggleKidFirstDone('${escJs(client.name)}')">
               ${kidFirstDone ? '✓ Task Completed!' : '○ Mark Task Done'}
             </button>
@@ -7827,8 +7827,8 @@ async function sessionView(id) {
           <div style="display:flex;align-items:center;gap:12px;justify-content:center;margin:8px 0">
             <div style="font-size:2.4rem">${kidFirstDone ? '' : ''}</div>
             <div style="text-align:left">
-              <div style="font-weight:800;font-size:1.05rem;color:#1e3a8a">${esc(activeFirstGoal.title)}</div>
-              <div style="font-size:0.78rem;color:#3b82f6">Earn ${targetTokens} ${theme.tokenEarned} tokens doing this activity</div>
+              <div style="font-weight:800;font-size:1.05rem;color:#064e3b">${esc(activeFirstGoal.title)}</div>
+              <div style="font-size:0.78rem;color:#059669">Earn ${targetTokens} ${theme.tokenEarned} tokens doing this activity</div>
             </div>
           </div>
           ${goals.length > 1 ? `
@@ -8360,7 +8360,7 @@ async function supervisionView() {
       </div>
       <div class="sup-gauge-scale">
         <span>0%</span>
-        <span style="color:#090d16;font-weight:600">5% BACB Minimum</span>
+        <span style="color:#071710;font-weight:600">5% BACB Minimum</span>
         <span>10%+</span>
       </div>
     </div>
@@ -8493,7 +8493,7 @@ async function leadsView() {
     </div>
     <div class="stat-card">
       <div class="stat-label">Switching from CentralReach</div>
-      <div class="stat" style="color:#2563eb">${centralReachCount}</div>
+      <div class="stat" style="color:#059669">${centralReachCount}</div>
       <div class="stat-sub">Clinics seeking faster tablet-first RBT workflows</div>
     </div>
     <div class="stat-card ok">
@@ -8561,7 +8561,7 @@ async function leadsView() {
                 </td>
                 <td style="max-width:320px;font-size:0.85rem;line-height:1.4">
                   <div style="color:var(--slate-700);margin-bottom:4px">"${esc(l.message || 'Requested clinical platform walkthrough.')}"</div>
-                  ${l.notes ? `<div style="font-size:0.75rem;color:var(--primary);background:#eff6ff;padding:4px 8px;border-radius:4px"><b>Internal Note:</b> ${esc(l.notes)}</div>` : ''}
+                  ${l.notes ? `<div style="font-size:0.75rem;color:var(--primary);background:#ecfdf5;padding:4px 8px;border-radius:4px"><b>Internal Note:</b> ${esc(l.notes)}</div>` : ''}
                 </td>
                 <td>
                   <select onchange="act.updateLeadStatus(${l.id}, this.value)" style="padding:4px 8px;font-size:0.8rem;border-radius:6px;font-weight:600;${status === 'new' ? 'border-color:var(--warn);color:var(--warn)' : status === 'demo_scheduled' ? 'border-color:var(--ok);color:var(--ok)' : ''}">
@@ -8624,7 +8624,7 @@ async function licensingView() {
       ${brandEmblem('lg')}
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span style="font-family:var(--font-mono);font-size:0.74rem;color:#0369a1;font-weight:800;letter-spacing:0.08em;text-transform:uppercase">${isVendorAdmin ? 'HIPAA PLATFORM GOVERNANCE · MULTI-TENANT CLINIC ONBOARDING' : 'CLINIC HIPAA SECURITY, 2FA/MFA, TEAM INVITES & BAA VAULT'}</span>
+          <span style="font-family:var(--font-mono);font-size:0.74rem;color:#047857;font-weight:800;letter-spacing:0.08em;text-transform:uppercase">${isVendorAdmin ? 'HIPAA PLATFORM GOVERNANCE · MULTI-TENANT CLINIC ONBOARDING' : 'CLINIC HIPAA SECURITY, 2FA/MFA, TEAM INVITES & BAA VAULT'}</span>
           <span class="badge ${dbEngine === 'postgres' ? 'ok' : 'tan'}">${dbEngine === 'postgres' ? ' POSTGRESQL HIPAA CLOUD' : dbEngine === 'sqlite' ? ' SQLITE LOCAL DB' : ' DEMO SANDBOX DB'}</span>
           <span class="badge p">${hipaa.idleTimeoutMinutes || 15}m AUTO-LOCK</span>
         </div>
@@ -8928,7 +8928,7 @@ async function licensingView() {
       <div class="flex-between" style="flex-wrap:wrap;gap:12px">
         <div>
           <div style="font-family:var(--font-mono);font-size:0.74rem;color:#6ee7b7;font-weight:700;text-transform:uppercase">Select Licensed Clinic for Contract Generation & Execution</div>
-          <div style="font-size:1.05rem;font-weight:700;margin-top:2px">${esc(activeLicObj.clinic_name)} — <span style="font-family:var(--font-mono);color:#38bdf8">${esc(activeLicObj.license_key)}</span></div>
+          <div style="font-size:1.05rem;font-weight:700;margin-top:2px">${esc(activeLicObj.clinic_name)} — <span style="font-family:var(--font-mono);color:#34d399">${esc(activeLicObj.license_key)}</span></div>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <select onchange="act.selectAgreementLicense(+this.value)" style="margin:0;padding:8px 12px;border-radius:8px;font-weight:700;background:#fff;color:var(--slate-900);min-width:260px">
@@ -9833,7 +9833,7 @@ function renderFacilityJCurveSvg(months, capex, kpis) {
     <defs>
       <linearGradient id="jCurveFill" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="#10b981" stop-opacity="0.38"/>
-        <stop offset="70%" stop-color="#0284c7" stop-opacity="0.12"/>
+        <stop offset="70%" stop-color="#059669" stop-opacity="0.12"/>
         <stop offset="100%" stop-color="#f43f5e" stop-opacity="0.18"/>
       </linearGradient>
     </defs>
@@ -9854,7 +9854,7 @@ function renderFacilityJCurveSvg(months, capex, kpis) {
     <polygon points="${areaPoly}" fill="url(#jCurveFill)"/>
 
     <!-- Unlevered line -->
-    <polyline fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3" points="${unlevPoly}"/>
+    <polyline fill="none" stroke="#34d399" stroke-width="2" stroke-dasharray="4 3" points="${unlevPoly}"/>
 
     <!-- Levered Cumulative Cash Flow line -->
     <polyline fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${levPoly}"/>
@@ -9902,7 +9902,7 @@ function renderFacilityRevOpExSvg(months, kpis) {
     `).join('')}
 
     <!-- EBITDA Line -->
-    <polyline fill="none" stroke="#0284c7" stroke-width="2.2" stroke-dasharray="4 3" points="${ebitdaPts}"/>
+    <polyline fill="none" stroke="#059669" stroke-width="2.2" stroke-dasharray="4 3" points="${ebitdaPts}"/>
 
     <!-- Total Cost + Debt Service Line -->
     <polyline fill="none" stroke="#e11d48" stroke-width="2.4" points="${costPts}"/>
@@ -9949,7 +9949,7 @@ async function facilityModelView() {
     <div style="display:flex;align-items:center;gap:16px">
       ${brandEmblem('lg')}
       <div>
-        <div style="font-family:var(--font-mono);font-size:0.74rem;color:#0369a1;font-weight:800;letter-spacing:0.08em;text-transform:uppercase">CAPITAL EXPANSION · PHYSICAL CLINIC & SENSORY GYM PRO FORMA</div>
+        <div style="font-family:var(--font-mono);font-size:0.74rem;color:#047857;font-weight:800;letter-spacing:0.08em;text-transform:uppercase">CAPITAL EXPANSION · PHYSICAL CLINIC & SENSORY GYM PRO FORMA</div>
         <h1>Physical ABA Clinic & Sensory / Motor Gym Financial Model</h1>
         <p class="page-sub">${esc(activeModelMeta.name)} · ${esc(activeModelMeta.subtitle)}</p>
       </div>
@@ -10142,7 +10142,7 @@ async function facilityModelView() {
       </div>
 
       <div style="display:flex;height:34px;border-radius:8px;overflow:hidden;margin-bottom:14px;border:1.5px solid var(--slate-300);font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:#fff">
-        <div style="width:${space.gymSqFtPct}%;background:#2563eb;display:flex;align-items:center;justify-content:center" title="Sensory & Gross-Motor Gym: ${space.gymSqFt.toLocaleString()} sq ft">Sensory Gym ${space.gymSqFtPct}% (${space.gymSqFt.toLocaleString()} sf)</div>
+        <div style="width:${space.gymSqFtPct}%;background:#059669;display:flex;align-items:center;justify-content:center" title="Sensory & Gross-Motor Gym: ${space.gymSqFt.toLocaleString()} sq ft">Sensory Gym ${space.gymSqFtPct}% (${space.gymSqFt.toLocaleString()} sf)</div>
         <div style="width:${space.dttRoomsPct}%;background:#44403c;display:flex;align-items:center;justify-content:center" title="1:1 DTT Suites: ${space.dttSqFt.toLocaleString()} sq ft">${space.dttRooms} DTT Suites ${space.dttRoomsPct}%</div>
         <div style="width:${space.groupRoomsPct}%;background:#d97706;display:flex;align-items:center;justify-content:center" title="Social Skills & Group Classrooms: ${space.groupSqFt.toLocaleString()} sq ft">Group ${space.groupRoomsPct}%</div>
         <div style="width:${space.calmingRoomsPct}%;background:#6366f1;display:flex;align-items:center;justify-content:center" title="Snoezelen Calming Rooms: ${space.calmingSqFt.toLocaleString()} sq ft">${space.calmingRoomsPct}%</div>
@@ -10155,9 +10155,9 @@ async function facilityModelView() {
           <div style="font-family:var(--font-mono);font-size:1.1rem;font-weight:800;color:#047857;margin:4px 0">${space.gymSqFt.toLocaleString()} sq ft (${space.gymSqFtPct}%)</div>
           <div style="font-size:0.78rem;color:#065f46">Overhead steel swing rig, rock wall, recessed foam crash pit, trampoline & NET obstacle course · <b>${space.gymConcurrentCap} kids concurrent</b></div>
         </div>
-        <div style="padding:12px;background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px">
+        <div style="padding:12px;background:#f0f9ff;border:1px solid #6ee7b7;border-radius:8px">
           <div style="font-weight:700;color:#075985;font-size:0.9rem">1:1 DTT Therapy Suites</div>
-          <div style="font-family:var(--font-mono);font-size:1.1rem;font-weight:800;color:#0369a1;margin:4px 0">${space.dttSqFt.toLocaleString()} sq ft (${space.dttRooms} Suites)</div>
+          <div style="font-family:var(--font-mono);font-size:1.1rem;font-weight:800;color:#047857;margin:4px 0">${space.dttSqFt.toLocaleString()} sq ft (${space.dttRooms} Suites)</div>
           <div style="font-size:0.78rem;color:#075985">Acoustic-treated 1:1 learning rooms (~${Math.round(space.dttSqFt / space.dttRooms)} sf/room) with observation glass & First/Then boards</div>
         </div>
         <div style="padding:12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px">
@@ -10203,7 +10203,7 @@ async function facilityModelView() {
         <div class="flex-between" style="font-family:var(--font-mono);font-size:0.74rem;color:var(--slate-600);margin-top:8px">
           <span style="color:#047857">● <b>Net Revenue (${fmt$(kpis.steadyStateMonthlyRev)}/mo M36)</b></span>
           <span style="color:#e11d48">● <b>Labor + Rent + Debt</b></span>
-          <span style="color:#0284c7">● <b>Monthly EBITDA (${fmt$(kpis.steadyStateMonthlyEbitda)}/mo)</b></span>
+          <span style="color:#059669">● <b>Monthly EBITDA (${fmt$(kpis.steadyStateMonthlyEbitda)}/mo)</b></span>
         </div>
       </div>
     </div>
@@ -10633,7 +10633,7 @@ async function facilityModelView() {
               </tr>
               <tr>
                 <td>SBA 7(a) / 504 Financed Loan Principal (${100 - capex.downPaymentPct}% LTV @ ${c.loanInterestRatePct}% for ${c.loanTermYears} yrs)</td>
-                <td style="text-align:right;font-family:var(--font-mono);color:#0369a1">${fmt$(capex.loanPrincipal)}</td>
+                <td style="text-align:right;font-family:var(--font-mono);color:#047857">${fmt$(capex.loanPrincipal)}</td>
               </tr>
               <tr style="background:#ecfdf5;font-weight:800">
                 <td><b>Upfront Founder / Investor Cash Equity Required (${capex.downPaymentPct}%)</b></td>
@@ -11358,7 +11358,7 @@ function renderModal() {
             const changes = Array.isArray(entry.changes) ? entry.changes : [];
             const isLatest = idx === 0;
             return `
-              <div style="background:#fff;border:1px solid ${isLatest ? '#2563eb' : '#e4e7ec'};border-radius:10px;padding:12px 14px">
+              <div style="background:#fff;border:1px solid ${isLatest ? '#059669' : '#e4e7ec'};border-radius:10px;padding:12px 14px">
                 <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:6px">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <span class="badge ${isLatest ? 'p' : 'att'}">Version v${entry.version || (history.length - idx)}</span>
@@ -12516,7 +12516,7 @@ function renderModal() {
           </div>
           <div style="display:flex;height:18px;border-radius:6px;overflow:hidden;margin-bottom:8px">
             <div style="width:${escPct}%;background:#be123c;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.7rem;font-weight:700">${escPct > 12 ? `Escape ${escPct}%` : ''}</div>
-            <div style="width:${attPct}%;background:#0284c7;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.7rem;font-weight:700">${attPct > 12 ? `Attention ${attPct}%` : ''}</div>
+            <div style="width:${attPct}%;background:#059669;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.7rem;font-weight:700">${attPct > 12 ? `Attention ${attPct}%` : ''}</div>
             <div style="width:${tanPct}%;background:#d97706;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.7rem;font-weight:700">${tanPct > 12 ? `Tangible ${tanPct}%` : ''}</div>
             <div style="width:${senPct}%;background:#0f766e;display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.7rem;font-weight:700">${senPct > 12 ? `Sensory ${senPct}%` : ''}</div>
           </div>
@@ -13217,7 +13217,7 @@ function renderModal() {
       <div class="modal-card story-reader-shell ${largeText ? 'is-large-text' : ''}" tabindex="0" onkeydown="if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement&&document.activeElement.tagName)||''))return;if(event.key==='ArrowRight')act.stepStoryReader(1);else if(event.key==='ArrowLeft')act.stepStoryReader(-1);else if(event.key==='Escape')act.closeModal();">
         <div class="flex-between" style="padding-bottom:12px;border-bottom:1px solid #dfd9cb;gap:10px;flex-wrap:wrap">
           <div style="min-width:0">
-            <h3 style="margin:0;font-family:var(--font-serif);font-size:1.38rem;letter-spacing:-0.015em;color:#090d16">${esc((st.content && st.content.title) || 'Social Story')}</h3>
+            <h3 style="margin:0;font-family:var(--font-serif);font-size:1.38rem;letter-spacing:-0.015em;color:#071710">${esc((st.content && st.content.title) || 'Social Story')}</h3>
             <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--slate-500);margin-top:3px;font-variant-numeric:tabular-nums">
               ${isCheckin ? `Final step · Interactive "Try It!" Check-In (${totalSteps} / ${totalSteps})` : `Page ${String(idx + 1).padStart(2, '0')} of ${String(sentences.length || 1).padStart(2, '0')} · Carol Gray 10.2 Storybook`}
             </div>
@@ -13255,8 +13255,8 @@ function renderModal() {
                 <div class="story-breath-core">${storyIco('wind', 13)}</div>
               </div>
               <div>
-                <div style="font-weight:700;font-size:0.9rem;color:#2563eb">Co-Regulation Calm Breath (4–4–4)</div>
-                <div id="storyBreathCue" style="font-family:var(--font-serif);font-size:1.05rem;color:#090d16;margin-top:2px">Breathe in slowly through your nose…</div>
+                <div style="font-weight:700;font-size:0.9rem;color:#059669">Co-Regulation Calm Breath (4–4–4)</div>
+                <div id="storyBreathCue" style="font-family:var(--font-serif);font-size:1.05rem;color:#071710;margin-top:2px">Breathe in slowly through your nose…</div>
               </div>
             </div>
             <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.toggleStoryBreath()">Hide pacer</button>
@@ -13286,7 +13286,7 @@ function renderModal() {
           ` : `
             <div class="story-quiz-wrap ${dirCls}" style="padding:22px 24px">
               ${storyTypeBadge('affirmative', 'check', 'Try It! Check-In')}
-              <h4 style="margin:2px 0 6px;font-family:var(--font-serif);font-size:1.28rem;color:#090d16">${esc(comp.prompt)}</h4>
+              <h4 style="margin:2px 0 6px;font-family:var(--font-serif);font-size:1.28rem;color:#071710">${esc(comp.prompt)}</h4>
               <div style="font-size:0.82rem;color:var(--slate-600)">Let the learner tap or point to a choice together. Every answer gives calm, supportive coaching.</div>
 
               <div class="story-quiz-grid">
@@ -13300,7 +13300,7 @@ function renderModal() {
                         <span style="font-family:var(--font-mono);font-size:0.68rem;font-weight:700;color:var(--primary);text-transform:uppercase">Choice ${String.fromCharCode(65 + oi)}${isSel ? (opt.helpful ? ' · Helpful' : ' · Gentle Coach') : ''}</span>
                         <span class="story-quiz-ico-pill">${storyIco(isSel && opt.helpful ? 'check' : (quizIcons[oi] || qIco), 14)}</span>
                       </div>
-                      <span style="font-size:0.9rem;font-weight:600;line-height:1.38;color:#090d16">${esc(opt.label)}</span>
+                      <span style="font-size:0.9rem;font-weight:600;line-height:1.38;color:#071710">${esc(opt.label)}</span>
                     </button>`;
                 }).join('')}
               </div>
@@ -13659,7 +13659,7 @@ function renderModal() {
               <span class="dt-policy-note">Gap ≤ ${maxGap}m · Paid up to ${maxPaid}m/leg · ${cfg.include_split_shift_allowance ? 'Split-shift allowance on' : 'Split shifts unpaid'}</span>
               ${skippedCount > 0 ? `<span class="dt-policy-note">${skippedCount} non-sequential break${skippedCount === 1 ? '' : 's'} skipped</span>` : ''}
             </div>
-            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.32rem;font-weight:600;letter-spacing:-0.02em;color:#090d16">
+            <h3 style="margin:2px 0 0;font-family:var(--font-serif);font-size:1.32rem;font-weight:600;letter-spacing:-0.02em;color:#071710">
               ${canManage ? 'Sequential Drive-Time Compensation' : 'My Sequential Drive-Time Compensation'}
             </h3>
             <div style="font-size:0.8rem;color:#667085;margin-top:2px">
@@ -13732,7 +13732,7 @@ function renderModal() {
             </div>
             <div class="kpi-metric-cell">
               <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Total Compensation</div>
-              <div class="kpi-metric-val" style="color:#2563eb">${fmtMoney(totals.totalCompensation)}</div>
+              <div class="kpi-metric-val" style="color:#059669">${fmtMoney(totals.totalCompensation)}</div>
               <div class="kpi-metric-foot">${totals.approvedLegs}/${totals.activeLegs} legs approved</div>
             </div>
           </div>
@@ -13763,7 +13763,7 @@ function renderModal() {
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.hourly_rate)}/hr</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.drive_pay)}</td>
                         <td style="font-family:var(--font-mono)">${fmtMoney(s.mileage_pay)}${s.total_miles ? ` (${s.total_miles} mi)` : ''}</td>
-                        <td style="font-family:var(--font-mono);font-weight:700;color:#2563eb">${fmtMoney(s.total_compensation)}</td>
+                        <td style="font-family:var(--font-mono);font-weight:700;color:#059669">${fmtMoney(s.total_compensation)}</td>
                         <td style="font-family:var(--font-mono)">${s.approved_legs}/${s.active_legs}</td>
                       </tr>`).join('')}
                   </tbody>
@@ -13787,7 +13787,7 @@ function renderModal() {
                   <div class="flex-between" style="gap:10px;align-items:flex-start;flex-wrap:wrap">
                     <div style="min-width:0;flex:1">
                       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                        <span style="font-size:0.86rem;font-weight:600;color:#090d16">${esc(seg.date)} · ${esc(seg.staff_name)}</span>
+                        <span style="font-size:0.86rem;font-weight:600;color:#071710">${esc(seg.date)} · ${esc(seg.staff_name)}</span>
                         <span style="font-family:var(--font-mono);font-size:0.75rem;color:#667085">${calFmt12(seg.from_end)} → ${calFmt12(seg.to_start)} (${seg.gap_min}m gap)</span>
                       </div>
                       <div style="font-size:0.79rem;color:#3f3d38;margin-top:4px">
@@ -13803,7 +13803,7 @@ function renderModal() {
                     </div>
                     <div style="text-align:right;flex-shrink:0">
                       <span class="rbt-sched-status"><span class="kpi-dot ${statusDotCls}"></span>${statusLbl}</span>
-                      <div style="font-family:var(--font-mono);font-size:1.02rem;font-weight:700;color:${isExcl ? '#98a2b3' : '#2563eb'};margin-top:4px;font-variant-numeric:tabular-nums">${fmtMoney(seg.total_pay)}</div>
+                      <div style="font-family:var(--font-mono);font-size:1.02rem;font-weight:700;color:${isExcl ? '#98a2b3' : '#059669'};margin-top:4px;font-variant-numeric:tabular-nums">${fmtMoney(seg.total_pay)}</div>
                       <div style="font-family:var(--font-mono);font-size:0.71rem;color:#667085">${seg.paid_minutes}m paid</div>
                     </div>
                   </div>
@@ -13846,7 +13846,7 @@ function renderModal() {
           </div>
         ` : `
           <div style="background:#f8f9fb;border:1px solid #e4e7ec;border-radius:10px;padding:14px;margin-bottom:12px">
-            <label style="display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;cursor:pointer;font-weight:600;color:#090d16">
+            <label style="display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;cursor:pointer;font-weight:600;color:#071710">
               <input id="dt_cfg_enabled" type="checkbox" style="width:auto;margin:0" ${cfg.enabled !== false ? 'checked' : ''}>
               Enable automatic sequential drive-time compensation between in-person appointments
             </label>
@@ -13896,7 +13896,7 @@ function renderModal() {
           <div style="background:#f8f9fb;border:1px solid #e4e7ec;border-radius:10px;padding:14px;margin-bottom:12px">
             <div style="font-size:0.73rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#667085;margin-bottom:8px">Role Access & Transparency Controls</div>
             <div style="display:flex;flex-direction:column;gap:7px;font-size:0.83rem">
-              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;color:#090d16;font-weight:600">
+              <label style="display:inline-flex;align-items:center;gap:8px;margin:0;color:#071710;font-weight:600">
                 <input type="checkbox" checked disabled style="width:auto;margin:0"> BCBA Supervisors (Full review, overrides & export)
               </label>
               <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:#3f3d38">
@@ -17520,7 +17520,7 @@ function presentationView() {
 
       <div class="pitch-quote">
         "Every minute an RBT spends hunting through nested menus or re-typing trial counts at 8:00 PM is a minute stolen from direct clinical care with the child."
-        <div style="font-size:0.8rem;color:#38bdf8;margin-top:6px;font-weight:700">— Core Clinical Design Principle behind EBA</div>
+        <div style="font-size:0.8rem;color:#34d399;margin-top:6px;font-weight:700">— Core Clinical Design Principle behind EBA</div>
       </div>
 
       <section id="ebaPillarAccordion" class="eba-accordion" aria-label="Interactive five-pillar clinical overview">
@@ -17739,7 +17739,7 @@ function presentationView() {
       <div class="card" style="background:var(--slate-900);color:#fff;border:none">
         <div class="flex-between" style="flex-wrap:wrap;gap:14px">
           <div>
-            <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
+            <div style="font-size:0.75rem;color:#34d399;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
             <h3 style="margin:4px 0;color:#fff">See Eleanor's Consolidated Client 360 & Crisis Banner</h3>
             <p style="margin:0;font-size:0.85rem;color:#cbd5e1">Automatically logs in as <b>Dr. Dana Rivera, BCBA</b>, opens Eleanor's 360 Cockpit, and expands the Crisis De-escalation Protocol.</p>
           </div>
@@ -17788,7 +17788,7 @@ function presentationView() {
       <div class="card" style="background:var(--slate-900);color:#fff;border:none">
         <div class="flex-between" style="flex-wrap:wrap;gap:14px">
           <div>
-            <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
+            <div style="font-size:0.75rem;color:#34d399;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
             <h3 style="margin:4px 0;color:#fff">Test the RBT Session Cockpit: Kid Mode Token Board & NET Grid</h3>
             <p style="margin:0;font-size:0.85rem;color:#cbd5e1">Logs in as <b>Sam Lee, RBT</b> and launches Eleanor's active school session so you can tap stars, switch between DTT and NET, and log trials.</p>
           </div>
@@ -17835,7 +17835,7 @@ function presentationView() {
       <div class="card" style="background:var(--slate-900);color:#fff;border:none">
         <div class="flex-between" style="flex-wrap:wrap;gap:14px">
           <div>
-            <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
+            <div style="font-size:0.75rem;color:#34d399;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
             <h3 style="margin:4px 0;color:#fff">Inspect Eleanor's 11:00 AM Setting Event Peak on the Scatterplot</h3>
             <p style="margin:0;font-size:0.85rem;color:#cbd5e1">Opens Eleanor's <b>Behavior & ABC</b> portal showing the 4-Function Matrix and the 8 AM–5 PM Temporal Scatterplot Heatmap.</p>
           </div>
@@ -17884,7 +17884,7 @@ function presentationView() {
       <div class="card" style="background:var(--slate-900);color:#fff;border:none">
         <div class="flex-between" style="flex-wrap:wrap;gap:14px">
           <div>
-            <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
+            <div style="font-size:0.75rem;color:#34d399;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
             <h3 style="margin:4px 0;color:#fff">See Live Mastery, Plateau & Improving Targets Side-by-Side</h3>
             <p style="margin:0;font-size:0.85rem;color:#cbd5e1">Opens Eleanor's <b>Skills & DTT</b> tab with 3 pre-seeded clinical trajectories (Mastery Met, Stalled Alert, and Improving).</p>
           </div>
@@ -17926,7 +17926,7 @@ function presentationView() {
       <div class="card" style="background:var(--slate-900);color:#fff;border:none">
         <div class="flex-between" style="flex-wrap:wrap;gap:14px">
           <div>
-            <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
+            <div style="font-size:0.75rem;color:#34d399;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
             <h3 style="margin:4px 0;color:#fff">Test Both Documentation Superpowers Live</h3>
             <p style="margin:0;font-size:0.85rem;color:#cbd5e1">Generate Eleanor's 6-Month Insurance Re-Authorization Packet or co-sign Leon's pending RBT session note in 1 click.</p>
           </div>
@@ -17978,7 +17978,7 @@ function presentationView() {
       <div class="card" style="background:var(--slate-900);color:#fff;border:none">
         <div class="flex-between" style="flex-wrap:wrap;gap:14px">
           <div>
-            <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
+            <div style="font-size:0.75rem;color:#34d399;font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Live Prototype Walkthrough</div>
             <h3 style="margin:4px 0;color:#fff">Experience the BCBA Approval Guardrail & Mrs. Carter's Parent View</h3>
             <p style="margin:0;font-size:0.85rem;color:#cbd5e1">Compare what the BCBA sees (1 Shared LEGO Story + 1 Draft Fire Drill Story) vs. what Mrs. Carter sees in the Parent Portal.</p>
           </div>
@@ -18119,7 +18119,7 @@ async function assessmentCenterView(id) {
     <div class="card" style="padding:16px 20px;margin-bottom:16px">
       <div class="flex-between" style="flex-wrap:wrap;gap:12px">
         <div>
-          <h2 style="margin:0 0 4px;font-family:var(--font-serif);font-size:1.38rem;color:#090d16">ABA Assessment & Clinical Planning Center</h2>
+          <h2 style="margin:0 0 4px;font-family:var(--font-serif);font-size:1.38rem;color:#071710">ABA Assessment & Clinical Planning Center</h2>
           <div style="font-size:0.83rem;color:var(--slate-600)">
             View or auto-populate <b>VB-MAPP</b>, <b>ABLLS-R</b>, <b>AFLS</b>, <b>Essential for Living (EFL)</b>, and <b>Vineland-3</b> report templates, build operational definitions, and configure measurement plans.
           </div>
