@@ -38,6 +38,10 @@ const dbPath = process.env.EBA_DB_PATH || path.join(__dirname, 'eba.db');
 const db = createDatabase(dbPath);
 const DB_ENGINE = db.engine || (ON_VERCEL ? 'memory' : 'sqlite');
 const ALLOW_CLIENT_VAULT = !PRODUCTION_MODE && DB_ENGINE !== 'postgres';
+// Stateless serverless session carryover: on ephemeral Vercel MemoryDB (non-production), carry server-HMAC-signed
+// HttpOnly session metadata (`ebs`) so active users never get randomly logged out across warm/cold serverless instances.
+// Strictly disabled in HIPAA production mode, SQLite, and PostgreSQL (where persistent user_sessions is authoritative).
+const ALLOW_STATELESS_SESSION_CARRYOVER = Boolean(ON_VERCEL && !PRODUCTION_MODE && DB_ENGINE === 'memory');
 const RAW_SESSION_SECRET = String(process.env.SESSION_SECRET || '').trim();
 if (PRODUCTION_MODE && RAW_SESSION_SECRET.length < 32) {
   throw new Error('[SECURITY FATAL] EBA_PRODUCTION_MODE=1 requires SESSION_SECRET environment variable (>= 32 characters).');
@@ -284,26 +288,160 @@ const readToken = (t) => {
   const parsed = parseTokenParts(t);
   return parsed ? parsed.uid : null;
 };
-function validateActiveSession(t) {
+function makeSealedSessionToken(usr, jti, expMs, iatMs = Date.now(), actMs = Date.now(), tokUid = null) {
+  if (!usr || !jti || !expMs) return '';
+  const clinicId = usr.role === 'SUPER_ADMIN' ? 0 : (Number(usr.clinic_id) || 1);
+  const payloadObj = {
+    v: 1,
+    uid: Number(tokUid || usr.id),
+    jti: String(jti),
+    cid: clinicId,
+    role: String(usr.role || 'BCBA'),
+    email: String(usr.email || '').trim().toLowerCase(),
+    name: String(usr.name || 'Clinician').slice(0, 120),
+    fbUid: String(usr.firebase_uid || ''),
+    iat: Number(iatMs) || Date.now(),
+    act: Number(actMs) || Date.now(),
+    exp: Number(expMs)
+  };
+  const b64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  return `${b64}.${sign('EBA-SESS-V1:' + b64)}`;
+}
+function parseSealedSessionToken(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const dot = raw.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const b64 = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  if (!b64 || !sig) return null;
+  if (!MFA.timingSafeEqualStr(sign('EBA-SESS-V1:' + b64), sig)) return null;
+  try {
+    const obj = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+    if (!obj || obj.v !== 1 || !obj.uid || !obj.jti || !obj.exp || !obj.email) return null;
+    if (Date.now() > Number(obj.exp)) return null;
+    return obj;
+  } catch (e) {
+    return null;
+  }
+}
+function buildSealedSessionCookie(usr, jti, expMs, iatMs, actMs, ctx = null, tokUid = null) {
+  const val = makeSealedSessionToken(usr, jti, expMs, iatMs, actMs, tokUid);
+  if (!val) return '';
+  const isHttps = ON_VERCEL || PRODUCTION_MODE || (ctx && String(ctx.origin || '').startsWith('https://'));
+  const sec = isHttps ? '; Secure' : '';
+  const maxAge = Math.max(60, Math.min(28800, Math.floor((Number(expMs) - Date.now()) / 1000)));
+  return `ebs=${val}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${sec}`;
+}
+function isSealedRolePermitted(sealed) {
+  if (!sealed || !sealed.role) return false;
+  if (['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'].includes(sealed.role)) return true;
+  if (sealed.role === 'SUPER_ADMIN') {
+    return Boolean(ALLOW_DEMO_SUPER_ADMIN || (SUPER_ADMIN_ENV_CONFIGURED && sealed.email === SUPER_ADMIN_ENV_EMAIL));
+  }
+  return false;
+}
+function rehydrateStatelessUserIfNeeded(uid, sealed) {
+  let user = uid ? get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE id=?', uid) : null;
+  if (!ALLOW_STATELESS_SESSION_CARRYOVER || !sealed || !sealed.email || !isSealedRolePermitted(sealed)) {
+    return user;
+  }
+  const sealedEmail = String(sealed.email).trim().toLowerCase();
+  if (user && String(user.email || '').trim().toLowerCase() === sealedEmail) {
+    return user;
+  }
+  let byEmail = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', sealedEmail);
+  if (byEmail) return byEmail;
+  const cid = sealed.role === 'SUPER_ADMIN' ? 0 : (Number(sealed.cid) || 1);
+  const nowIso = new Date().toISOString();
+  const placeholderPw = hash(crypto.randomBytes(24).toString('hex'));
+  const targetId = Number(sealed.uid) || Number(uid) || 0;
+  try {
+    if (targetId > 0 && !get('SELECT 1 x FROM users WHERE id=?', targetId)) {
+      run(
+        'INSERT INTO users(id,name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?,?)',
+        targetId, sealed.name || sealedEmail.split('@')[0], sealedEmail, placeholderPw,
+        sealed.role, sealed.fbUid || FB.generateFirebaseUid(sealedEmail), nowIso, cid
+      );
+    } else {
+      run(
+        'INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)',
+        sealed.name || sealedEmail.split('@')[0], sealedEmail, placeholderPw,
+        sealed.role, sealed.fbUid || FB.generateFirebaseUid(sealedEmail), nowIso, cid
+      );
+    }
+    byEmail = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', sealedEmail);
+    if (byEmail && byEmail.role === 'RBT' && DEMO_MODE && cid === 1) {
+      const clientsList = all('SELECT id,clinic_id FROM clients').filter((c) => (Number(c.clinic_id) || 1) === 1);
+      clientsList.forEach((c) => {
+        if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', c.id, byEmail.id)) {
+          run('INSERT INTO assignments VALUES(?,?)', c.id, byEmail.id);
+        }
+      });
+    }
+    return byEmail;
+  } catch (e) {
+    return get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', sealedEmail) || user;
+  }
+}
+function validateActiveSession(t, ebsCookie = '', ctx = null) {
   const parsed = parseTokenParts(t);
   if (!parsed || !parsed.jti) return { valid: false, uid: null, jti: '', code: 'INVALID_TOKEN' };
+  let sealed = null;
+  if (ALLOW_STATELESS_SESSION_CARRYOVER && ebsCookie) {
+    const cand = parseSealedSessionToken(ebsCookie);
+    if (
+      cand &&
+      cand.jti === parsed.jti &&
+      Number(cand.uid) === Number(parsed.uid) &&
+      Number(cand.exp) === Number(parsed.exp) &&
+      isSealedRolePermitted(cand)
+    ) {
+      sealed = cand;
+    }
+  }
   const row = get('SELECT * FROM user_sessions WHERE jti=?', parsed.jti);
-  // SECURITY: Fail closed whenever a session jti does not exist in user_sessions (prevents forged or purged-session replay).
+  // SECURITY: Fail closed whenever a session jti does not exist in user_sessions, except on ephemeral
+  // non-production serverless MemoryDB when accompanied by a server-HMAC-signed HttpOnly `ebs` session cookie.
   if (!row) {
-    return { valid: false, uid: null, jti: parsed.jti, code: 'SESSION_REVOKED', reason: 'Session expired or no longer valid. Please sign in again.' };
+    if (!ALLOW_STATELESS_SESSION_CARRYOVER || !sealed) {
+      return { valid: false, uid: null, jti: parsed.jti, code: 'SESSION_REVOKED', reason: 'Session expired or no longer valid. Please sign in again.' };
+    }
+    const sealedLastActMs = Number(sealed.act || sealed.iat || 0);
+    if (!sealedLastActMs || Date.now() - sealedLastActMs > HIPAA_IDLE_TIMEOUT_MS) {
+      return { valid: false, uid: null, jti: parsed.jti, code: 'IDLE_TIMEOUT', reason: `Session locked after ${HIPAA_IDLE_TIMEOUT_MIN} minutes of inactivity (HIPAA automatic logoff).` };
+    }
+    const nowIso = new Date().toISOString();
+    const iatIso = new Date(Number(sealed.iat) || Date.now()).toISOString();
+    const expIso = new Date(parsed.exp).toISOString();
+    try {
+      run(
+        'INSERT INTO user_sessions(jti,user_id,clinic_id,created_at,last_activity_at,expires_at,revoked_at,ip_address,user_agent) VALUES(?,?,?,?,?,?,?,?,?)',
+        parsed.jti, parsed.uid, sealed.role === 'SUPER_ADMIN' ? 0 : (Number(sealed.cid) || 1),
+        iatIso, nowIso, expIso, '',
+        (ctx && ctx.ip) ? String(ctx.ip) : '',
+        (ctx && ctx.userAgent) ? String(ctx.userAgent).slice(0, 180) : ''
+      );
+    } catch (e) {}
+    return { valid: true, uid: parsed.uid, jti: parsed.jti, exp: parsed.exp, sealed, rehydrated: true, needsCookieRefresh: true };
   }
   if (row.revoked_at) {
     return { valid: false, uid: null, jti: parsed.jti, code: 'SESSION_REVOKED', reason: 'Your session was signed out or revoked by your clinic administrator.' };
   }
-  const lastActMs = row.last_activity_at ? new Date(row.last_activity_at).getTime() : Date.now();
-  if (Date.now() - lastActMs > HIPAA_IDLE_TIMEOUT_MS) {
+  const rowLastActMs = row.last_activity_at ? new Date(row.last_activity_at).getTime() : Date.now();
+  const sealedLastActMs = sealed ? Number(sealed.act || 0) : 0;
+  const effectiveLastActMs = Math.max(rowLastActMs, sealedLastActMs);
+  if (Date.now() - effectiveLastActMs > HIPAA_IDLE_TIMEOUT_MS) {
     try { run('UPDATE user_sessions SET revoked_at=? WHERE jti=?', new Date().toISOString(), parsed.jti); } catch (e) {}
     return { valid: false, uid: null, jti: parsed.jti, code: 'IDLE_TIMEOUT', reason: `Session locked after ${HIPAA_IDLE_TIMEOUT_MIN} minutes of inactivity (HIPAA automatic logoff).` };
   }
-  if (Date.now() - lastActMs > 15000) {
+  if (Date.now() - rowLastActMs > 15000) {
     try { run('UPDATE user_sessions SET last_activity_at=? WHERE jti=?', new Date().toISOString(), parsed.jti); } catch (e) {}
   }
-  return { valid: true, uid: parsed.uid, jti: parsed.jti };
+  const needsCookieRefresh = Boolean(
+    ALLOW_STATELESS_SESSION_CARRYOVER &&
+    (!sealed || (Date.now() - sealedLastActMs >= 30000))
+  );
+  return { valid: true, uid: parsed.uid, jti: parsed.jti, exp: parsed.exp, sealed, needsCookieRefresh };
 }
 const consumedMfaChallenges = new Map();
 function pruneConsumedMfaChallenges() {
@@ -2047,16 +2185,28 @@ const needPlatformAdmin = (u) => {
 };
 const clientOr403 = (u, cid) => { if (!canSeeClient(u, +cid)) bad(403, 'No access to this client'); };
 
-function buildAuthCookies(tok, refreshToken, ctx = null) {
+function buildAuthCookies(tok, refreshToken, ctx = null, userRow = null) {
   const isHttps = ON_VERCEL || PRODUCTION_MODE || (ctx && String(ctx.origin || '').startsWith('https://'));
   const sec = isHttps ? '; Secure' : '';
-  const tokCookie = `tok=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${sec}`;
-  if (!refreshToken) return tokCookie;
-  const fbtCookie = `fbt=${encodeURIComponent(refreshToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${sec}`;
-  return [tokCookie, fbtCookie];
+  const cookiesOut = [`tok=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${sec}`];
+  if (refreshToken) {
+    cookiesOut.push(`fbt=${encodeURIComponent(refreshToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${sec}`);
+  }
+  if (ALLOW_STATELESS_SESSION_CARRYOVER) {
+    const parsed = parseTokenParts(tok);
+    if (parsed) {
+      const usr = userRow || get('SELECT id,name,email,role,firebase_uid,clinic_id FROM users WHERE id=?', parsed.uid);
+      if (usr) {
+        const now = Date.now();
+        const ebsCookie = buildSealedSessionCookie(usr, parsed.jti, parsed.exp, now, now, ctx, parsed.uid);
+        if (ebsCookie) cookiesOut.push(ebsCookie);
+      }
+    }
+  }
+  return cookiesOut.length === 1 ? cookiesOut[0] : cookiesOut;
 }
 
-const EBA_SERVER_BUILD = '20261227_3';
+const EBA_SERVER_BUILD = '20261227_4';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -2808,10 +2958,12 @@ route('POST', '/api/logout', (u, b, p, ctx) => {
     FB.clearFirebaseSession({ email: u.email, uid: u.firebase_uid });
     logAudit(u, { entity_type: 'auth', entity_id: u.id, action: 'LOGOUT', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `${u.email} signed out and revoked session` });
   }
-  const sec = (ON_VERCEL || PRODUCTION_MODE) ? '; Secure' : '';
+  const isHttps = ON_VERCEL || PRODUCTION_MODE || (ctx && String(ctx.origin || '').startsWith('https://'));
+  const sec = isHttps ? '; Secure' : '';
   ctx.setCookie = [
-    `tok=; Max-Age=0; Path=/${sec}`,
-    `fbt=; Max-Age=0; Path=/${sec}`
+    `tok=; HttpOnly; SameSite=Lax; Max-Age=0; Path=/${sec}`,
+    `fbt=; HttpOnly; SameSite=Lax; Max-Age=0; Path=/${sec}`,
+    `ebs=; HttpOnly; SameSite=Lax; Max-Age=0; Path=/${sec}`
   ];
   return {};
 });
@@ -10261,7 +10413,7 @@ async function handler(req, res) {
         b = body ? JSON.parse(body) : {};
       }
 
-      const sessCheck = validateActiveSession(cookies.tok);
+      const sessCheck = validateActiveSession(cookies.tok, cookies.ebs || '', { ip: clientIp, userAgent: clientUa });
       const uid = sessCheck.valid ? sessCheck.uid : null;
       const ctx = {
         tok: cookies.tok,
@@ -10290,8 +10442,8 @@ async function handler(req, res) {
         delete b._clientVault;
       }
 
-      // SECURITY: Strictly resolve user ONLY by verified session cookie uid (never trust client-supplied X-EBA-User-Email header!)
-      let user = uid ? get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE id=?', uid) : null;
+      // SECURITY: Strictly resolve user ONLY by verified session cookie uid (and server-HMAC-signed HttpOnly `ebs` on stateless Vercel MemoryDB; never trust client-supplied headers!)
+      let user = uid ? rehydrateStatelessUserIfNeeded(uid, sessCheck.sealed) : null;
       authedUser = user;
 
       // Multi-instance Cloud Firestore synchronization (demo/stateless sandbox ONLY; disabled on PostgreSQL/production)
@@ -10315,7 +10467,7 @@ async function handler(req, res) {
             emailHint: (user && user.email) || ''
           });
           if (pulled && !user && uid) {
-            user = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE id=?', uid);
+            user = rehydrateStatelessUserIfNeeded(uid, sessCheck.sealed);
             authedUser = user;
           }
         }
@@ -10387,7 +10539,20 @@ async function handler(req, res) {
         if (req.headers['x-eba-build'] !== EBA_SERVER_BUILD && process.env.NODE_ENV !== 'test') {
           h['Clear-Site-Data'] = '"cache"';
         }
-        if (ctx.setCookie) h['Set-Cookie'] = ctx.setCookie;
+        if (ctx.setCookie) {
+          h['Set-Cookie'] = ctx.setCookie;
+        } else if (ALLOW_STATELESS_SESSION_CARRYOVER && user && sessCheck.valid && sessCheck.needsCookieRefresh && url.pathname !== '/api/logout') {
+          const refreshedEbs = buildSealedSessionCookie(
+            user,
+            sessCheck.jti,
+            sessCheck.exp,
+            (sessCheck.sealed && sessCheck.sealed.iat) || Date.now(),
+            Date.now(),
+            ctx,
+            sessCheck.uid
+          );
+          if (refreshedEbs) h['Set-Cookie'] = refreshedEbs;
+        }
         if (snap && snap.signature && ALLOW_CLIENT_VAULT) h['X-EBA-Vault-Sig'] = snap.signature;
         res.writeHead(200, h); return res.end(JSON.stringify(out));
       }

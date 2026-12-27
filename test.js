@@ -2921,6 +2921,135 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      mfaEncTest.startsWith('enc:v1:') && mfaDecTest === 'JBSWY3DPEHPK3PXP',
      'Stage 2A XSS, CSP, POST Story PIN, MFA At-Rest Encryption, Firestore Lockdown, Asset Hygiene & SEO Guard Verified');
 
+  // E. Cross-Instance Vercel Serverless Cold-Start Session Continuity & Security Regression
+  {
+    const { spawn } = require('child_process');
+    const cryptoMod = require('crypto');
+    const sharedSecret = 'eba_stateless_cross_instance_test_secret_32bytes_min';
+    const spawnStatelessInstance = () => new Promise((resolve, reject) => {
+      const bootCode = `const http=require('http');const h=require('./server');const s=http.createServer(h);s.listen(0,'127.0.0.1',()=>console.log('PORT:'+s.address().port));`;
+      const child = spawn(process.execPath, ['-e', bootCode], {
+        cwd: __dirname,
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          VERCEL: '1',
+          EBA_PRODUCTION_MODE: '0',
+          EBA_DISABLE_NETWORK_FIREBASE: '1',
+          SESSION_SECRET: sharedSecret
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      let outBuf = '';
+      const timer = setTimeout(() => { child.kill(); reject(new Error('Stateless test server boot timeout')); }, 10000);
+      child.stdout.on('data', (d) => {
+        outBuf += d.toString();
+        const m = /PORT:(\d+)/.exec(outBuf);
+        if (m) { clearTimeout(timer); resolve({ child, base: `http://127.0.0.1:${m[1]}` }); }
+      });
+      child.on('error', (err) => { clearTimeout(timer); reject(err); });
+    });
+    const extractCookies = (res) => {
+      const rawList = typeof res.headers.getSetCookie === 'function'
+        ? res.headers.getSetCookie()
+        : [res.headers.get('set-cookie')].filter(Boolean);
+      const map = {};
+      rawList.forEach((line) => {
+        const first = String(line || '').split(';')[0];
+        const eq = first.indexOf('=');
+        if (eq > 0) map[first.slice(0, eq).trim()] = first.slice(eq + 1).trim();
+      });
+      return { rawList, map };
+    };
+    const instA = await spawnStatelessInstance();
+    const instB = await spawnStatelessInstance();
+    try {
+      // 1. Register a brand-new RBT user on Container A (not in seeded demo users!)
+      const regA = await fetch(instA.base + '/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Coldstart Clinician',
+          email: 'coldstart.clinician@eba.test',
+          password: 'Password!2026',
+          role: 'RBT'
+        })
+      });
+      const regAJson = await regA.json();
+      const cookiesA = extractCookies(regA);
+      const hasTokAndEbs = Boolean(cookiesA.map.tok && cookiesA.map.ebs);
+      const bothHttpOnlySecure = cookiesA.rawList.some((c) => c.startsWith('tok=') && /HttpOnly/i.test(c) && /Secure/i.test(c)) &&
+        cookiesA.rawList.some((c) => c.startsWith('ebs=') && /HttpOnly/i.test(c) && /Secure/i.test(c));
+      const fullCookieHeader = `tok=${cookiesA.map.tok}; ebs=${cookiesA.map.ebs}`;
+
+      // Remove shared /tmp vault file before hitting Container B so Container B has ZERO shared RAM or disk state!
+      try { fs.unlinkSync(TMP_VAULT_PATH); } catch {}
+
+      // 2. Hit brand-new cold Container B (empty user_sessions + user missing from RAM!)
+      const meB = await fetch(instB.base + '/api/me', { headers: { cookie: fullCookieHeader } });
+      const meBJson = await meB.json();
+      const clientsB = await fetch(instB.base + '/api/clients', { headers: { cookie: fullCookieHeader } });
+      const clientsBJson = await clientsB.json();
+
+      // 3. Register second user on Container A and hit Container B with ONLY tok (no ebs) -> MUST fail closed (401)
+      const regA2 = await fetch(instA.base + '/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Tok Only User',
+          email: 'tokonly.clinician@eba.test',
+          password: 'Password!2026',
+          role: 'BCBA'
+        })
+      });
+      const cookiesA2 = extractCookies(regA2);
+      try { fs.unlinkSync(TMP_VAULT_PATH); } catch {}
+      const tokOnlyB = await fetch(instB.base + '/api/me', { headers: { cookie: `tok=${cookiesA2.map.tok}` } });
+
+      // 4. Tampered ebs cookie (corrupted signature) -> MUST fail closed (401)
+      const tamperedEbs = String(cookiesA2.map.ebs || '').slice(0, -4) + 'dead';
+      const tamperedB = await fetch(instB.base + '/api/me', { headers: { cookie: `tok=${cookiesA2.map.tok}; ebs=${tamperedEbs}` } });
+
+      // 5. Idle-expired ebs cookie (signed 20 min stale act) -> MUST fail closed with 401 IDLE_TIMEOUT
+      const [u2, exp2, jti2] = String(cookiesA2.map.tok || '').split('.');
+      const stalePayload = Buffer.from(JSON.stringify({
+        v: 1, uid: Number(u2), jti: jti2, cid: 1, role: 'BCBA',
+        email: 'tokonly.clinician@eba.test', name: 'Tok Only User', fbUid: '',
+        iat: Date.now() - 25 * 60000, act: Date.now() - 20 * 60000, exp: Number(exp2)
+      }), 'utf8').toString('base64url');
+      const staleSig = cryptoMod.createHmac('sha256', sharedSecret).update('EBA-SESS-V1:' + stalePayload).digest('hex');
+      const staleIdleB = await fetch(instB.base + '/api/me', {
+        headers: { cookie: `tok=${cookiesA2.map.tok}; ebs=${stalePayload}.${staleSig}` }
+      });
+      const staleIdleJson = await staleIdleB.json();
+
+      // 6. Explicit logout on Container B clears tok, fbt, ebs AND blocks replay even with valid ebs
+      const logoutB = await fetch(instB.base + '/api/logout', {
+        method: 'POST',
+        headers: { cookie: fullCookieHeader }
+      });
+      const logoutCookies = extractCookies(logoutB).rawList;
+      const clearsAll3 = logoutCookies.some((c) => c.startsWith('tok=;') && /Max-Age=0/i.test(c)) &&
+        logoutCookies.some((c) => c.startsWith('fbt=;') && /Max-Age=0/i.test(c)) &&
+        logoutCookies.some((c) => c.startsWith('ebs=;') && /Max-Age=0/i.test(c));
+      const replayAfterLogoutB = await fetch(instB.base + '/api/me', { headers: { cookie: fullCookieHeader } });
+
+      ok(regA.status === 200 && regAJson.email === 'coldstart.clinician@eba.test' &&
+         hasTokAndEbs && bothHttpOnlySecure &&
+         meB.status === 200 && meBJson.email === 'coldstart.clinician@eba.test' && meBJson.role === 'RBT' &&
+         clientsB.status === 200 && Array.isArray(clientsBJson) && clientsBJson.length >= 2 &&
+         tokOnlyB.status === 401 &&
+         tamperedB.status === 401 &&
+         staleIdleB.status === 401 && staleIdleJson.code === 'IDLE_TIMEOUT' &&
+         logoutB.status === 200 && clearsAll3 &&
+         replayAfterLogoutB.status === 401,
+         'Cross-Instance Cold-Start Session Continuity & Security: Cold serverless container seamlessly preserves non-seeded clinician session + RBT caseload via HttpOnly HMAC-signed `ebs`, while rejecting missing/tampered/idle-expired/revoked sessions');
+    } finally {
+      try { instA.child.kill(); } catch {}
+      try { instB.child.kill(); } catch {}
+    }
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

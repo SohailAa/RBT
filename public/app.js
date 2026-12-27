@@ -70,6 +70,7 @@ let lastGeneratedInviteUrl = '';
 let lastProvisionedOwnerInviteUrl = '';
 let showProvisionClinicForm = false;
 let lastUserActivityMs = Date.now();
+let lastServerTouchMs = Date.now();
 let idleWarnVisible = false;
 let firebaseCloudStatus = { connected: true, projectId: 'rbt-sepia-aba', lastSyncAt: null };
 let firebaseBootRestored = false;
@@ -1567,7 +1568,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_3';
+const EBA_CLIENT_BUILD = '20261227_4';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -1697,13 +1698,32 @@ function hideIdleWarningBanner() {
   const el = document.getElementById('hipaaIdleWarnBanner');
   if (el) el.remove();
 }
-function touchUserActivity() {
+let keepaliveInFlight = false;
+function pingServerSessionKeepalive(force = false) {
+  if (!me || keepaliveInFlight) return;
+  const now = Date.now();
+  if (!force && now - lastServerTouchMs < 240000) return;
+  keepaliveInFlight = true;
+  lastServerTouchMs = now;
+  fetch('/api/me', {
+    method: 'GET',
+    headers: { 'X-EBA-Build': EBA_CLIENT_BUILD }
+  }).catch(() => {}).finally(() => { keepaliveInFlight = false; });
+}
+function touchUserActivity(forceServerPing = false) {
   lastUserActivityMs = Date.now();
-  if (idleWarnVisible) hideIdleWarningBanner();
+  if (idleWarnVisible) {
+    hideIdleWarningBanner();
+    pingServerSessionKeepalive(true);
+  } else if (forceServerPing) {
+    pingServerSessionKeepalive(true);
+  } else if (me && Date.now() - lastServerTouchMs >= 240000) {
+    pingServerSessionKeepalive(false);
+  }
 }
 window.touchUserActivity = touchUserActivity;
-['click', 'keydown', 'pointerdown', 'touchstart'].forEach((evt) => {
-  window.addEventListener(evt, touchUserActivity, { passive: true });
+['click', 'keydown', 'pointerdown', 'touchstart', 'input', 'scroll', 'wheel'].forEach((evt) => {
+  window.addEventListener(evt, () => touchUserActivity(false), { passive: true });
 });
 setInterval(async () => {
   if (!me) { hideIdleWarningBanner(); return; }
@@ -1723,7 +1743,7 @@ setInterval(async () => {
     const div = document.createElement('div');
     div.id = 'hipaaIdleWarnBanner';
     div.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:9999;background:#042f2e;color:#ecfeff;border:2px solid #f59e0b;border-radius:12px;padding:14px 18px;max-width:360px;box-shadow:0 12px 30px rgba(0,0,0,0.3);font-size:0.84rem';
-    div.innerHTML = `<div style="font-weight:800;color:#fcd34d;margin-bottom:4px">HIPAA Automatic Logoff Warning</div><div style="margin-bottom:10px">Your clinical session will lock in under 2 minutes due to inactivity.</div><button class="ok" style="padding:7px 14px;font-size:0.8rem" onclick="touchUserActivity()">Stay Signed In</button>`;
+    div.innerHTML = `<div style="font-weight:800;color:#fcd34d;margin-bottom:4px">HIPAA Automatic Logoff Warning</div><div style="margin-bottom:10px">Your clinical session will lock in under 2 minutes due to inactivity.</div><button class="ok" style="padding:7px 14px;font-size:0.8rem" onclick="touchUserActivity(true)">Stay Signed In</button>`;
     document.body.appendChild(div);
   }
 }, 15000);
@@ -1789,7 +1809,7 @@ async function api(method, url, body) {
     j = await r.json().catch(() => ({}));
   }
 
-  if (!r.ok && vaultEnabled && localVault && (r.status === 409 || (upperMethod === 'GET' && (r.status === 404 || r.status === 401 || r.status === 403)))) {
+  if (!r.ok && vaultEnabled && localVault && (r.status === 409 || (upperMethod === 'GET' && (r.status === 404 || r.status === 403)))) {
     const proxyRes = await syncFirebaseVault('merge', localVault, {
       proxyMethod: upperMethod,
       proxyUrl: url,
@@ -1823,6 +1843,8 @@ async function api(method, url, body) {
     }
     throw new Error(j.error || 'Error');
   }
+  lastServerTouchMs = Date.now();
+  lastUserActivityMs = Date.now();
 
   if (vaultEnabled && j && typeof j === 'object' && !Array.isArray(j) && j._vaultSnapshot) {
     saveLocalVaultSnapshot(j._vaultSnapshot);
@@ -15004,6 +15026,7 @@ const act = {
       const password = val('reg_pw');
       const role = val('reg_role') || 'BCBA';
       me = await api('POST', '/api/auth/register', { name, email, password, role });
+      touchUserActivity();
       scheduleViewMode = '';
       scheduleSelectedDate = calTodayIso();
       location.hash = getDefaultRouteForRole(me.role);
@@ -18272,7 +18295,11 @@ async function render() {
     return;
   }
   if (!me) {
-    try { me = await api('GET', '/api/me'); } catch {
+    try {
+      me = await api('GET', '/api/me');
+      lastUserActivityMs = Date.now();
+      lastServerTouchMs = Date.now();
+    } catch {
       if (rawRoute === 'presentation') {
         $app.innerHTML = presentationView();
         mountAppFx('presentation');
@@ -18324,6 +18351,11 @@ async function render() {
     $app.innerHTML = shell(html, route === 'client' ? 'clients' : route === 'session' ? 'notes' : route);
     mountAppFx(`${me ? me.role : 'guest'}:${route}:${id || ''}`);
   } catch (e) {
+    if (!me) {
+      $app.innerHTML = loginView(e.message || 'Session expired. Please sign in again.');
+      mountAppFx('login');
+      return;
+    }
     $app.innerHTML = shell(`<div class="card err">${esc(e.message)}</div>`, '');
     mountAppFx('error');
   }
