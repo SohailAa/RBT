@@ -8567,3 +8567,30 @@ button:active:not(:disabled),
   .gs-briefing-grid { grid-template-columns: 1fr; }
   .gs-metric-strip { grid-template-columns: repeat(2, 1fr); }
 }
+.reauth-sticky-edit-bar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: var(--obsidian-900);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.gs-brief-editor {
+  background: #ffffff;
+  color: var(--slate-900);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-top: 8px;
+}
+.gs-brief-editor label {
+  color: var(--slate-700);
+  font-size: 0.76rem;
+}

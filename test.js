@@ -3214,8 +3214,18 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        gsApply.s === 200 && Boolean(appliedRep && appliedRep.data && appliedRep.data.goalSummarySnapshot) &&
        freshReauthJs.includes('renderGoalSummaryAndBriefingPanel') &&
        freshReauthJs.includes('averageLine') &&
-       freshApp2.includes('applyGoalSummaryToReauth'),
-       'Time-Period Goal Summary & Expectations Adjustment Briefing: Date-range filtering, dashed period-average charts, skill/behavior summaries, non-progress scenario briefings, apply-to-reauth draft & multi-tenant RBAC verified');
+       freshReauthJs.includes('exportReassessmentWordDoc') &&
+       freshReauthJs.includes('re_client_name') &&
+       freshReauthJs.includes('re_bcba_units') &&
+       freshReauthJs.includes('data-gg="pointsText"') &&
+       freshReauthJs.includes('re_c_cg2') &&
+       freshApp2.includes('applyGoalSummaryToReauth') &&
+       freshApp2.includes('saveAndPrintReauthPdf') &&
+       freshApp2.includes('saveAndExportReauthWord') &&
+       freshApp2.includes('moveReauthGoalItem') &&
+       freshApp2.includes('toggleGoalSummaryBriefingEdit') &&
+       freshApp2.includes('<textarea id="report_text_body"'),
+       'Time-Period Goal Summary, Full Pre-Export Draft Editing (PDF + Word) & Expectations Adjustment Briefing: Verified');
   }
 
   server.close();

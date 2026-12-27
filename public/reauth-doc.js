@@ -712,8 +712,8 @@
     if (reportObj.status !== 'draft') {
       return `<div class="card" style="border-color:var(--ok-border);background:var(--ok-light)">
         <h4 style="margin:0 0 6px;color:#065f46">Signed Historical Record (Locked)</h4>
-        <p style="margin:0 0 12px;font-size:0.84rem;color:#047857">This reassessment was clinically signed by <b>${escHtml(reportObj.bcba_signed_by || 'Supervising BCBA')}</b> and is preserved as an immutable document in client history. Clone it to start a new editable draft for the next reporting period.</p>
-        <button type="button" class="ok" onclick="act.cloneReauthReport(${reportObj.client_id}, ${reportObj.id})">Clone as New Draft for Next Period →</button>
+        <p style="margin:0 0 12px;font-size:0.84rem;color:#047857">This reassessment was clinically signed by <b>${escHtml(reportObj.bcba_signed_by || 'Supervising BCBA')}</b> and is preserved as an immutable document in client history. Clone it to create an editable draft you can customize before printing or exporting.</p>
+        <button type="button" class="ok" onclick="act.cloneReauthReport(${reportObj.client_id}, ${reportObj.id})">Clone as Editable Draft &amp; Edit →</button>
       </div>`;
     }
     const d = reportObj.data || {};
@@ -721,7 +721,7 @@
     const rh = d.recommendedHours || {};
     const asmt = d.assessment || {};
     const tps = Array.isArray(asmt.trackingPeriods) ? asmt.trackingPeriods : [];
-    const curPeriod = tps.length ? tps[tps.length - 1] : { scores: {} };
+    const curPeriod = tps.length ? tps[tps.length - 1] : { scores: {}, assessor: '', label: 'Current Reassessment' };
     const mastered = Array.isArray(d.masteredObjectives) ? d.masteredObjectives : [];
     const current = Array.isArray(d.currentGoals) ? d.currentGoals : [];
     const prefs = d.identifiedPreferences || {};
@@ -729,16 +729,27 @@
     const summ = d.summaryRecommendations || {};
     const cons = d.consent || {};
 
+    const serializeGraphPoints = (gObj) => {
+      const pts = gObj && Array.isArray(gObj.points) ? gObj.points : [];
+      return pts.map((p) => `${p.date || ''}, ${p.value ?? 0}`).join('\n');
+    };
+
     return `
     <div id="reauth_editor_form" data-report-id="${Number(reportObj.id)}">
-      <div class="card">
-        <div class="flex-between" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
-          <div>
-            <h4 style="margin:0">1. Report Header, Demographics &amp; Recommended Service Hours</h4>
-            <div style="font-size:0.78rem;color:var(--slate-500)">Auto-calculates 15-minute CPT units (97153 / 97155 / 97156). Save Draft at any time.</div>
-          </div>
-          <button type="button" class="ok" onclick="act.saveReauthDraft(${Number(reportObj.id)})">Save Draft Changes</button>
+      <div class="reauth-sticky-edit-bar">
+        <div style="font-size:0.8rem;color:#ecfdf5">
+          <b>Editing Draft:</b> Every field below flows straight into the Preview, Print PDF, and Word (.doc) export.
         </div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap">
+          <button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem;background:#fff" onclick="act.saveReauthDraft(${Number(reportObj.id)}, 'stay')">Save Draft</button>
+          <button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem;background:#fff" onclick="act.saveReauthDraft(${Number(reportObj.id)}, 'formal')">Save &amp; Preview</button>
+          <button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem;background:#fff" onclick="act.saveAndExportReauthWord(${Number(reportObj.id)})">Save &amp; Export Word (.doc)</button>
+          <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.saveAndPrintReauthPdf(${Number(reportObj.id)})">Save &amp; Print PDF</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4 style="margin:0 0 8px">1. Report Header, Client Demographics &amp; Recommended Hours / Units</h4>
         <div class="row">
           <div><label>Document Title</label><input id="re_title" value="${escHtml(reportObj.title || '')}"></div>
           <div><label>Report Date</label><input id="re_date" type="date" value="${escHtml(h.reportDate || reportObj.report_date || '')}"></div>
@@ -747,6 +758,12 @@
           <div><label>Reporting Period Start</label><input id="re_pstart" type="date" value="${escHtml(h.periodStart || reportObj.period_start || '')}"></div>
           <div><label>Reporting Period End</label><input id="re_pend" type="date" value="${escHtml(h.periodEnd || reportObj.period_end || '')}"></div>
           <div><label>Next Reassessment Due</label><input id="re_next" type="date" value="${escHtml(h.nextReviewDate || reportObj.next_review_date || '')}"></div>
+        </div>
+        <div class="row" style="grid-template-columns:repeat(4,1fr)">
+          <div><label>Client Name</label><input id="re_client_name" value="${escHtml(h.clientName || '')}"></div>
+          <div><label>Client # / Member ID</label><input id="re_client_num" value="${escHtml(h.clientNumber || '')}"></div>
+          <div><label>Date of Birth</label><input id="re_dob" type="date" value="${escHtml(h.dob || '')}"></div>
+          <div><label>Age Display</label><input id="re_age" value="${escHtml(h.ageDisplay || '')}" placeholder="e.g. 5 years 4 months"></div>
         </div>
         <div class="row" style="grid-template-columns:repeat(4,1fr)">
           <div>
@@ -760,39 +777,49 @@
           <div><label>Referring Provider</label><input id="re_ref" value="${escHtml(h.referringProvider || '')}"></div>
         </div>
         <div class="row">
+          <div><label>Diagnosis (ICD-10)</label><input id="re_diag" value="${escHtml(h.diagnosis || '')}"></div>
+          <div><label>Family / Caregiver Contact</label><input id="re_cg_contact" value="${escHtml(h.caregiverContact || '')}"></div>
+        </div>
+        <div class="row">
           <div><label>Provider Name</label><input id="re_prov_name" value="${escHtml(h.providerName || '')}"></div>
           <div><label>Provider Credentials &amp; License #</label><input id="re_prov_cred" value="${escHtml(h.providerCredentials || '')}"></div>
         </div>
         <div class="row" style="grid-template-columns:repeat(3,1fr);margin-top:8px;background:var(--slate-50);padding:10px 12px;border-radius:8px;border:1px solid var(--slate-200)">
           <div>
             <label>BCBA Hours / Month (CPT 97155)</label>
-            <input id="re_bcba_hrs" type="number" min="0" max="80" value="${Number(rh.bcbaHoursPerMonth) || 0}">
-            <div style="font-size:0.72rem;color:var(--slate-500)">= ${(Number(rh.bcbaHoursPerMonth) || 0) * 4} units/mo</div>
+            <input id="re_bcba_hrs" type="number" min="0" max="120" value="${Number(rh.bcbaHoursPerMonth) || 0}" oninput="const u=document.getElementById('re_bcba_units');if(u)u.value=Math.max(0,(Number(this.value)||0)*4)">
+            <label style="margin-top:4px;font-size:0.72rem;color:var(--slate-500)">BCBA Units / Month</label>
+            <input id="re_bcba_units" type="number" min="0" max="480" value="${Number(rh.bcbaUnitsPerMonth) || (Number(rh.bcbaHoursPerMonth) || 0) * 4}">
           </div>
           <div>
             <label>RBT Hours / Week (CPT 97153)</label>
-            <input id="re_rbt_hrs" type="number" min="0" max="45" value="${Number(rh.rbtHoursPerWeek) || 0}">
-            <div style="font-size:0.72rem;color:var(--slate-500)">= ${(Number(rh.rbtHoursPerWeek) || 0) * 4} units/wk</div>
+            <input id="re_rbt_hrs" type="number" min="0" max="50" value="${Number(rh.rbtHoursPerWeek) || 0}" oninput="const u=document.getElementById('re_rbt_units');if(u)u.value=Math.max(0,(Number(this.value)||0)*4)">
+            <label style="margin-top:4px;font-size:0.72rem;color:var(--slate-500)">RBT Units / Week</label>
+            <input id="re_rbt_units" type="number" min="0" max="200" value="${Number(rh.rbtUnitsPerWeek) || (Number(rh.rbtHoursPerWeek) || 0) * 4}">
           </div>
           <div>
             <label>Parent Training Visits / Mo (CPT 97156)</label>
-            <input id="re_pt_sess" type="number" min="0" max="16" value="${Number(rh.parentSessionsPerMonth) || 0}">
-            <div style="font-size:0.72rem;color:var(--slate-500)">= ${(Number(rh.parentSessionsPerMonth) || 0) * 4} units/mo</div>
+            <input id="re_pt_sess" type="number" min="0" max="24" value="${Number(rh.parentSessionsPerMonth) || 0}" oninput="const u=document.getElementById('re_pt_units');if(u)u.value=Math.max(0,(Number(this.value)||0)*4)">
+            <label style="margin-top:4px;font-size:0.72rem;color:var(--slate-500)">Parent Training Units / Month</label>
+            <input id="re_pt_units" type="number" min="0" max="96" value="${Number(rh.parentUnitsPerMonth) || (Number(rh.parentSessionsPerMonth) || 0) * 4}">
           </div>
         </div>
       </div>
 
       <div class="card">
-        <h4 style="margin:0 0 8px">2. Standardized Assessment &amp; Current Period Skills Tracking Grid (${escHtml(asmt.tool || 'ABLLS-R')})</h4>
-        <div class="row">
+        <h4 style="margin:0 0 8px">2. Standardized Assessment &amp; Multi-Period Skills Tracking Grid (${escHtml(asmt.tool || 'ABLLS-R')})</h4>
+        <div class="row" style="grid-template-columns:1fr 1fr 1fr">
           <div>
             <label>Assessment Instrument</label>
             <select id="re_tool">
               ${['ABLLS-R', 'VB-MAPP', 'AFLS', 'EFL', 'Vineland-3'].map((t) => `<option value="${t}" ${(asmt.tool || 'ABLLS-R') === t ? 'selected' : ''}>${t}</option>`).join('')}
             </select>
           </div>
+          <div><label>Current Period Assessor Initials</label><input id="re_asmt_assessor" value="${escHtml(curPeriod.assessor || '')}" placeholder="e.g. D.R."></div>
           <div><label>Figure 1 / Transition Note</label><input id="re_asmt_note" value="${escHtml(asmt.transitionNote || '')}"></div>
         </div>
+        <label>Assessment Instrument Description</label>
+        <textarea id="re_asmt_desc" rows="2">${escHtml(asmt.description || '')}</textarea>
         <label>Assessment Result Summary (Strengths, Emerging Skills &amp; Barrier Behaviors)</label>
         <textarea id="re_asmt_sum" rows="3">${escHtml(asmt.resultSummary || '')}</textarea>
         <div style="font-size:0.76rem;font-weight:600;color:var(--slate-700);margin:10px 0 6px">Current Assessment Period Skills Count by Domain (Updates Figure 1 Grid &amp; History Deltas):</div>
@@ -821,13 +848,26 @@
                 </select>
                 <input data-gf="targetSkill" value="${escHtml(m.targetSkill || '')}" placeholder="Target Skill" style="margin:0;padding:5px 8px;font-size:0.82rem;font-weight:600">
               </div>
-              <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem;color:var(--bad)" onclick="act.removeReauthGoalItem(${Number(reportObj.id)}, 'mastered', ${idx})">Remove</button>
+              <div style="display:flex;gap:5px">
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem" onclick="act.moveReauthGoalItem(${Number(reportObj.id)}, 'mastered', ${idx})">Move to Current ↓</button>
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem;color:var(--bad)" onclick="act.removeReauthGoalItem(${Number(reportObj.id)}, 'mastered', ${idx})">Remove</button>
+              </div>
             </div>
             <label>Objective</label><textarea data-gf="objective" rows="2">${escHtml(m.objective || '')}</textarea>
             <div class="row">
               <div><label>Parent Engagement</label><input data-gf="parentEngagement" value="${escHtml(m.parentEngagement || '')}"></div>
               <div><label>Date Mastered &amp; Mastery Outcome</label><input data-gf="dateMastered" value="${escHtml(m.dateMastered || '')}"></div>
             </div>
+            <label>Clinical Outcome / Generalization Note</label><input data-gf="outcomeNarrative" value="${escHtml(m.outcomeNarrative || '')}">
+            <details style="margin:6px 0">
+              <summary style="font-size:0.76rem;font-weight:600;color:var(--primary);cursor:pointer">Edit Chart Title, Dip Annotation &amp; Data Points (${m.graph && m.graph.points ? m.graph.points.length : 0} pts)</summary>
+              <div class="row" style="margin-top:6px">
+                <div><label>Chart Title</label><input data-gg="title" value="${escHtml((m.graph && m.graph.title) || `${m.targetSkill || 'Goal'} Summary`)}"></div>
+                <div><label>Clinical Dip / Event Callout Note (Optional)</label><input data-gg="annotation" value="${escHtml((m.graph && m.graph.annotation) || '')}" placeholder="e.g. Irritated tooth impacted sessions"></div>
+              </div>
+              <label>Plotted Data Points (one per line: MM/DD/YY, Value)</label>
+              <textarea data-gg="pointsText" rows="3" style="font-family:var(--font-mono);font-size:0.76rem" placeholder="01/15/26, 40&#10;02/01/26, 75&#10;02/15/26, 95">${escHtml(serializeGraphPoints(m.graph))}</textarea>
+            </details>
             ${renderStatusCheckboxes(m.statusOption || 'mastered', `m_status_${idx}`)}
           </div>
         `).join('') || '<p style="font-size:0.8rem;color:var(--slate-500)">No mastered objectives in this draft yet.</p>'}
@@ -847,7 +887,10 @@
                 </select>
                 <input data-gf="targetSkill" value="${escHtml(g.targetSkill || '')}" placeholder="Target Skill" style="margin:0;padding:5px 8px;font-size:0.82rem;font-weight:600">
               </div>
-              <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem;color:var(--bad)" onclick="act.removeReauthGoalItem(${Number(reportObj.id)}, 'current', ${idx})">Remove</button>
+              <div style="display:flex;gap:5px">
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem" onclick="act.moveReauthGoalItem(${Number(reportObj.id)}, 'current', ${idx})">Move to Mastered ↑</button>
+                <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem;color:var(--bad)" onclick="act.removeReauthGoalItem(${Number(reportObj.id)}, 'current', ${idx})">Remove</button>
+              </div>
             </div>
             <label>Objective</label><textarea data-gf="objective" rows="2">${escHtml(g.objective || '')}</textarea>
             ${g.isBehaviorGoal ? `
@@ -868,13 +911,24 @@
               <div><label>Projected Timeline for Mastery</label><input data-gf="projectedMasteryDate" value="${escHtml(g.projectedMasteryDate || '')}"></div>
             </div>
             <label>Current Progress</label><textarea data-gf="currentProgress" rows="2">${escHtml(g.currentProgress || '')}</textarea>
+            <details style="margin:6px 0">
+              <summary style="font-size:0.76rem;font-weight:600;color:var(--primary);cursor:pointer">Edit Chart Title, Dip Annotation &amp; Data Points (${g.graph && g.graph.points ? g.graph.points.length : 0} pts)</summary>
+              <div class="row" style="margin-top:6px">
+                <div><label>Chart Title</label><input data-gg="title" value="${escHtml((g.graph && g.graph.title) || `${g.targetSkill || 'Goal'} Summary`)}"></div>
+                <div><label>Clinical Dip / Event Callout Note (Optional)</label><input data-gg="annotation" value="${escHtml((g.graph && g.graph.annotation) || '')}" placeholder="e.g. Schedule break or illness note"></div>
+              </div>
+              <label>Plotted Data Points (one per line: MM/DD/YY, Value)</label>
+              <textarea data-gg="pointsText" rows="3" style="font-family:var(--font-mono);font-size:0.76rem" placeholder="01/15/26, 35&#10;02/01/26, 60&#10;02/15/26, 72">${escHtml(serializeGraphPoints(g.graph))}</textarea>
+            </details>
             ${renderStatusCheckboxes(g.statusOption || 'continue', `c_status_${idx}`)}
           </div>
         `).join('')}
       </div>
 
       <div class="card">
-        <h4 style="margin:0 0 8px">5. Identified Preferences, Discharge Planning, Summary &amp; Consent</h4>
+        <h4 style="margin:0 0 8px">5. Identified Preferences, Discharge Planning, Summary &amp; Consent Signatures</h4>
+        <label>Preference Assessment Clinical Note</label>
+        <textarea id="re_pref_note" rows="2">${escHtml(prefs.note || '')}</textarea>
         <div class="row" style="grid-template-columns:repeat(3,1fr)">
           <div><label>Tangible Preferences</label><input id="re_pref_tang" value="${escHtml(prefs.tangible || '')}"></div>
           <div><label>Social Preferences</label><input id="re_pref_soc" value="${escHtml(prefs.social || '')}"></div>
@@ -894,12 +948,38 @@
         </div>
         <label>Summary &amp; Medical Necessity Recommendations</label>
         <textarea id="re_sum_text" rows="3">${escHtml(summ.summaryText || '')}</textarea>
+        <label>Implementation Plan Statement</label>
+        <textarea id="re_sum_impl" rows="2">${escHtml(summ.implementationText || '')}</textarea>
         <div class="row">
-          <div><label>RBT 1 Name (Consent Block)</label><input id="re_c_rbt1" value="${escHtml(cons.rbt1Name || '')}"></div>
-          <div><label>Parent / Caregiver 1 Name</label><input id="re_c_cg1" value="${escHtml(cons.caregiver1Name || '')}"></div>
+          <div><label>Additional Objectives / Expectations Note</label><textarea id="re_sum_add" rows="2">${escHtml(summ.additionalObjectivesText || '')}</textarea></div>
+          <div><label>Active Participation Statement</label><textarea id="re_sum_part" rows="2">${escHtml(summ.activeParticipationText || '')}</textarea></div>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
-          <button type="button" class="ok" onclick="act.saveReauthDraft(${Number(reportObj.id)})">Save Draft Changes</button>
+        <label>Clinician Signature Line</label>
+        <input id="re_sum_sig" value="${escHtml(summ.clinicianSignatureLine || h.providerName || '')}">
+        <label>Consent Statement</label>
+        <textarea id="re_cons_stmt" rows="2">${escHtml(cons.statement || '')}</textarea>
+        <div class="row" style="grid-template-columns:2fr 1fr 2fr 1fr">
+          <div><label>Behavior Analyst Name</label><input id="re_c_bcba" value="${escHtml(cons.bcbaName || '')}"></div>
+          <div><label>BCBA Date</label><input id="re_c_bcba_d" type="date" value="${escHtml(cons.bcbaDate || '')}"></div>
+          <div><label>RBT 1 Name</label><input id="re_c_rbt1" value="${escHtml(cons.rbt1Name || '')}"></div>
+          <div><label>RBT 1 Date</label><input id="re_c_rbt1_d" type="date" value="${escHtml(cons.rbt1Date || '')}"></div>
+        </div>
+        <div class="row" style="grid-template-columns:2fr 1fr 2fr 1fr">
+          <div><label>RBT 2 Name</label><input id="re_c_rbt2" value="${escHtml(cons.rbt2Name || '')}"></div>
+          <div><label>RBT 2 Date</label><input id="re_c_rbt2_d" type="date" value="${escHtml(cons.rbt2Date || '')}"></div>
+          <div><label>Parent / Caregiver 1 Name</label><input id="re_c_cg1" value="${escHtml(cons.caregiver1Name || '')}"></div>
+          <div><label>Caregiver 1 Date</label><input id="re_c_cg1_d" type="date" value="${escHtml(cons.caregiver1Date || '')}"></div>
+        </div>
+        <div class="row" style="grid-template-columns:2fr 1fr 2fr 1fr">
+          <div><label>Parent / Caregiver 2 Name</label><input id="re_c_cg2" value="${escHtml(cons.caregiver2Name || '')}"></div>
+          <div><label>Caregiver 2 Date</label><input id="re_c_cg2_d" type="date" value="${escHtml(cons.caregiver2Date || '')}"></div>
+          <div><label>Other / Referring Provider</label><input id="re_c_other" value="${escHtml(cons.otherName || '')}"></div>
+          <div><label>Other Date</label><input id="re_c_other_d" type="date" value="${escHtml(cons.otherDate || '')}"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap">
+          <button type="button" class="sec" onclick="act.saveReauthDraft(${Number(reportObj.id)}, 'formal')">Save &amp; Preview Document</button>
+          <button type="button" class="sec" onclick="act.saveAndExportReauthWord(${Number(reportObj.id)})">Save &amp; Export Word (.doc)</button>
+          <button type="button" class="ok" onclick="act.saveAndPrintReauthPdf(${Number(reportObj.id)})">Save &amp; Print PDF</button>
         </div>
       </div>
     </div>`;
@@ -921,6 +1001,12 @@
 
     nextData.header = {
       ...(nextData.header || {}),
+      clientName: gv('re_client_name').trim() || (nextData.header && nextData.header.clientName) || 'Client',
+      clientNumber: gv('re_client_num').trim() || (nextData.header && nextData.header.clientNumber) || '',
+      dob: gv('re_dob') || (nextData.header && nextData.header.dob) || '',
+      ageDisplay: gv('re_age').trim() || (nextData.header && nextData.header.ageDisplay) || '',
+      diagnosis: gv('re_diag').trim() || (nextData.header && nextData.header.diagnosis) || '',
+      caregiverContact: gv('re_cg_contact').trim() || (nextData.header && nextData.header.caregiverContact) || '',
       gender: gv('re_gender'),
       language: gv('re_lang'),
       healthPlan: gv('re_plan'),
@@ -936,18 +1022,22 @@
     const bcbaHrs = Math.max(0, Number(gv('re_bcba_hrs')) || 0);
     const rbtHrs = Math.max(0, Number(gv('re_rbt_hrs')) || 0);
     const ptSess = Math.max(0, Number(gv('re_pt_sess')) || 0);
+    const bcbaUnits = document.getElementById('re_bcba_units') ? Math.max(0, Number(gv('re_bcba_units')) || 0) : bcbaHrs * 4;
+    const rbtUnits = document.getElementById('re_rbt_units') ? Math.max(0, Number(gv('re_rbt_units')) || 0) : rbtHrs * 4;
+    const ptUnits = document.getElementById('re_pt_units') ? Math.max(0, Number(gv('re_pt_units')) || 0) : ptSess * 4;
     nextData.recommendedHours = {
       bcbaHoursPerMonth: bcbaHrs,
-      bcbaUnitsPerMonth: bcbaHrs * 4,
+      bcbaUnitsPerMonth: bcbaUnits,
       rbtHoursPerWeek: rbtHrs,
-      rbtUnitsPerWeek: rbtHrs * 4,
+      rbtUnitsPerWeek: rbtUnits,
       parentSessionsPerMonth: ptSess,
-      parentUnitsPerMonth: ptSess * 4
+      parentUnitsPerMonth: ptUnits
     };
 
     nextData.assessment = {
       ...(nextData.assessment || {}),
       tool,
+      description: gv('re_asmt_desc'),
       transitionNote: gv('re_asmt_note'),
       resultSummary: gv('re_asmt_sum')
     };
@@ -962,8 +1052,19 @@
       });
       tps[tps.length - 1].scores = curScores;
       tps[tps.length - 1].date = reportDate;
+      const asr = gv('re_asmt_assessor').trim();
+      if (asr) tps[tps.length - 1].assessor = asr;
       nextData.assessment.trackingPeriods = tps;
     }
+
+    const parsePointsText = (txt) => {
+      return String(txt || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+        const parts = line.split(/[,\t|]/).map((x) => x.trim());
+        const dStr = parts[0] || '';
+        const vNum = Number(parts[1]);
+        return (dStr && Number.isFinite(vNum)) ? { date: dStr, value: vNum } : null;
+      }).filter(Boolean);
+    };
 
     const collectList = (listKey, origArr, radioPrefix) => {
       const nodes = root.querySelectorAll(`.reauth-edit-goal[data-goal-list="${listKey}"]`);
@@ -977,6 +1078,33 @@
         const checkedRadio = node.querySelector(`input[name="${radioPrefix}${idx}"]:checked`);
         if (checkedRadio) base.statusOption = checkedRadio.value;
         base.isBehaviorGoal = base.domainGroup === 'BEHAVIOR MANAGEMENT GOALS';
+
+        const gTitleEl = node.querySelector('[data-gg="title"]');
+        const gAnnEl = node.querySelector('[data-gg="annotation"]');
+        const gPtsEl = node.querySelector('[data-gg="pointsText"]');
+        if (gPtsEl) {
+          const parsedPts = parsePointsText(gPtsEl.value);
+          if (parsedPts.length) {
+            const avg = Math.round((parsedPts.reduce((s, p) => s + p.value, 0) / parsedPts.length) * 100) / 100;
+            const maxVal = Math.max(...parsedPts.map((p) => p.value), 1);
+            base.graph = {
+              ...(base.graph || {}),
+              title: (gTitleEl && gTitleEl.value.trim()) || `${base.targetSkill || 'Goal'} Summary`,
+              yLabel: (base.graph && base.graph.yLabel) || (base.isBehaviorGoal ? 'Daily Frequency' : '% Correct Responding'),
+              seriesLabel: (base.graph && base.graph.seriesLabel) || String(base.targetSkill || 'Data').slice(0, 26),
+              yMax: base.isBehaviorGoal ? Math.max(5, Math.ceil(maxVal * 1.25)) : 100,
+              points: parsedPts,
+              averageLine: { value: avg, label: base.isBehaviorGoal ? `${avg}` : `${avg}%` },
+              annotation: gAnnEl ? gAnnEl.value.trim() : ''
+            };
+          } else if (base.graph) {
+            base.graph = {
+              ...base.graph,
+              title: (gTitleEl && gTitleEl.value.trim()) || base.graph.title,
+              annotation: gAnnEl ? gAnnEl.value.trim() : ''
+            };
+          }
+        }
         out.push(base);
       });
       return out;
@@ -987,6 +1115,7 @@
 
     nextData.identifiedPreferences = {
       ...(nextData.identifiedPreferences || {}),
+      note: gv('re_pref_note'),
       tangible: gv('re_pref_tang'),
       social: gv('re_pref_soc'),
       ediblesSensory: gv('re_pref_ed')
@@ -1000,12 +1129,26 @@
     nextData.summaryRecommendations = {
       ...(nextData.summaryRecommendations || {}),
       summaryText: gv('re_sum_text'),
-      clinicianSignatureLine: `${gv('re_prov_name')}${gv('re_prov_cred') ? `, ${gv('re_prov_cred')}` : ''}`
+      implementationText: gv('re_sum_impl'),
+      additionalObjectivesText: gv('re_sum_add'),
+      activeParticipationText: gv('re_sum_part'),
+      clinicianSignatureLine: gv('re_sum_sig') || `${gv('re_prov_name')}${gv('re_prov_cred') ? `, ${gv('re_prov_cred')}` : ''}`
     };
     nextData.consent = {
       ...(nextData.consent || {}),
+      statement: gv('re_cons_stmt'),
+      bcbaName: gv('re_c_bcba'),
+      bcbaDate: gv('re_c_bcba_d'),
       rbt1Name: gv('re_c_rbt1'),
-      caregiver1Name: gv('re_c_cg1')
+      rbt1Date: gv('re_c_rbt1_d'),
+      rbt2Name: gv('re_c_rbt2'),
+      rbt2Date: gv('re_c_rbt2_d'),
+      caregiver1Name: gv('re_c_cg1'),
+      caregiver1Date: gv('re_c_cg1_d'),
+      caregiver2Name: gv('re_c_cg2'),
+      caregiver2Date: gv('re_c_cg2_d'),
+      otherName: gv('re_c_other'),
+      otherDate: gv('re_c_other_d')
     };
 
     return {
@@ -1019,14 +1162,10 @@
     };
   }
 
-  function openPrintableReassessmentPdf(reportObj, abllsDomains) {
-    if (!reportObj) return;
+  function buildStandaloneDocumentHtml(reportObj, abllsDomains, { forWord = false } = {}) {
     const htmlBody = renderFormalReassessmentDocument(reportObj, abllsDomains);
-    const win = window.open('', '_blank', 'width=1020,height=840');
-    if (!win) { window.print(); return; }
-    win.document.open();
-    win.document.write(`<!DOCTYPE html>
-<html lang="en">
+    return `<!DOCTYPE html>
+<html lang="en"${forWord ? ' xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"' : ''}>
 <head>
 <meta charset="UTF-8">
 <title>${escHtml(reportObj.title || 'ABA Services Reassessment and Treatment Plan Update')}</title>
@@ -1071,14 +1210,39 @@
 </style>
 </head>
 <body>
-  <div class="no-print" style="background:#06150f;color:#fff;padding:10px 16px;display:flex;justify-content:space-between;align-items:center">
+  ${forWord ? '' : `<div class="no-print" style="background:#06150f;color:#fff;padding:10px 16px;display:flex;justify-content:space-between;align-items:center">
     <span style="font-size:13px;font-weight:600">Formal Reassessment &amp; Treatment Plan Update — Print / Save as PDF</span>
     <button onclick="window.print()" style="background:#059669;color:#fff;border:none;padding:7px 14px;border-radius:6px;font-weight:700;cursor:pointer">Print / Save PDF</button>
-  </div>
+  </div>`}
   ${htmlBody}
 </body>
-</html>`);
+</html>`;
+  }
+
+  function openPrintableReassessmentPdf(reportObj, abllsDomains) {
+    if (!reportObj) return;
+    const docHtml = buildStandaloneDocumentHtml(reportObj, abllsDomains, { forWord: false });
+    const win = window.open('', '_blank', 'width=1020,height=840');
+    if (!win) { window.print(); return; }
+    win.document.open();
+    win.document.write(docHtml);
     win.document.close();
+  }
+
+  function exportReassessmentWordDoc(reportObj, abllsDomains) {
+    if (!reportObj) return;
+    const docHtml = buildStandaloneDocumentHtml(reportObj, abllsDomains, { forWord: true });
+    const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeName = String(reportObj.title || 'Reassessment_Report').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 64);
+    a.href = url;
+    a.download = `${safeName}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch {}
+    }, 300);
   }
 
   function renderGoalSummaryAndBriefingPanel(summaryData, state, canManage) {
@@ -1168,6 +1332,7 @@
             <h4 style="margin:2px 0 0;color:#ffffff;font-size:1.02rem">${escHtml(brief.headline || '')}</h4>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="gs-copy-btn" onclick="act.toggleGoalSummaryBriefingEdit()">${(state && state.editingBriefing) ? 'Done Editing Briefing' : 'Edit Briefing Before Print'}</button>
             <button type="button" class="gs-copy-btn" onclick="act.copyExpectationsBriefing()">Copy Briefing Text</button>
           </div>
         </div>
@@ -1179,28 +1344,57 @@
           `).join('')}
         </div>
 
-        <div class="gs-briefing-grid">
-          <div class="gs-briefing-col">
-            <div class="gs-briefing-h">1. Diagnostic Signal (Why Progress Is Stalled)</div>
-            <ul>${(brief.whyProgressStalls || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+        ${(state && state.editingBriefing) ? `
+          <div class="gs-brief-editor">
+            <label>Briefing Headline</label>
+            <input id="gs_ed_headline" value="${escHtml(brief.headline || '')}" oninput="act.updateGoalSummaryBriefingField('headline', this.value)">
+            <div class="row">
+              <div>
+                <label>1. Diagnostic Findings (one bullet per line)</label>
+                <textarea id="gs_ed_why" rows="3" oninput="act.updateGoalSummaryBriefingField('whyProgressStalls', this.value)">${escHtml((brief.whyProgressStalls || []).join('\n'))}</textarea>
+              </div>
+              <div>
+                <label>2. Recommended Expectation Adjustments (one bullet per line)</label>
+                <textarea id="gs_ed_adj" rows="3" oninput="act.updateGoalSummaryBriefingField('expectationAdjustments', this.value)">${escHtml((brief.expectationAdjustments || []).join('\n'))}</textarea>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label>3. Protocol &amp; Fidelity Modifications (one bullet per line)</label>
+                <textarea id="gs_ed_mod" rows="3" oninput="act.updateGoalSummaryBriefingField('protocolModifications', this.value)">${escHtml((brief.protocolModifications || []).join('\n'))}</textarea>
+              </div>
+              <div>
+                <label>4. Caregiver &amp; Team Talking Points (one bullet per line)</label>
+                <textarea id="gs_ed_talk" rows="3" oninput="act.updateGoalSummaryBriefingField('caregiverTalkingPoints', this.value)">${escHtml((brief.caregiverTalkingPoints || []).join('\n'))}</textarea>
+              </div>
+            </div>
+            <label>Payer Medical-Necessity &amp; Modification Justification</label>
+            <textarea id="gs_ed_payer" rows="2" oninput="act.updateGoalSummaryBriefingField('payerJustification', this.value)">${escHtml(brief.payerJustification || '')}</textarea>
           </div>
-          <div class="gs-briefing-col">
-            <div class="gs-briefing-h">2. How Expectations Should Be Adjusted</div>
-            <ul>${(brief.expectationAdjustments || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+        ` : `
+          <div class="gs-briefing-grid">
+            <div class="gs-briefing-col">
+              <div class="gs-briefing-h">1. Diagnostic Signal (Why Progress Is Stalled)</div>
+              <ul>${(brief.whyProgressStalls || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+            </div>
+            <div class="gs-briefing-col">
+              <div class="gs-briefing-h">2. How Expectations Should Be Adjusted</div>
+              <ul>${(brief.expectationAdjustments || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+            </div>
+            <div class="gs-briefing-col">
+              <div class="gs-briefing-h">3. Teaching, BIP &amp; Fidelity Modifications</div>
+              <ul>${(brief.protocolModifications || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+            </div>
+            <div class="gs-briefing-col">
+              <div class="gs-briefing-h">4. Caregiver &amp; Team Briefing Talking Points</div>
+              <ul>${(brief.caregiverTalkingPoints || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+            </div>
           </div>
-          <div class="gs-briefing-col">
-            <div class="gs-briefing-h">3. Teaching, BIP &amp; Fidelity Modifications</div>
-            <ul>${(brief.protocolModifications || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
-          </div>
-          <div class="gs-briefing-col">
-            <div class="gs-briefing-h">4. Caregiver &amp; Team Briefing Talking Points</div>
-            <ul>${(brief.caregiverTalkingPoints || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
-          </div>
-        </div>
 
-        <div class="gs-payer-box">
-          <b>Payer Medical-Necessity &amp; Modification Justification:</b> ${escHtml(brief.payerJustification || '')}
-        </div>
+          <div class="gs-payer-box">
+            <b>Payer Medical-Necessity &amp; Modification Justification:</b> ${escHtml(brief.payerJustification || '')}
+          </div>
+        `}
 
         ${Array.isArray(brief.recalibrationTable) && brief.recalibrationTable.length ? `
           <details class="gs-recal-details" open>
@@ -1388,6 +1582,7 @@
     renderReassessmentEditor,
     collectEditorPayload,
     openPrintableReassessmentPdf,
+    exportReassessmentWordDoc,
     renderGoalSummaryAndBriefingPanel,
     buildPlainBriefingText,
     openPrintableGoalSummaryBriefing

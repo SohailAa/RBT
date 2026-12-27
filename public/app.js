@@ -58,7 +58,7 @@ let reauthModalTab = 'formal';
 let reauthSelectedReportId = null;
 let reauthCompareAId = null;
 let reauthCompareBId = null;
-let goalSummaryState = { preset: '180d', startDate: '', endDate: '', scenario: 'live', filter: 'all', data: null };
+let goalSummaryState = { preset: '180d', startDate: '', endDate: '', scenario: 'live', filter: 'all', editingBriefing: false, data: null };
 let assessmentCenterClientId = 1;
 let rbtFullClinicalView = false;
 let showSessionNotesBox = false;
@@ -1577,7 +1577,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_7';
+const EBA_CLIENT_BUILD = '20261227_8';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -12144,11 +12144,12 @@ function renderModal() {
               <span class="tag ${selectedRep.status === 'draft' ? 'draft' : 'approved'}">${esc(String(selectedRep.status || 'draft').toUpperCase())}</span>
             </div>
             <div style="display:flex;gap:7px;flex-wrap:wrap">
-              ${canManage && selectedRep.status === 'draft' && reauthModalTab === 'formal' ? `<button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem" onclick="reauthModalTab='edit';render()">Edit Draft</button>` : ''}
+              ${canManage && selectedRep.status === 'draft' && reauthModalTab === 'formal' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="reauthModalTab='edit';render()">Edit Draft Before Print</button>` : ''}
+              ${canManage && selectedRep.status !== 'draft' ? `<button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem" onclick="act.cloneReauthReport(${cid}, ${selectedRep.id})">Clone as Editable Draft</button>` : ''}
               ${canSign && selectedRep.status === 'draft' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.signSavedReauthReport(${selectedRep.id})">BCBA Sign &amp; Lock</button>` : ''}
               ${canManage && selectedRep.status === 'signed' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.submitSavedReauthReport(${selectedRep.id})">Mark Submitted to Payer</button>` : ''}
-              ${canManage ? `<button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem" onclick="act.cloneReauthReport(${cid}, ${selectedRep.id})">Clone Next 6-Mo</button>` : ''}
-              <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.printSavedReauthReport(${selectedRep.id})">Print / Save PDF</button>
+              <button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem" onclick="act.saveAndExportReauthWord(${selectedRep.id})">Export Word (.doc)</button>
+              <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.saveAndPrintReauthPdf(${selectedRep.id})">Print / Save PDF</button>
             </div>
           </div>
         ` : ''}
@@ -12179,22 +12180,29 @@ function renderModal() {
           ? docHelper.renderReassessmentEditor(selectedRep, abllsDomains)
           : ''}
 
-        <!-- Tab 4: Legacy Quick Auto-Populated Domain Matrix & 5-Section Narrative -->
+        <!-- Tab 4: Legacy Quick Auto-Populated Domain Matrix & Editable 5-Section Narrative -->
         ${reauthModalTab === 'structured_template' ? `
-          <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px">
-            ${report.text ? '<button class="sec" style="padding:6px 12px;font-size:0.78rem" onclick="act.copyReport()">Copy Narrative Text</button>' : ''}
-            <button class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="window.print()">Print Quick Packet</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <div style="font-size:0.8rem;color:var(--slate-500)">You can directly edit the 5-section narrative below before copying or printing.</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${report.text ? '<button class="sec" style="padding:6px 12px;font-size:0.78rem" onclick="act.copyReport()">Copy Edited Narrative</button>' : ''}
+              <button class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.printQuickNarrativeReport()">Print Edited Narrative</button>
+            </div>
           </div>
           ${report.reportTemplate ? renderAutoPopulatedReportTemplateSection({ id: cid, name: clientName }, { reportTemplate: report.reportTemplate }, true) : ''}
-          ${report.text ? `<div class="report-content" id="report_text_body" style="margin-top:16px;background:#fff;border:1px solid var(--slate-200);border-radius:var(--radius-md);padding:16px;font-size:0.88rem;line-height:1.6;white-space:pre-wrap;font-family:system-ui;color:var(--slate-800)">${esc(report.text)}</div>` : ''}
+          ${report.text !== undefined ? `
+            <label style="margin-top:16px;font-weight:700">Editable 5-Section Insurance Narrative (changes apply directly to Copy &amp; Print)</label>
+            <textarea id="report_text_body" rows="16" style="background:#fff;border:1px solid var(--slate-300);border-radius:var(--radius-md);padding:14px;font-size:0.86rem;line-height:1.58;font-family:system-ui;color:var(--slate-800)" oninput="if(activeModal&&activeModal.report)activeModal.report.text=this.value">${esc(report.text)}</textarea>
+          ` : ''}
         ` : ''}
 
         <div style="display:flex;gap:10px;margin-top:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;border-top:1px solid var(--slate-200);padding-top:12px">
           <div style="font-size:0.78rem;color:var(--slate-500)">
-            Saved per client in documented clinical history · Drafts require Supervising BCBA signature before payer submission
+            Saved per client in documented clinical history · Edit drafts freely before exporting PDF/Word or BCBA signing
           </div>
-          <div style="display:flex;gap:8px">
-            ${selectedRep ? `<button type="button" class="ok" onclick="act.printSavedReauthReport(${selectedRep.id})">Print / Save Formal PDF</button>` : ''}
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${selectedRep ? `<button type="button" class="sec" onclick="act.saveAndExportReauthWord(${selectedRep.id})">Export Word (.doc)</button>` : ''}
+            ${selectedRep ? `<button type="button" class="ok" onclick="act.saveAndPrintReauthPdf(${selectedRep.id})">Print / Save Formal PDF</button>` : ''}
             <button type="button" class="sec" onclick="act.closeModal()">Close</button>
           </div>
         </div>
@@ -17744,6 +17752,19 @@ const act = {
     goalSummaryState = { ...goalSummaryState, filter: filter || 'all' };
     render();
   },
+  toggleGoalSummaryBriefingEdit: () => {
+    goalSummaryState = { ...goalSummaryState, editingBriefing: !goalSummaryState.editingBriefing };
+    render();
+  },
+  updateGoalSummaryBriefingField: (field, rawVal) => {
+    if (!goalSummaryState.data || !goalSummaryState.data.expectationsBriefing) return;
+    const b = goalSummaryState.data.expectationsBriefing;
+    if (['whyProgressStalls', 'expectationAdjustments', 'protocolModifications', 'caregiverTalkingPoints'].includes(field)) {
+      b[field] = String(rawVal || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    } else {
+      b[field] = String(rawVal || '');
+    }
+  },
   applyGoalSummaryToReauth: safe(async (cid) => {
     const curSel = (activeModal && activeModal.savedReports || []).find((x) => Number(x.id) === Number(reauthSelectedReportId));
     const draftId = (curSel && curSel.status === 'draft') ? curSel.id : 0;
@@ -17809,20 +17830,93 @@ const act = {
     alert('✓ Created a new editable reassessment draft carrying forward prior ABLLS-R period colors for longitudinal tracking.');
     render();
   }),
-  saveReauthDraft: safe(async (repId) => {
+  saveReauthDraft: safe(async (repId, nextView = 'formal', silent = false) => {
+    if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return null;
+    const savedList = activeModal.savedReports || [];
+    const curRep = savedList.find((x) => Number(x.id) === Number(repId));
+    if (!curRep) return null;
+    if (curRep.status !== 'draft') return curRep;
+    const payload = window.EbaReauthDoc.collectEditorPayload(curRep, activeModal.abllsDomains);
+    if (!payload) return curRep;
+    const res = await api('PUT', `/api/reauth-reports/${repId}`, payload);
+    activeModal.savedReports = res.reports || savedList.map((x) => (Number(x.id) === Number(repId) ? res.report : x));
+    const updatedRep = res.report || curRep;
+    reauthSelectedReportId = updatedRep.id;
+    if (nextView && nextView !== 'stay') reauthModalTab = nextView;
+    if (!silent) alert('✓ Reassessment draft saved to client documented history.');
+    render();
+    return updatedRep;
+  }),
+  saveAndPrintReauthPdf: safe(async (repId) => {
+    if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
+    let targetRep = (activeModal.savedReports || []).find((x) => Number(x.id) === Number(repId));
+    if (!targetRep) return;
+    if (targetRep.status === 'draft' && document.getElementById('reauth_editor_form')) {
+      const saved = await act.saveReauthDraft(repId, 'stay', true);
+      if (saved) targetRep = saved;
+    }
+    window.EbaReauthDoc.openPrintableReassessmentPdf(targetRep, activeModal.abllsDomains);
+  }),
+  saveAndExportReauthWord: safe(async (repId) => {
+    if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
+    let targetRep = (activeModal.savedReports || []).find((x) => Number(x.id) === Number(repId));
+    if (!targetRep) return;
+    if (targetRep.status === 'draft' && document.getElementById('reauth_editor_form')) {
+      const saved = await act.saveReauthDraft(repId, 'stay', true);
+      if (saved) targetRep = saved;
+    }
+    window.EbaReauthDoc.exportReassessmentWordDoc(targetRep, activeModal.abllsDomains);
+  }),
+  moveReauthGoalItem: safe(async (repId, fromList, idx) => {
     if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
     const savedList = activeModal.savedReports || [];
     const curRep = savedList.find((x) => Number(x.id) === Number(repId));
-    if (!curRep) return;
+    if (!curRep || curRep.status !== 'draft') return;
     const payload = window.EbaReauthDoc.collectEditorPayload(curRep, activeModal.abllsDomains);
     if (!payload) return;
+    const mArr = payload.data.masteredObjectives || [];
+    const cArr = payload.data.currentGoals || [];
+    const i = Number(idx);
+    if (fromList === 'current' && cArr[i]) {
+      const [moved] = cArr.splice(i, 1);
+      mArr.push({
+        ...moved,
+        domainGroup: moved.domainGroup === 'SOCIAL INTERACTION GOALS' ? 'LANGUAGE AND COMMUNICATION GOALS' : (moved.domainGroup || 'LANGUAGE AND COMMUNICATION GOALS'),
+        dateMastered: moved.dateMastered || `Mastered during reporting period (${payload.report_date || ''}).`,
+        outcomeNarrative: moved.outcomeNarrative || moved.currentProgress || '',
+        statusOption: 'mastered'
+      });
+    } else if (fromList === 'mastered' && mArr[i]) {
+      const [moved] = mArr.splice(i, 1);
+      cArr.push({
+        ...moved,
+        isBehaviorGoal: moved.domainGroup === 'BEHAVIOR MANAGEMENT GOALS',
+        treatmentPlan: moved.treatmentPlan || 'Taught via DTT/NET with least-to-most prompting and differential reinforcement.',
+        baseline: moved.baseline || 'Baseline recorded prior to intervention.',
+        dataCollection: moved.dataCollection || 'Percentage correct data collection',
+        projectedMasteryDate: moved.projectedMasteryDate || payload.next_review_date || '',
+        currentProgress: moved.currentProgress || moved.dateMastered || '',
+        statusOption: 'continue'
+      });
+    }
+    payload.data.masteredObjectives = mArr;
+    payload.data.currentGoals = cArr;
     const res = await api('PUT', `/api/reauth-reports/${repId}`, payload);
-    activeModal.savedReports = res.reports || savedList.map((x) => (Number(x.id) === Number(repId) ? res.report : x));
+    activeModal.savedReports = res.reports || savedList;
     reauthSelectedReportId = res.report ? res.report.id : Number(repId);
-    reauthModalTab = 'formal';
-    alert('✓ Reassessment draft saved to client documented history.');
     render();
   }),
+  printQuickNarrativeReport: () => {
+    if (!activeModal || !activeModal.report) return;
+    const ta = document.getElementById('report_text_body');
+    const txt = ta ? ta.value : (activeModal.report.text || '');
+    const win = window.open('', '_blank', 'width=900,height=780');
+    if (!win) { window.print(); return; }
+    const escTxt = String(txt).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    win.document.open();
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(activeModal.report.title || 'Insurance Progress Report')}</title><style>@page{size:letter;margin:0.65in;}body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;line-height:1.6;font-size:12.5px;white-space:pre-wrap;max-width:780px;margin:0 auto;padding:12px}</style></head><body>${escTxt}<script>window.onload=function(){window.print();};</script></body></html>`);
+    win.document.close();
+  },
   addReauthGoalItem: safe(async (repId, listType) => {
     if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
     const savedList = activeModal.savedReports || [];
@@ -17960,7 +18054,9 @@ const act = {
   },
   copyReport: () => {
     if (activeModal && activeModal.report) {
-      navigator.clipboard.writeText(activeModal.report.text);
+      const ta = document.getElementById('report_text_body');
+      const txt = ta ? ta.value : activeModal.report.text;
+      navigator.clipboard.writeText(txt || '');
       alert('✓ 6-Month Re-Authorization Progress Report copied to clipboard!');
     }
   },
