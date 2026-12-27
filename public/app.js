@@ -54,7 +54,10 @@ let smartGoalFindingText = '';
 let assessmentPlannerSubTab = 'report_templates';
 let selectedAssessmentInstrumentId = 'vbmapp';
 let activeReportTemplateId = 'all';
-let reauthModalTab = 'structured_template';
+let reauthModalTab = 'formal';
+let reauthSelectedReportId = null;
+let reauthCompareAId = null;
+let reauthCompareBId = null;
 let assessmentCenterClientId = 1;
 let rbtFullClinicalView = false;
 let showSessionNotesBox = false;
@@ -1573,7 +1576,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_5';
+const EBA_CLIENT_BUILD = '20261227_6';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3917,9 +3920,11 @@ async function clientView(id) {
     client: c, goals, plans, stories, auths, assigned,
     abcLogs = [], abcSummary = { functions: {}, total: 0 }, supervisionLogs = [],
     behaviorPrograms = [], behaviorEvents = [], behaviorSummary = {},
-    taskAnalyses = [], fidelityIoaLogs = [], auditLogs = [], billingSnapshot = null
+    taskAnalyses = [], fidelityIoaLogs = [], auditLogs = [], billingSnapshot = null,
+    reauthReports = []
   } = data;
   const B = me.role === 'BCBA', P = me.role === 'PARENT';
+  const canOpenReauth = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN', 'RBT'].includes(me.role);
   const tabs = P ? [['goals', 'Skill Goals'], ['stories', 'Social Stories']] : [
     ['overview', 'Overview'],
     ['assessments', ' Smart Goal & Assessment Planner'],
@@ -3959,7 +3964,7 @@ async function clientView(id) {
           <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="window.open('/api/clients/${c.id}/export-csv?type=trials','_blank')">Export CSV</button>
           <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openAuditModal(${c.id})">Audit (${auditLogs.length})</button>
         ` : ''}
-        ${B ? `<button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-auth report</button>` : ''}
+        ${canOpenReauth ? `<button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-auth report${reauthReports.length ? ` (${reauthReports.length})` : ''}</button>` : ''}
         <button class="sec" style="padding:6px 11px;font-size:0.8rem;color:var(--bad);border-color:var(--bad-border)" onclick="act.toggleCrisis()">
           ${showCrisis ? 'Hide safety plan' : 'Safety plan'}
         </button>
@@ -5081,6 +5086,50 @@ async function clientView(id) {
         </div>
       </div>
     ` : ''}
+
+    <div class="card">
+      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <div>
+          <h3 style="margin:0 0 2px">Documented Progress Reports &amp; Reassessment History (${reauthReports.length})</h3>
+          <p style="margin:0;font-size:0.83rem;color:var(--slate-500)">Saved per-client ABA Services Reassessment &amp; Treatment Plan Updates with ABLLS-R multi-period tracking, mastered/active goal trendlines, and BCBA co-signatures.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) ? `<button class="ok" style="padding:7px 13px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id}, null, 'formal', true)">+ New Reassessment Draft</button>` : ''}
+          <button class="sec" style="padding:7px 13px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id}, null, 'history')">Open Full History (${reauthReports.length})</button>
+        </div>
+      </div>
+      ${reauthReports.length ? `
+        <table>
+          <thead>
+            <tr>
+              <th>Report Date</th>
+              <th>Document &amp; Assessment Tool</th>
+              <th>Recommended Hours</th>
+              <th>Mastered / Active</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${reauthReports.map((rep) => `
+              <tr>
+                <td class="mono" style="font-weight:600">${esc(rep.report_date)}</td>
+                <td>
+                  <div style="font-weight:600">${esc(rep.title)}</div>
+                  <div style="font-size:0.74rem;color:var(--slate-500)">${esc(rep.assessment_tool)} · Period: ${esc(rep.period_start)} → ${esc(rep.period_end)}</div>
+                </td>
+                <td style="font-size:0.8rem">${rep.recommendedHours ? `${rep.recommendedHours.rbtHoursPerWeek || 0} RBT hrs/wk · ${rep.recommendedHours.bcbaHoursPerMonth || 0} BCBA hrs/mo` : '—'}</td>
+                <td style="font-size:0.8rem">${rep.metrics ? `<b>${rep.metrics.masteredCount || 0}</b> mastered · ${rep.metrics.activeCount || 0} active` : '—'}</td>
+                <td><span class="tag ${rep.status === 'draft' ? 'draft' : 'approved'}">${esc(String(rep.status || 'draft').toUpperCase())}</span></td>
+                <td>
+                  <button class="sec" style="padding:4px 10px;font-size:0.76rem" onclick="act.openReauthReportModal(${c.id}, ${rep.id}, 'formal')">Open Report</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      ` : '<p style="font-size:0.84rem;color:var(--slate-500);margin:0">No saved reassessment reports for this client yet. Click <b>+ New Reassessment Draft</b> to create one.</p>'}
+    </div>
 
     <div class="card">
       <div class="flex-between">
@@ -12032,51 +12081,112 @@ function renderModal() {
     </div>`;
   }
   if (activeModal.type === 'reauth_report') {
-    const report = activeModal.report;
+    const report = activeModal.report || {};
+    const savedReports = Array.isArray(activeModal.savedReports) ? activeModal.savedReports : (Array.isArray(report.savedReports) ? report.savedReports : []);
+    const abllsDomains = activeModal.abllsDomains || report.abllsDomains || (window.EbaReauthDoc && window.EbaReauthDoc.DEFAULT_ABLLS_DOMAINS) || [];
     const cid = activeModal.clientId || (report.reportTemplate && report.reportTemplate.clientId) || 1;
+    const clientName = activeModal.clientName || report.client_name || (savedReports[0] && savedReports[0].data && savedReports[0].data.header && savedReports[0].data.header.clientName) || 'Client';
+    const selectedRep = savedReports.find((x) => Number(x.id) === Number(reauthSelectedReportId)) || savedReports[0] || null;
+    const canManage = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role);
+    const canSign = ['BCBA', 'OWNER', 'SUPER_ADMIN'].includes(me.role);
+    const docHelper = window.EbaReauthDoc;
+
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
-      <div class="modal-card" style="max-width:1180px;width:96%;max-height:92vh;overflow-y:auto">
-        <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+      <div class="modal-card" style="max-width:1240px;width:97%;max-height:93vh;overflow-y:auto">
+        <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
           <div>
-            <span class="badge p">CPT 97151 / 97155 Insurance Progress & Auto-Populated Assessment Report</span>
-            <h3 style="margin:4px 0 0">${esc(report.title)}</h3>
-            <div style="font-size:0.85rem;color:var(--slate-500)">Client: <b>${esc(report.client_name)}</b> · Date: ${esc(report.date)}</div>
+            <span class="badge p">CPT 97151 / 97153 / 97155 / 97156 · Progress Report &amp; Reassessment Update</span>
+            <h3 style="margin:4px 0 0">${esc(selectedRep ? selectedRep.title : (report.title || 'ABA Services Reassessment & Treatment Plan Update'))}</h3>
+            <div style="font-size:0.83rem;color:var(--slate-500)">
+              Client: <b>${esc(clientName)}</b> · Documented History: <b>${savedReports.length}</b> saved report${savedReports.length === 1 ? '' : 's'}
+              ${selectedRep ? ` · Selected: <b>${esc(selectedRep.report_date)}</b> (<span class="mono">${esc(String(selectedRep.status || 'draft').toUpperCase())}</span>)` : ''}
+            </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <button type="button" class="${reauthModalTab === 'structured_template' ? 'ok' : 'sec'}" style="padding:6px 12px;font-size:0.78rem" onclick="reauthModalTab='structured_template';render()">
-               Auto-Populated Domain Tables (PDF Template)
-            </button>
-            <button type="button" class="${reauthModalTab === 'narrative' ? 'ok' : 'sec'}" style="padding:6px 12px;font-size:0.78rem" onclick="reauthModalTab='narrative';render()">
-               5-Section Insurance Narrative Text
-            </button>
-            <button class="sec" style="padding:4px 10px" onclick="act.closeModal()">✕</button>
+            ${canManage ? `<button type="button" class="ok" style="padding:7px 13px;font-size:0.8rem" onclick="act.createNewReauthDraft(${cid})">+ New Reassessment Draft</button>` : ''}
+            <button type="button" class="sec" style="padding:5px 11px" onclick="act.closeModal()">✕</button>
           </div>
         </div>
 
-        <div style="background:var(--ok-light);border:1px solid var(--ok-border);padding:10px 14px;border-radius:var(--radius-md);margin:14px 0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-          <div>
-            <div style="font-weight:700;color:#065f46">Clinical Progress Summary:</div>
-            <div style="font-size:0.85rem;color:#047857">${report.masteredCount} of ${report.totalGoals} skill acquisition targets have reached mastery or criteria-met during this 6-month period.</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="sec" style="padding:6px 12px;font-size:0.78rem" onclick="act.copyReport()">Copy Narrative Text</button>
-            <button class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="window.print()">Print / Save as PDF</button>
-          </div>
+        <!-- Workspace Tabs -->
+        <div class="reauth-tab-strip">
+          <button type="button" class="${reauthModalTab === 'formal' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='formal';render()">
+            Progress &amp; Reassessment Document
+          </button>
+          <button type="button" class="${reauthModalTab === 'history' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='history';render()">
+            Documented History (${savedReports.length})
+          </button>
+          ${canManage && selectedRep ? `
+            <button type="button" class="${reauthModalTab === 'edit' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='edit';render()">
+              ${selectedRep.status === 'draft' ? 'Edit Draft' : 'Revision / Clone'}
+            </button>
+          ` : ''}
+          ${report.reportTemplate || report.text ? `
+            <button type="button" class="${reauthModalTab === 'structured_template' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='structured_template';render()">
+              Quick Domain Matrix &amp; Narrative
+            </button>
+          ` : ''}
         </div>
 
-        ${reauthModalTab === 'structured_template' ? renderAutoPopulatedReportTemplateSection({ id: cid, name: report.client_name }, { reportTemplate: report.reportTemplate }, true) : ''}
+        <!-- Saved Report Selector + Lifecycle Action Bar -->
+        ${selectedRep && (reauthModalTab === 'formal' || reauthModalTab === 'edit') ? `
+          <div class="reauth-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <label style="margin:0;font-size:0.78rem;color:var(--slate-600)">Saved Version:</label>
+              <select style="width:auto;margin:0;padding:5px 10px;font-size:0.8rem" onchange="act.selectSavedReauthReport(this.value)">
+                ${savedReports.map((r) => `<option value="${r.id}" ${Number(r.id) === Number(selectedRep.id) ? 'selected' : ''}>${esc(r.report_date)} — ${esc(r.title)} [${String(r.status || 'draft').toUpperCase()}]</option>`).join('')}
+              </select>
+              <span class="tag ${selectedRep.status === 'draft' ? 'draft' : 'approved'}">${esc(String(selectedRep.status || 'draft').toUpperCase())}</span>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap">
+              ${canManage && selectedRep.status === 'draft' && reauthModalTab === 'formal' ? `<button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem" onclick="reauthModalTab='edit';render()">Edit Draft</button>` : ''}
+              ${canSign && selectedRep.status === 'draft' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.signSavedReauthReport(${selectedRep.id})">BCBA Sign &amp; Lock</button>` : ''}
+              ${canManage && selectedRep.status === 'signed' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.submitSavedReauthReport(${selectedRep.id})">Mark Submitted to Payer</button>` : ''}
+              ${canManage ? `<button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem" onclick="act.cloneReauthReport(${cid}, ${selectedRep.id})">Clone Next 6-Mo</button>` : ''}
+              <button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.printSavedReauthReport(${selectedRep.id})">Print / Save PDF</button>
+            </div>
+          </div>
+        ` : ''}
 
-        <div class="report-content" id="report_text_body" style="${reauthModalTab === 'structured_template' ? 'margin-top:16px;' : ''}background:#fff;border:1px solid var(--slate-200);border-radius:var(--radius-md);padding:16px;font-size:0.88rem;line-height:1.6;white-space:pre-wrap;font-family:system-ui;color:var(--slate-800)">${esc(report.text)}</div>
+        <!-- Tab 1: Complete Formal Reassessment & Treatment Plan Update Document -->
+        ${reauthModalTab === 'formal' ? (
+          selectedRep && docHelper
+            ? docHelper.renderFormalReassessmentDocument(selectedRep, abllsDomains)
+            : `<div class="card" style="text-align:center;padding:28px">
+                <div style="font-weight:700;margin-bottom:6px">No Saved Reassessment Report Yet for ${esc(clientName)}</div>
+                <p style="font-size:0.84rem;color:var(--slate-500);margin:0 0 14px">Generate a complete Progress Report &amp; Reassessment Update auto-populated from live goals, session graphs, BIP protocols, ABLLS-R tracking grid, and caregiver preferences.</p>
+                ${canManage ? `<button type="button" class="ok" onclick="act.createNewReauthDraft(${cid})">+ Generate &amp; Save First Reassessment Draft</button>` : ''}
+              </div>`
+        ) : ''}
 
-        <div style="display:flex;gap:10px;margin-top:16px;justify-content:space-between;align-items:center;flex-wrap:wrap">
-          <div style="font-size:0.8rem;color:var(--slate-500)">
-             Official BACB Treatment Plan Draft · Supervising BCBA Review & Co-signature Required
+        <!-- Tab 2: Documented History Timeline + Side-by-Side Longitudinal Comparison -->
+        ${reauthModalTab === 'history' && docHelper
+          ? docHelper.renderHistoryTimelineAndComparison(savedReports, selectedRep && selectedRep.id, reauthCompareAId, reauthCompareBId, abllsDomains, canManage, canSign)
+          : ''}
+
+        <!-- Tab 3: Structured Draft Editor -->
+        ${reauthModalTab === 'edit' && docHelper
+          ? docHelper.renderReassessmentEditor(selectedRep, abllsDomains)
+          : ''}
+
+        <!-- Tab 4: Legacy Quick Auto-Populated Domain Matrix & 5-Section Narrative -->
+        ${reauthModalTab === 'structured_template' ? `
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px">
+            ${report.text ? '<button class="sec" style="padding:6px 12px;font-size:0.78rem" onclick="act.copyReport()">Copy Narrative Text</button>' : ''}
+            <button class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="window.print()">Print Quick Packet</button>
+          </div>
+          ${report.reportTemplate ? renderAutoPopulatedReportTemplateSection({ id: cid, name: clientName }, { reportTemplate: report.reportTemplate }, true) : ''}
+          ${report.text ? `<div class="report-content" id="report_text_body" style="margin-top:16px;background:#fff;border:1px solid var(--slate-200);border-radius:var(--radius-md);padding:16px;font-size:0.88rem;line-height:1.6;white-space:pre-wrap;font-family:system-ui;color:var(--slate-800)">${esc(report.text)}</div>` : ''}
+        ` : ''}
+
+        <div style="display:flex;gap:10px;margin-top:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;border-top:1px solid var(--slate-200);padding-top:12px">
+          <div style="font-size:0.78rem;color:var(--slate-500)">
+            Saved per client in documented clinical history · Drafts require Supervising BCBA signature before payer submission
           </div>
           <div style="display:flex;gap:8px">
-            <button class="sec" onclick="act.copyReport()">Copy to Clipboard</button>
-            <button class="ok" onclick="window.print()">Print / Save as PDF</button>
-            <button class="sec" onclick="act.closeModal()">Close</button>
+            ${selectedRep ? `<button type="button" class="ok" onclick="act.printSavedReauthReport(${selectedRep.id})">Print / Save Formal PDF</button>` : ''}
+            <button type="button" class="sec" onclick="act.closeModal()">Close</button>
           </div>
         </div>
       </div>
@@ -17546,11 +17656,186 @@ const act = {
     render();
   },
   setSessionMode: (m) => { sessionMode = m; render(); },
-  openReauthReportModal: safe(async (cid) => {
-    const report = await api('GET', `/api/clients/${cid}/reauth-report`);
-    activeModal = { type: 'reauth_report', clientId: cid, report };
+  openReauthReportModal: safe(async (cid, reportId = null, startTab = null, createNewImmediately = false) => {
+    const canFetchBase = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role);
+    let report = null;
+    let savedReports = [];
+    let abllsDomains = null;
+    let clientName = '';
+    if (canFetchBase) {
+      report = await api('GET', `/api/clients/${cid}/reauth-report`);
+      savedReports = Array.isArray(report.savedReports) ? report.savedReports : [];
+      abllsDomains = report.abllsDomains || null;
+      clientName = report.client_name || '';
+    } else {
+      const hist = await api('GET', `/api/clients/${cid}/reauth-reports`);
+      savedReports = Array.isArray(hist.reports) ? hist.reports : [];
+      abllsDomains = hist.abllsDomains || null;
+      clientName = hist.client_name || '';
+      report = { title: 'ABA Services Reassessment & Treatment Plan Update', client_name: clientName, savedReports, abllsDomains };
+    }
+    if (createNewImmediately && canFetchBase) {
+      const created = await api('POST', `/api/clients/${cid}/reauth-reports`, { report_type: 'reassessment_update' });
+      savedReports = created.reports || [created.report, ...savedReports];
+      reauthSelectedReportId = created.report ? created.report.id : (savedReports[0] && savedReports[0].id) || null;
+      reauthModalTab = 'edit';
+    } else {
+      reauthSelectedReportId = reportId ? Number(reportId) : ((savedReports[0] && savedReports[0].id) || null);
+      reauthModalTab = startTab || 'formal';
+    }
+    reauthCompareAId = (savedReports[0] && savedReports[0].id) || null;
+    reauthCompareBId = (savedReports[1] && savedReports[1].id) || null;
+    activeModal = { type: 'reauth_report', clientId: Number(cid), clientName, report, savedReports, abllsDomains };
     render();
   }),
+  selectSavedReauthReport: (repId, nextTab = null) => {
+    reauthSelectedReportId = Number(repId) || null;
+    if (nextTab) reauthModalTab = nextTab;
+    render();
+  },
+  setReauthCompare: (slot, repId) => {
+    if (slot === 'a') reauthCompareAId = Number(repId) || null;
+    else reauthCompareBId = Number(repId) || null;
+    render();
+  },
+  createNewReauthDraft: safe(async (cid) => {
+    const res = await api('POST', `/api/clients/${cid}/reauth-reports`, { report_type: 'reassessment_update' });
+    if (activeModal && activeModal.type === 'reauth_report') {
+      activeModal.savedReports = res.reports || activeModal.savedReports || [];
+    }
+    reauthSelectedReportId = res.report ? res.report.id : null;
+    reauthCompareAId = (res.reports && res.reports[0] && res.reports[0].id) || reauthSelectedReportId;
+    reauthCompareBId = (res.reports && res.reports[1] && res.reports[1].id) || null;
+    reauthModalTab = 'edit';
+    render();
+  }),
+  cloneReauthReport: safe(async (cid, sourceId) => {
+    const res = await api('POST', `/api/clients/${cid}/reauth-reports`, {
+      report_type: 'reassessment_update',
+      clone_from_id: Number(sourceId)
+    });
+    if (activeModal && activeModal.type === 'reauth_report') {
+      activeModal.savedReports = res.reports || activeModal.savedReports || [];
+    }
+    reauthSelectedReportId = res.report ? res.report.id : null;
+    reauthCompareAId = (res.reports && res.reports[0] && res.reports[0].id) || reauthSelectedReportId;
+    reauthCompareBId = (res.reports && res.reports[1] && res.reports[1].id) || null;
+    reauthModalTab = 'edit';
+    alert('✓ Created a new editable reassessment draft carrying forward prior ABLLS-R period colors for longitudinal tracking.');
+    render();
+  }),
+  saveReauthDraft: safe(async (repId) => {
+    if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
+    const savedList = activeModal.savedReports || [];
+    const curRep = savedList.find((x) => Number(x.id) === Number(repId));
+    if (!curRep) return;
+    const payload = window.EbaReauthDoc.collectEditorPayload(curRep, activeModal.abllsDomains);
+    if (!payload) return;
+    const res = await api('PUT', `/api/reauth-reports/${repId}`, payload);
+    activeModal.savedReports = res.reports || savedList.map((x) => (Number(x.id) === Number(repId) ? res.report : x));
+    reauthSelectedReportId = res.report ? res.report.id : Number(repId);
+    reauthModalTab = 'formal';
+    alert('✓ Reassessment draft saved to client documented history.');
+    render();
+  }),
+  addReauthGoalItem: safe(async (repId, listType) => {
+    if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
+    const savedList = activeModal.savedReports || [];
+    const curRep = savedList.find((x) => Number(x.id) === Number(repId));
+    if (!curRep || curRep.status !== 'draft') return;
+    const payload = window.EbaReauthDoc.collectEditorPayload(curRep, activeModal.abllsDomains);
+    if (!payload) return;
+    const nextReview = (payload.data && payload.data.header && payload.data.header.nextReviewDate) || '';
+    if (listType === 'mastered') {
+      payload.data.masteredObjectives = payload.data.masteredObjectives || [];
+      payload.data.masteredObjectives.push({
+        id: 'm_custom_' + Date.now(),
+        domainGroup: 'LANGUAGE AND COMMUNICATION GOALS',
+        targetSkill: 'New Mastered Objective',
+        objective: 'Client will independently demonstrate target skill in 80% of opportunities across 3 consecutive sessions.',
+        parentEngagement: 'Caregivers reinforced target skill in natural home routines.',
+        dateMastered: 'Mastered during this reporting period with ≥ 80% accuracy.',
+        outcomeNarrative: '',
+        statusOption: 'mastered',
+        graph: null
+      });
+    } else {
+      payload.data.currentGoals = payload.data.currentGoals || [];
+      payload.data.currentGoals.push({
+        id: 'c_custom_' + Date.now(),
+        domainGroup: 'LANGUAGE AND COMMUNICATION GOALS',
+        targetSkill: 'New Treatment Objective',
+        objective: 'When given opportunity, client will independently demonstrate target skill in 80% of opportunities across 5 consecutive sessions.',
+        isBehaviorGoal: false,
+        operationalDefinition: '',
+        antecedentInterventions: '',
+        consequenceStrategies: '',
+        treatmentPlan: 'Introduced via DTT and NET with least-to-most prompting, differential reinforcement, and visual supports.',
+        parentEngagement: 'Caregivers will create at least 1 daily practice opportunity in the natural environment.',
+        baseline: 'Baseline probe recorded prior to intervention.',
+        dataCollection: 'Percentage correct data collection',
+        projectedMasteryDate: nextReview,
+        currentProgress: 'New goal.',
+        statusOption: 'new',
+        graph: null
+      });
+    }
+    const res = await api('PUT', `/api/reauth-reports/${repId}`, payload);
+    activeModal.savedReports = res.reports || savedList;
+    reauthSelectedReportId = res.report ? res.report.id : Number(repId);
+    render();
+  }),
+  removeReauthGoalItem: safe(async (repId, listType, idx) => {
+    if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
+    const savedList = activeModal.savedReports || [];
+    const curRep = savedList.find((x) => Number(x.id) === Number(repId));
+    if (!curRep || curRep.status !== 'draft') return;
+    const payload = window.EbaReauthDoc.collectEditorPayload(curRep, activeModal.abllsDomains);
+    if (!payload) return;
+    if (listType === 'mastered' && Array.isArray(payload.data.masteredObjectives)) {
+      payload.data.masteredObjectives.splice(Number(idx), 1);
+    } else if (listType === 'current' && Array.isArray(payload.data.currentGoals)) {
+      payload.data.currentGoals.splice(Number(idx), 1);
+    }
+    const res = await api('PUT', `/api/reauth-reports/${repId}`, payload);
+    activeModal.savedReports = res.reports || savedList;
+    reauthSelectedReportId = res.report ? res.report.id : Number(repId);
+    render();
+  }),
+  signSavedReauthReport: safe(async (repId) => {
+    if (!confirm('Clinically approve & electronically sign this Reassessment & Treatment Plan Update? Signed reports are locked in documented client history.')) return;
+    const res = await api('POST', `/api/reauth-reports/${repId}/sign`, {});
+    if (activeModal && activeModal.type === 'reauth_report') {
+      activeModal.savedReports = res.reports || activeModal.savedReports || [];
+    }
+    reauthSelectedReportId = res.report ? res.report.id : Number(repId);
+    reauthModalTab = 'formal';
+    alert('✓ Reassessment & Treatment Plan Update signed and locked in client documented history.');
+    render();
+  }),
+  submitSavedReauthReport: safe(async (repId) => {
+    const res = await api('POST', `/api/reauth-reports/${repId}/submit`, {});
+    if (activeModal && activeModal.type === 'reauth_report') {
+      activeModal.savedReports = res.reports || activeModal.savedReports || [];
+    }
+    reauthSelectedReportId = res.report ? res.report.id : Number(repId);
+    alert('✓ Reassessment report marked as Submitted to Payer.');
+    render();
+  }),
+  deleteSavedReauthReport: safe(async (repId) => {
+    if (!confirm('Delete this draft reassessment report?')) return;
+    const res = await api('DELETE', `/api/reauth-reports/${repId}`);
+    if (activeModal && activeModal.type === 'reauth_report') {
+      activeModal.savedReports = res.reports || [];
+      reauthSelectedReportId = (activeModal.savedReports[0] && activeModal.savedReports[0].id) || null;
+    }
+    render();
+  }),
+  printSavedReauthReport: (repId) => {
+    if (!activeModal || activeModal.type !== 'reauth_report' || !window.EbaReauthDoc) return;
+    const rep = (activeModal.savedReports || []).find((x) => Number(x.id) === Number(repId));
+    if (rep) window.EbaReauthDoc.openPrintableReassessmentPdf(rep, activeModal.abllsDomains);
+  },
   selectReportTemplate: safe(async (cid, tplId) => {
     activeReportTemplateId = tplId || 'all';
     if (activeModal && activeModal.type === 'reauth_report') {
@@ -17694,9 +17979,7 @@ const act = {
       tab = 'overview';
       showCrisis = false;
       location.hash = 'client/1';
-      const report = await api('GET', '/api/clients/1/reauth-report');
-      activeModal = { type: 'reauth_report', report };
-      render();
+      await act.openReauthReportModal(1, null, 'formal');
     } else if (target === 'dual_sign') {
       await ensureRole('BCBA', 'bcba@eba.test');
       location.hash = 'session/4';

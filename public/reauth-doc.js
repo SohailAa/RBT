@@ -1,0 +1,1073 @@
+(function (global) {
+  'use strict';
+
+  const DEFAULT_ABLLS_DOMAINS = [
+    { code: 'A', name: 'Cooperation & Reinforcer Effectiveness', maxItems: 19, row: 1 },
+    { code: 'B', name: 'Visual Performance', maxItems: 27, row: 1 },
+    { code: 'C', name: 'Receptive Language', maxItems: 57, row: 1 },
+    { code: 'D', name: 'Imitation', maxItems: 27, row: 1 },
+    { code: 'E', name: 'Vocal Imitation', maxItems: 20, row: 1 },
+    { code: 'F', name: 'Requests (Mands)', maxItems: 29, row: 1 },
+    { code: 'G', name: 'Labeling (Tacts)', maxItems: 47, row: 1 },
+    { code: 'H', name: 'Intraverbals', maxItems: 49, row: 1 },
+    { code: 'I', name: 'Spontaneous Vocalizations', maxItems: 9, row: 1 },
+    { code: 'J', name: 'Syntax & Grammar', maxItems: 20, row: 2 },
+    { code: 'K', name: 'Play & Leisure', maxItems: 15, row: 2 },
+    { code: 'L', name: 'Social Interaction', maxItems: 34, row: 2 },
+    { code: 'M', name: 'Group Instruction', maxItems: 12, row: 2 },
+    { code: 'N', name: 'Classroom Routines', maxItems: 10, row: 2 },
+    { code: 'P', name: 'Generalized Responding', maxItems: 6, row: 2 },
+    { code: 'Q', name: 'Reading', maxItems: 17, row: 2 },
+    { code: 'R', name: 'Math', maxItems: 29, row: 2 }
+  ];
+
+  const MASTERED_SECTIONS = [
+    'BEHAVIOR MANAGEMENT GOALS',
+    'LANGUAGE AND COMMUNICATION GOALS',
+    'ADAPTIVE FUNCTIONING AND SELF-HELP GOALS',
+    'PARENT/CAREGIVER TRAINING'
+  ];
+
+  const CURRENT_SECTIONS = [
+    'BEHAVIOR MANAGEMENT GOALS',
+    'LANGUAGE AND COMMUNICATION GOALS',
+    'SOCIAL INTERACTION GOALS',
+    'ADAPTIVE FUNCTIONING AND SELF-HELP GOALS',
+    'PARENT/CAREGIVER TRAINING'
+  ];
+
+  const STATUS_OPTIONS = [
+    { key: 'new', label: 'New objective' },
+    { key: 'mastered', label: 'Mastered' },
+    { key: 'continue', label: 'Current objective—continue as written' },
+    { key: 'modify', label: 'Current objective—modify' },
+    { key: 'discontinue', label: 'Discontinue' }
+  ];
+
+  function escHtml(v) {
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function sumScores(scores, domains) {
+    return (domains || DEFAULT_ABLLS_DOMAINS).reduce((s, d) => s + Math.max(0, Math.min(d.maxItems, Number(scores && scores[d.code]) || 0)), 0);
+  }
+
+  function renderStatusCheckboxes(selectedKey, interactiveAttr) {
+    const sel = String(selectedKey || 'continue').toLowerCase();
+    return `<div class="reauth-check-row">${STATUS_OPTIONS.map((opt) => {
+      const checked = opt.key === sel;
+      if (interactiveAttr) {
+        return `<label class="reauth-check-item is-interactive ${checked ? 'is-checked' : ''}">
+          <input type="radio" name="${escHtml(interactiveAttr)}" value="${opt.key}" ${checked ? 'checked' : ''} data-reauth-status="${escHtml(interactiveAttr)}">
+          <span>${escHtml(opt.label)}</span>
+        </label>`;
+      }
+      return `<span class="reauth-check-item ${checked ? 'is-checked' : ''}">
+        <span class="reauth-box">${checked ? '&#9745;' : '&#9744;'}</span>
+        <span>${escHtml(opt.label)}</span>
+      </span>`;
+    }).join('')}</div>`;
+  }
+
+  // Exact least-squares linear trendline + data points clinical chart (matches pages 3–23)
+  function renderClinicalTrendGraphSvg(graph) {
+    if (!graph || !Array.isArray(graph.points) || !graph.points.length) return '';
+    const pts = graph.points;
+    const W = 680;
+    const H = 250;
+    const padL = 56;
+    const padR = 24;
+    const padT = 30;
+    const padB = 62;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxDataVal = Math.max(...pts.map((p) => Number(p.value) || 0), 1);
+    const yMax = Math.max(Number(graph.yMax) || 100, Math.ceil(maxDataVal * 1.15));
+    const yTicks = 5;
+
+    const xFor = (i) => padL + (pts.length === 1 ? plotW / 2 : (i / (pts.length - 1)) * plotW);
+    const yFor = (val) => padT + plotH - (Math.max(0, Math.min(yMax, Number(val) || 0)) / yMax) * plotH;
+
+    // Linear regression trendline y = a + b*x
+    const n = pts.length;
+    let sumX = 0; let sumY = 0; let sumXY = 0; let sumXX = 0;
+    for (let i = 0; i < n; i++) {
+      const y = Number(pts[i].value) || 0;
+      sumX += i; sumY += y; sumXY += i * y; sumXX += i * i;
+    }
+    const denom = (n * sumXX - sumX * sumX) || 1;
+    const slope = (n * sumXY - sumX * sumY) / denom;
+    const intercept = (sumY - slope * sumX) / n;
+
+    const dataPoly = pts.map((p, i) => `${xFor(i).toFixed(1)},${yFor(p.value).toFixed(1)}`).join(' ');
+    const trendPts = pts.map((p, i) => ({
+      x: xFor(i),
+      y: yFor(Math.max(0, Math.min(yMax, intercept + slope * i)))
+    }));
+    const trendPoly = trendPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+
+    const yGridLines = [];
+    for (let t = 0; t <= yTicks; t++) {
+      const v = Math.round((yMax / yTicks) * t);
+      const y = yFor(v);
+      yGridLines.push(`
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1"/>
+        <line x1="${padL - 4}" y1="${y.toFixed(1)}" x2="${padL}" y2="${y.toFixed(1)}" stroke="#334155" stroke-width="1"/>
+        <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" font-family="IBM Plex Mono, monospace" fill="#334155">${v}</text>
+      `);
+    }
+
+    const stepX = Math.max(1, Math.ceil(pts.length / 10));
+    const xTicks = pts.map((p, i) => {
+      if (i % stepX !== 0 && i !== pts.length - 1) return '';
+      const x = xFor(i);
+      return `
+        <line x1="${x.toFixed(1)}" y1="${padT + plotH}" x2="${x.toFixed(1)}" y2="${padT + plotH + 4}" stroke="#334155" stroke-width="1"/>
+        <text x="${x.toFixed(1)}" y="${padT + plotH + 16}" text-anchor="middle" font-size="9" font-family="IBM Plex Mono, monospace" fill="#475569">${escHtml(p.date)}</text>
+      `;
+    }).join('');
+
+    const phaseLinesHtml = (graph.phaseLines || []).map((pl) => {
+      const idx = Math.max(0, Math.min(pts.length - 1, Number(pl.index) || 0));
+      const x = xFor(idx);
+      return `
+        <line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="#047857" stroke-width="1.3" stroke-dasharray="4 3"/>
+        <text x="${(x + 4).toFixed(1)}" y="${padT + 12}" font-size="9.5" font-weight="600" font-family="Inter, sans-serif" fill="#065f46">${escHtml(pl.label || '')}</text>
+      `;
+    }).join('');
+
+    const dataSquares = pts.map((p, i) => {
+      const x = xFor(i);
+      const y = yFor(p.value);
+      return `<rect x="${(x - 3.3).toFixed(1)}" y="${(y - 3.3).toFixed(1)}" width="6.6" height="6.6" fill="#0f172a"><title>${escHtml(p.date)}: ${escHtml(p.value)}</title></rect>`;
+    }).join('');
+
+    const trendDots = trendPts.map((tp) => `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="2.7" fill="#047857"/>`).join('');
+
+    return `
+    <div class="reauth-graph-wrap">
+      <svg viewBox="0 0 ${W} ${H}" class="reauth-graph-svg" role="img" aria-label="${escHtml(graph.title || 'Clinical progress graph')}">
+        <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>
+        <text x="${(W / 2).toFixed(1)}" y="18" text-anchor="middle" font-size="11.5" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif" fill="#0f172a">${escHtml(graph.title || 'Progress Summary')}</text>
+        ${yGridLines.join('')}
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#1e293b" stroke-width="1.2"/>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#1e293b" stroke-width="1.2"/>
+        ${phaseLinesHtml}
+        <polyline fill="none" stroke="#1e293b" stroke-width="1.5" points="${dataPoly}"/>
+        ${dataSquares}
+        <polyline fill="none" stroke="#047857" stroke-width="2" stroke-dasharray="1 0" points="${trendPoly}"/>
+        ${trendDots}
+        ${xTicks}
+        <text x="15" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 15 ${(padT + plotH / 2).toFixed(1)})" font-size="10.5" font-weight="600" font-family="Inter, sans-serif" fill="#1e293b">${escHtml(graph.yLabel || '% Correct Responding')}</text>
+        <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle" font-size="10.5" font-weight="600" font-family="Inter, sans-serif" fill="#1e293b">Date</text>
+        <!-- Legend -->
+        <rect x="${padL}" y="${H - 13}" width="7" height="7" fill="#0f172a"/>
+        <text x="${padL + 11}" y="${H - 6}" font-size="9.5" font-family="Inter, sans-serif" fill="#334155">${escHtml(graph.seriesLabel || 'Data')}</text>
+        <circle cx="${padL + 160}" cy="${H - 9.5}" r="3.2" fill="#047857"/>
+        <line x1="${padL + 150}" y1="${H - 9.5}" x2="${padL + 170}" y2="${H - 9.5}" stroke="#047857" stroke-width="1.8"/>
+        <text x="${padL + 175}" y="${H - 6}" font-size="9.5" font-family="Inter, sans-serif" fill="#334155">Trend</text>
+        ${graph.annotation ? `<rect x="${W - 185}" y="${padT + 8}" width="155" height="20" rx="4" fill="#fffbeb" stroke="#f59e0b" stroke-width="1"/><text x="${W - 107}" y="${padT + 21}" text-anchor="middle" font-size="9" fill="#92400e">${escHtml(graph.annotation)}</text>` : ''}
+      </svg>
+    </div>`;
+  }
+
+  // Figure 1: Authentic Multi-Period Color-Coded ABLLS-R Skills Tracking Grid (2-Panel: A–I & J–R)
+  function renderAbllsTrackingGridSvg(trackingPeriods, domains, clientName) {
+    const domList = (Array.isArray(domains) && domains.length) ? domains : DEFAULT_ABLLS_DOMAINS;
+    const periods = Array.isArray(trackingPeriods) ? trackingPeriods : [];
+    const row1 = domList.filter((d) => d.row === 1);
+    const row2 = domList.filter((d) => d.row === 2);
+
+    const renderPanel = (panelDomains, panelTitle, showLegend) => {
+      const maxRows = Math.max(...panelDomains.map((d) => d.maxItems), 20);
+      const cellW = 46;
+      const colGap = 24;
+      const cellH = 5.6;
+      const legendW = showLegend ? 168 : 24;
+      const padT = 26;
+      const padB = 42;
+      const gridH = maxRows * cellH;
+      const W = legendW + panelDomains.length * (cellW + colGap) + 18;
+      const H = padT + gridH + padB;
+
+      // Legend box (Assessor / Date / Color Code — matches Page 2 top-left!)
+      let legendSvg = '';
+      if (showLegend) {
+        const rowsHtml = periods.map((p, idx) => {
+          const y = 60 + idx * 17;
+          return `
+            <rect x="10" y="${y}" width="52" height="15" fill="#fff" stroke="#94a3b8" stroke-width="0.7"/>
+            <text x="14" y="${y + 10.5}" font-size="7.5" font-family="IBM Plex Mono, monospace" fill="#0f172a">${escHtml((p.assessor || 'BCBA').slice(0, 8))}</text>
+            <rect x="62" y="${y}" width="62" height="15" fill="#fff" stroke="#94a3b8" stroke-width="0.7"/>
+            <text x="65" y="${y + 10.5}" font-size="7.5" font-family="IBM Plex Mono, monospace" fill="#0f172a">${escHtml((p.date || '').slice(0, 10))}</text>
+            <rect x="124" y="${y}" width="32" height="15" fill="${escHtml(p.color || '#047857')}" stroke="#334155" stroke-width="0.7"/>
+          `;
+        }).join('');
+        legendSvg = `
+          <rect x="10" y="24" width="146" height="18" fill="#f8fafc" stroke="#64748b" stroke-width="0.8"/>
+          <text x="15" y="36" font-size="8.2" font-weight="700" font-family="Inter, sans-serif" fill="#0f172a">Client: ${escHtml((clientName || 'Client').slice(0, 18))}</text>
+          <rect x="10" y="45" width="52" height="15" fill="#e2e8f0" stroke="#64748b" stroke-width="0.7"/>
+          <text x="14" y="55" font-size="7.3" font-weight="700" font-family="Inter, sans-serif" fill="#0f172a">Assessor</text>
+          <rect x="62" y="45" width="62" height="15" fill="#e2e8f0" stroke="#64748b" stroke-width="0.7"/>
+          <text x="66" y="55" font-size="7.3" font-weight="700" font-family="Inter, sans-serif" fill="#0f172a">Date</text>
+          <rect x="124" y="45" width="32" height="15" fill="#e2e8f0" stroke="#64748b" stroke-width="0.7"/>
+          <text x="127" y="55" font-size="7" font-weight="700" font-family="Inter, sans-serif" fill="#0f172a">Color</text>
+          ${rowsHtml}
+        `;
+      }
+
+      const colsSvg = panelDomains.map((dom, cIdx) => {
+        const x = legendW + cIdx * (cellW + colGap);
+        // Compute period fill for each item index 1..dom.maxItems
+        const cells = [];
+        for (let item = 1; item <= dom.maxItems; item++) {
+          const y = padT + gridH - item * cellH;
+          let fill = '#ffffff';
+          for (let pIdx = 0; pIdx < periods.length; pIdx++) {
+            const sc = Math.max(0, Math.min(dom.maxItems, Number(periods[pIdx] && periods[pIdx].scores && periods[pIdx].scores[dom.code]) || 0));
+            if (item <= sc) {
+              fill = periods[pIdx].color || '#047857';
+              break;
+            }
+          }
+          cells.push(`<rect x="${x}" y="${y.toFixed(1)}" width="${cellW}" height="${cellH.toFixed(1)}" fill="${escHtml(fill)}" stroke="#475569" stroke-width="0.45"/>`);
+          if (item === 1 || item === dom.maxItems || item % 5 === 0) {
+            cells.push(`<text x="${x - 3}" y="${(y + cellH - 1).toFixed(1)}" text-anchor="end" font-size="5.6" font-family="IBM Plex Mono, monospace" fill="#64748b">${dom.code}${item}</text>`);
+          }
+        }
+        const latestScore = periods.length
+          ? Math.max(0, Math.min(dom.maxItems, Number(periods[periods.length - 1].scores && periods[periods.length - 1].scores[dom.code]) || 0))
+          : 0;
+        const shortName = dom.name.split(' ').slice(0, 2).join(' ');
+        return `
+          ${cells.join('')}
+          <text x="${(x + cellW / 2).toFixed(1)}" y="${padT + gridH + 13}" text-anchor="middle" font-size="8.5" font-weight="700" font-family="Inter, sans-serif" fill="#0f172a">${dom.code} (${latestScore}/${dom.maxItems})</text>
+          <text x="${(x + cellW / 2).toFixed(1)}" y="${padT + gridH + 24}" text-anchor="middle" font-size="6.8" font-family="Inter, sans-serif" fill="#475569">${escHtml(shortName.slice(0, 14))}</text>
+        `;
+      }).join('');
+
+      return `
+      <div class="reauth-ablls-panel">
+        <svg viewBox="0 0 ${W} ${H}" class="reauth-ablls-svg" role="img" aria-label="${escHtml(panelTitle)}">
+          <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+          <text x="${(W / 2).toFixed(1)}" y="16" text-anchor="middle" font-size="10.5" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif" fill="#0f172a">${escHtml(panelTitle)}</text>
+          ${legendSvg}
+          ${colsSvg}
+        </svg>
+      </div>`;
+    };
+
+    return `
+      <div class="reauth-ablls-wrap">
+        ${renderPanel(row1, 'Assessment of Basic Language and Learning Skills (ABLLS-R) — Domains A–I', true)}
+        ${renderPanel(row2, 'Assessment of Basic Language and Learning Skills (ABLLS-R) — Domains J–R', false)}
+      </div>`;
+  }
+
+  function renderFormalReassessmentDocument(reportObj, abllsDomains) {
+    const doms = (Array.isArray(abllsDomains) && abllsDomains.length) ? abllsDomains : DEFAULT_ABLLS_DOMAINS;
+    const d = (reportObj && reportObj.data) || {};
+    const h = d.header || {};
+    const rh = d.recommendedHours || {};
+    const asmt = d.assessment || {};
+    const mastered = Array.isArray(d.masteredObjectives) ? d.masteredObjectives : [];
+    const current = Array.isArray(d.currentGoals) ? d.currentGoals : [];
+    const prefs = d.identifiedPreferences || {};
+    const disch = d.dischargePlanning || {};
+    const summ = d.summaryRecommendations || {};
+    const cons = d.consent || {};
+    const status = (reportObj && reportObj.status) || 'draft';
+
+    const genderStr = String(h.gender || '').toLowerCase();
+    const isMale = genderStr === 'male';
+    const isFemale = genderStr === 'female';
+
+    const renderMasteredSection = (groupName) => {
+      const items = mastered.filter((m) => (m.domainGroup || 'LANGUAGE AND COMMUNICATION GOALS') === groupName);
+      if (!items.length) return '';
+      return `
+        <div class="reauth-subbar">${escHtml(groupName)}</div>
+        ${items.map((item) => `
+          <div class="reauth-goal-block">
+            <div class="reauth-target-title">Target Skill: ${escHtml(item.targetSkill)}</div>
+            <p class="reauth-field"><b>Objective:</b> ${escHtml(item.objective)}</p>
+            ${item.parentEngagement ? `<p class="reauth-field"><b>Parent Engagement:</b> ${escHtml(item.parentEngagement)}</p>` : ''}
+            ${item.dateMastered ? `<p class="reauth-field"><b>Date Mastered:</b> ${escHtml(item.dateMastered)}</p>` : ''}
+            ${item.outcomeNarrative ? `<p class="reauth-field"><b>Clinical Outcome:</b> ${escHtml(item.outcomeNarrative)}</p>` : ''}
+            ${item.graph ? renderClinicalTrendGraphSvg(item.graph) : ''}
+            ${renderStatusCheckboxes(item.statusOption || 'mastered')}
+          </div>
+        `).join('')}
+      `;
+    };
+
+    const renderCurrentSection = (groupName) => {
+      const items = current.filter((g) => (g.domainGroup || 'LANGUAGE AND COMMUNICATION GOALS') === groupName);
+      if (!items.length) return '';
+      return `
+        <div class="reauth-subbar">${escHtml(groupName)}</div>
+        ${items.map((item) => `
+          <div class="reauth-goal-block">
+            <div class="reauth-target-title">Target Skill: ${escHtml(item.targetSkill)}</div>
+            <p class="reauth-field"><b>Objective:</b> ${escHtml(item.objective)}</p>
+            ${item.isBehaviorGoal ? `
+              <p class="reauth-field"><b>Treatment Plan:</b></p>
+              ${item.operationalDefinition ? `<p class="reauth-field"><b>Operational Definition:</b> ${escHtml(item.operationalDefinition)}</p>` : ''}
+              ${item.antecedentInterventions ? `<p class="reauth-field"><b>Antecedent Interventions:</b> ${escHtml(item.antecedentInterventions)}</p>` : ''}
+              ${item.consequenceStrategies ? `<p class="reauth-field"><b>Consequence Strategies:</b> ${escHtml(item.consequenceStrategies)}</p>` : ''}
+            ` : (item.treatmentPlan ? `<p class="reauth-field"><b>Treatment Plan:</b> ${escHtml(item.treatmentPlan)}</p>` : '')}
+            ${item.parentEngagement ? `<p class="reauth-field"><b>Parent Engagement:</b> ${escHtml(item.parentEngagement)}</p>` : ''}
+            ${item.baseline ? `<p class="reauth-field"><b>Baseline:</b> ${escHtml(item.baseline)}</p>` : ''}
+            ${item.dataCollection ? `<p class="reauth-field"><b>Data Collection:</b> ${escHtml(item.dataCollection)}</p>` : ''}
+            ${item.projectedMasteryDate ? `<p class="reauth-field"><b>Projected Timeline for Mastery:</b> Mastery of this goal is projected by ${escHtml(item.projectedMasteryDate)}.</p>` : ''}
+            ${item.currentProgress ? `<p class="reauth-field"><b>Current Progress:</b> ${escHtml(item.currentProgress)}</p>` : ''}
+            ${item.graph ? renderClinicalTrendGraphSvg(item.graph) : ''}
+            ${renderStatusCheckboxes(item.statusOption || 'continue')}
+          </div>
+        `).join('')}
+      `;
+    };
+
+    const statusTagHtml = status === 'submitted'
+      ? '<span class="reauth-doc-stamp is-submitted">SUBMITTED TO PAYER</span>'
+      : status === 'signed'
+        ? `<span class="reauth-doc-stamp is-signed">BCBA SIGNED · ${escHtml(reportObj.bcba_signed_by || cons.bcbaName || '')}</span>`
+        : '<span class="reauth-doc-stamp is-draft">DRAFT — PENDING BCBA REVIEW &amp; SIGNATURE</span>';
+
+    return `
+    <div class="reauth-paper" id="reauth_formal_document">
+      <div class="reauth-paper-head">
+        <div>
+          <div class="reauth-paper-org">EFFECTIVE BEHAVIORAL APPROACH · CLINICAL DOCUMENTATION</div>
+          <h2 class="reauth-paper-title">APPLIED BEHAVIOR ANALYSIS SERVICES<br>REASSESSMENT AND TREATMENT PLAN UPDATE</h2>
+        </div>
+        <div>${statusTagHtml}</div>
+      </div>
+
+      <!-- Page 1: Client Demographics Grid -->
+      <div class="reauth-demo-grid">
+        <div><b>Client:</b> ${escHtml(h.clientName || 'Client')}</div>
+        <div><b>Client #:</b> <span class="mono">${escHtml(h.clientNumber || 'EBA-0001')}</span></div>
+        <div><b>Gender:</b> <span>${isMale ? '&#9745;' : '&#9744;'} Male</span> &nbsp; <span>${isFemale ? '&#9745;' : '&#9744;'} Female</span>${(!isMale && !isFemale && h.gender) ? ` &nbsp; (${escHtml(h.gender)})` : ''}</div>
+        <div><b>Date of Birth:</b> ${escHtml(h.dob || 'On file')}</div>
+        <div><b>Language:</b> ${escHtml(h.language || 'English')}</div>
+        <div><b>Age:</b> ${escHtml(h.ageDisplay || 'On file')}</div>
+        <div class="span2"><b>Diagnosis:</b> ${escHtml(h.diagnosis || 'F84.0 Autism Spectrum Disorder')}</div>
+        <div class="span2"><b>Family/Caregiver Contact:</b> ${escHtml(h.caregiverContact || 'On file')}</div>
+        <div><b>Referring Provider:</b> ${escHtml(h.referringProvider || 'On file')}</div>
+        <div><b>Health Plan:</b> ${escHtml(h.healthPlan || 'On file')}</div>
+        <div><b>Provider, Credential &amp; Number:</b> ${escHtml(h.providerName || '')}${h.providerCredentials ? `, ${escHtml(h.providerCredentials)}` : ''}</div>
+        <div><b>Date of Report:</b> ${escHtml(h.reportDate || reportObj.report_date || '')}</div>
+        <div><b>Reporting Period:</b> ${escHtml(h.periodStart || reportObj.period_start || '')} to ${escHtml(h.periodEnd || reportObj.period_end || '')}</div>
+        <div><b>Next Review Due:</b> ${escHtml(h.nextReviewDate || reportObj.next_review_date || '')}</div>
+      </div>
+
+      <!-- Page 1: Recommended Hours & Units Table -->
+      <table class="reauth-hours-table">
+        <tbody>
+          <tr>
+            <td class="reauth-hours-label">Recommended BCBA Hours <span class="reauth-cpt">(CPT 97155)</span></td>
+            <td>
+              <div>Hours per month: <b>${Number(rh.bcbaHoursPerMonth) || 0} hours per month</b></div>
+              <div>Units per month: <b>${Number(rh.bcbaUnitsPerMonth) || 0} units per month</b></div>
+            </td>
+          </tr>
+          <tr>
+            <td class="reauth-hours-label">Recommended Registered Behavior Technician Hours <span class="reauth-cpt">(CPT 97153)</span></td>
+            <td>
+              <div>Hours per week: <b>${Number(rh.rbtHoursPerWeek) || 0} hours per week</b></div>
+              <div>Units per week: <b>${Number(rh.rbtUnitsPerWeek) || 0} units per week</b></div>
+            </td>
+          </tr>
+          <tr>
+            <td class="reauth-hours-label">Recommended Parent Training Hours <span class="reauth-cpt">(CPT 97156)</span></td>
+            <td>
+              <div>Sessions per month: <b>${Number(rh.parentSessionsPerMonth) || 0} visits per month</b></div>
+              <div>Units per month: <b>${Number(rh.parentUnitsPerMonth) || 0} units per month</b></div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Pages 1–2: Standardized Assessment & Multi-Period ABLLS-R Skills Tracking Grid -->
+      <div class="reauth-box-card">
+        <div class="reauth-box-heading">Assessment: ${escHtml(asmt.tool || 'ABLLS-R')}</div>
+        <p class="reauth-field">${escHtml(asmt.description || '')}</p>
+        <p class="reauth-field"><b>Figure 1.</b> ${escHtml(asmt.transitionNote || '')}</p>
+        ${renderAbllsTrackingGridSvg(asmt.trackingPeriods, doms, h.clientName)}
+        <div style="margin-top:10px">
+          <div style="font-weight:700;font-size:0.86rem;margin-bottom:4px">${escHtml(asmt.tool || 'ABLLS-R')} Result Summary:</div>
+          <ul style="margin:0;padding-left:20px;font-size:0.85rem;line-height:1.55">
+            <li>${escHtml(asmt.resultSummary || '')}</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Pages 3–12: MASTERED OBJECTIVES -->
+      <div class="reauth-section-bar">MASTERED OBJECTIVES (${mastered.length})</div>
+      ${mastered.length
+        ? MASTERED_SECTIONS.map(renderMasteredSection).join('')
+        : '<p class="reauth-empty">No objectives reached mastery criterion during this reporting period; all goals are documented in Current Treatment Goals below.</p>'}
+
+      <!-- Pages 12–24: TREATMENT PLAN — CURRENT TREATMENT GOALS -->
+      <div class="reauth-section-bar is-major">TREATMENT PLAN<br><span>CURRENT TREATMENT GOALS (${current.length})</span></div>
+      ${current.length
+        ? CURRENT_SECTIONS.map(renderCurrentSection).join('')
+        : '<p class="reauth-empty">No active treatment goals configured yet.</p>'}
+
+      <!-- Page 24: IDENTIFIED PREFERENCES -->
+      <div class="reauth-boxed-section">
+        <div class="reauth-boxed-head">IDENTIFIED PREFERENCES</div>
+        <div class="reauth-boxed-body">
+          <p class="reauth-field">${escHtml(prefs.note || '')}</p>
+          <p class="reauth-field"><b>Tangible:</b> ${escHtml(prefs.tangible || 'None specified')}</p>
+          <p class="reauth-field"><b>Social:</b> ${escHtml(prefs.social || 'None specified')}</p>
+          <p class="reauth-field"><b>Edibles / Sensory:</b> ${escHtml(prefs.ediblesSensory || 'None specified')}</p>
+        </div>
+      </div>
+
+      <!-- Page 24: DISCHARGE PLANNING -->
+      <div class="reauth-boxed-section">
+        <div class="reauth-boxed-head">DISCHARGE PLANNING</div>
+        <div class="reauth-boxed-body">
+          <div style="font-size:0.82rem;color:#475569;margin-bottom:8px">Client, caregiver, and treatment team goals and expectations of treatment/services prior to discharge:</div>
+          <ul style="margin:0 0 12px;padding-left:20px;font-size:0.85rem;line-height:1.55">
+            <li>${escHtml(disch.criteria || '')}</li>
+          </ul>
+          <div class="reauth-discharge-checks">
+            <div><b>Client</b> <span class="reauth-box">${!disch.milestonesMet ? '&#9745;' : '&#9744;'}</span> has <i>not</i> met sufficient milestones to initiate discharge at this time.</div>
+            <div style="margin-top:6px;padding-left:44px"><span class="reauth-box">${disch.milestonesMet ? '&#9745;' : '&#9744;'}</span> <i>has</i> met sufficient milestones to initiate discharge plan.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Page 25: SUMMARY AND RECOMMENDATIONS -->
+      <div class="reauth-boxed-section">
+        <div class="reauth-boxed-head">SUMMARY AND RECOMMENDATIONS</div>
+        <div class="reauth-boxed-body">
+          <div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">Summary of client needs and associated target objectives:</div>
+          <ul style="margin:0 0 10px;padding-left:20px;font-size:0.85rem;line-height:1.55">
+            <li>${escHtml(summ.summaryText || '')}</li>
+          </ul>
+          <p class="reauth-field">${escHtml(summ.implementationText || '')}</p>
+          <p class="reauth-field">${escHtml(summ.additionalObjectivesText || '')}</p>
+          <p class="reauth-field">${escHtml(summ.activeParticipationText || '')}</p>
+          <div style="margin-top:16px;font-weight:700;font-size:0.86rem">${escHtml(summ.clinicianSignatureLine || h.providerName || '')}</div>
+          <div class="reauth-sig-blank"></div>
+        </div>
+      </div>
+
+      <!-- Pages 25–26: CONSENT & SIGNATURES -->
+      <div class="reauth-boxed-section">
+        <div class="reauth-boxed-head">CONSENT</div>
+        <div class="reauth-boxed-body">
+          <p class="reauth-field">${escHtml(cons.statement || '')}</p>
+          <div class="reauth-sig-grid">
+            <div class="reauth-sig-row">
+              <span>Signature of Behavior Analyst:</span>
+              <span class="reauth-sig-line">${status !== 'draft' ? `<b>${escHtml(reportObj.bcba_signed_by || cons.bcbaName || '')}</b> <i style="color:#047857;font-size:0.75rem">(Electronically Signed)</i>` : escHtml(cons.bcbaName || '')}</span>
+              <span>Date:</span>
+              <span class="reauth-date-line">${escHtml(cons.bcbaDate || (reportObj.bcba_signed_at ? reportObj.bcba_signed_at.slice(0, 10) : ''))}</span>
+            </div>
+            <div class="reauth-sig-row">
+              <span>Signature of Registered Behavior Technician (RBT):</span>
+              <span class="reauth-sig-line">${escHtml(cons.rbt1Name || '')}</span>
+              <span>Date:</span>
+              <span class="reauth-date-line">${escHtml(cons.rbt1Date || '')}</span>
+            </div>
+            <div class="reauth-sig-row">
+              <span>Signature of Registered Behavior Technician (RBT):</span>
+              <span class="reauth-sig-line">${escHtml(cons.rbt2Name || '')}</span>
+              <span>Date:</span>
+              <span class="reauth-date-line">${escHtml(cons.rbt2Date || '')}</span>
+            </div>
+            <div class="reauth-sig-row">
+              <span>Signature of Parent/Caregiver:</span>
+              <span class="reauth-sig-line">${escHtml(cons.caregiver1Name || '')}</span>
+              <span>Date:</span>
+              <span class="reauth-date-line">${escHtml(cons.caregiver1Date || '')}</span>
+            </div>
+            <div class="reauth-sig-row">
+              <span>Signature of Parent/Caregiver:</span>
+              <span class="reauth-sig-line">${escHtml(cons.caregiver2Name || '')}</span>
+              <span>Date:</span>
+              <span class="reauth-date-line">${escHtml(cons.caregiver2Date || '')}</span>
+            </div>
+            <div class="reauth-sig-row">
+              <span>Other / Referring Provider:</span>
+              <span class="reauth-sig-line">${escHtml(cons.otherName || '')}</span>
+              <span>Date:</span>
+              <span class="reauth-date-line">${escHtml(cons.otherDate || '')}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="reauth-paper-foot">
+        <span>Effective Behavioral Approach · HIPAA Clinical Record</span>
+        <span>ABA SERVICES REASSESSMENT AND TREATMENT PLAN UPDATE</span>
+      </div>
+    </div>`;
+  }
+
+  function renderHistoryTimelineAndComparison(reports, selectedId, compareAId, compareBId, abllsDomains, canManage, canSign) {
+    const list = Array.isArray(reports) ? reports : [];
+    const doms = (Array.isArray(abllsDomains) && abllsDomains.length) ? abllsDomains : DEFAULT_ABLLS_DOMAINS;
+    if (!list.length) {
+      return `<div class="card" style="text-align:center;padding:30px">
+        <div style="font-weight:700;color:var(--slate-800);margin-bottom:6px">No Saved Progress Reports or Reassessments Yet</div>
+        <p style="font-size:0.84rem;color:var(--slate-500);margin:0 0 14px">Click <b>+ New Reassessment Draft</b> above to auto-generate and save this client's first documented ABA Services Reassessment &amp; Treatment Plan Update.</p>
+      </div>`;
+    }
+
+    const repA = list.find((r) => Number(r.id) === Number(compareAId)) || list[0];
+    const repB = list.find((r) => Number(r.id) === Number(compareBId)) || list[1] || null;
+
+    const getLatestAblls = (rep) => {
+      const tps = rep && rep.data && rep.data.assessment && Array.isArray(rep.data.assessment.trackingPeriods)
+        ? rep.data.assessment.trackingPeriods : [];
+      return tps.length ? (tps[tps.length - 1].scores || {}) : {};
+    };
+
+    const statusBadge = (st) => {
+      if (st === 'submitted') return '<span class="tag approved">SUBMITTED</span>';
+      if (st === 'signed') return '<span class="tag approved">BCBA SIGNED</span>';
+      return '<span class="tag draft">DRAFT</span>';
+    };
+
+    let compareHtml = '';
+    if (repA && repB && repA.id !== repB.id) {
+      const scA = getLatestAblls(repA);
+      const scB = getLatestAblls(repB);
+      const totA = sumScores(scA, doms);
+      const totB = sumScores(scB, doms);
+      const abllsDiff = totA - totB;
+      const mA = (repA.data && repA.data.metricsSnapshot) || {};
+      const mB = (repB.data && repB.data.metricsSnapshot) || {};
+      const hrA = (repA.data && repA.data.recommendedHours) || {};
+      const hrB = (repB.data && repB.data.recommendedHours) || {};
+      const mastDiff = (Number(mA.masteredCount) || 0) - (Number(mB.masteredCount) || 0);
+      const rbtDiff = (Number(hrA.rbtHoursPerWeek) || 0) - (Number(hrB.rbtHoursPerWeek) || 0);
+
+      compareHtml = `
+      <div class="card" style="margin-top:14px;border-color:var(--primary-border)">
+        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <div>
+            <h4 style="margin:0;color:var(--slate-900)">Longitudinal Progress Comparison Over Documented History</h4>
+            <div style="font-size:0.78rem;color:var(--slate-500)">Comparing <b>${escHtml(repB.report_date)}</b> (Prior) → <b>${escHtml(repA.report_date)}</b> (Newer)</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:0.78rem">
+            <select style="width:auto;margin:0;padding:4px 8px;font-size:0.78rem" onchange="act.setReauthCompare('b', this.value)">
+              ${list.map((r) => `<option value="${r.id}" ${Number(r.id) === Number(repB.id) ? 'selected' : ''}>Prior: ${escHtml(r.report_date)} (v${r.version})</option>`).join('')}
+            </select>
+            <span>→</span>
+            <select style="width:auto;margin:0;padding:4px 8px;font-size:0.78rem" onchange="act.setReauthCompare('a', this.value)">
+              ${list.map((r) => `<option value="${r.id}" ${Number(r.id) === Number(repA.id) ? 'selected' : ''}>Newer: ${escHtml(r.report_date)} (v${r.version})</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="grid" style="grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px">
+          <div class="stat-card ${abllsDiff >= 0 ? 'ok' : ''}">
+            <div class="stat-label">${escHtml(repA.assessment_tool || 'ABLLS-R')} Skills Mastered</div>
+            <div class="stat">${totB} → ${totA}</div>
+            <div class="stat-sub"><b>${abllsDiff >= 0 ? `+${abllsDiff}` : abllsDiff}</b> skills across 17 domains</div>
+          </div>
+          <div class="stat-card ok">
+            <div class="stat-label">Mastered Objectives</div>
+            <div class="stat">${Number(mB.masteredCount) || 0} → ${Number(mA.masteredCount) || 0}</div>
+            <div class="stat-sub">${mastDiff >= 0 ? `+${mastDiff}` : mastDiff} period change</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Recommended RBT Hrs/Wk</div>
+            <div class="stat">${Number(hrB.rbtHoursPerWeek) || 0} → ${Number(hrA.rbtHoursPerWeek) || 0}</div>
+            <div class="stat-sub">${rbtDiff === 0 ? 'Maintained' : (rbtDiff > 0 ? `+${rbtDiff} hrs/wk` : `${rbtDiff} hrs/wk`)}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Discharge Readiness</div>
+            <div class="stat" style="font-size:1rem">${(repA.data && repA.data.dischargePlanning && repA.data.dischargePlanning.milestonesMet) ? 'Milestones Met' : 'Continue ABA'}</div>
+            <div class="stat-sub">Next review: ${escHtml(repA.next_review_date || '6 mo')}</div>
+          </div>
+        </div>
+        <div class="reauth-delta-grid">
+          ${doms.map((dom) => {
+            const vB = Math.max(0, Math.min(dom.maxItems, Number(scB[dom.code]) || 0));
+            const vA = Math.max(0, Math.min(dom.maxItems, Number(scA[dom.code]) || 0));
+            const pctB = Math.round((vB / dom.maxItems) * 100);
+            const pctA = Math.round((vA / dom.maxItems) * 100);
+            const diff = vA - vB;
+            return `<div class="reauth-delta-row">
+              <div class="flex-between" style="font-size:0.74rem;margin-bottom:3px">
+                <span><b>${dom.code}</b> · ${escHtml(dom.name)}</span>
+                <span class="mono">${vB} → <b>${vA}</b>/${dom.maxItems} ${diff > 0 ? `<b style="color:var(--ok)">(+${diff})</b>` : ''}</span>
+              </div>
+              <div class="reauth-delta-bar">
+                <div class="reauth-delta-fill-new" style="width:${pctA}%"></div>
+                <div class="reauth-delta-fill-old" style="width:${pctB}%"></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+
+    return `
+      <div class="card" style="margin-bottom:0">
+        <div class="flex-between" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
+          <div>
+            <h4 style="margin:0">Saved Progress Reports &amp; Reassessment History (${list.length})</h4>
+            <div style="font-size:0.78rem;color:var(--slate-500)">Signed reports are locked as permanent medical documentation; clone any prior report to start the next 6-month cycle with carried-forward ABLLS-R period colors.</div>
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Date &amp; Period</th>
+                <th>Document Title &amp; Tool</th>
+                <th>Recommended Hrs</th>
+                <th>Progress Snapshot</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map((rep) => {
+                const isSel = Number(rep.id) === Number(selectedId);
+                const m = (rep.data && rep.data.metricsSnapshot) || {};
+                const hr = (rep.data && rep.data.recommendedHours) || {};
+                const delta = rep.deltaFromPrior;
+                return `<tr style="${isSel ? 'background:#ecfdf5' : ''}">
+                  <td>
+                    <div class="mono" style="font-weight:700">${escHtml(rep.report_date)}</div>
+                    <div style="font-size:0.72rem;color:var(--slate-500)">${escHtml(rep.period_start)} → ${escHtml(rep.period_end)}</div>
+                  </td>
+                  <td>
+                    <div style="font-weight:600;color:var(--slate-900)">${escHtml(rep.title)}</div>
+                    <div style="font-size:0.73rem;color:var(--slate-500)">${escHtml(rep.assessment_tool)} · v${rep.version}${rep.bcba_signed_by ? ` · Signed by ${escHtml(rep.bcba_signed_by)}` : ''}</div>
+                  </td>
+                  <td style="font-size:0.78rem">
+                    <div><b>${Number(hr.rbtHoursPerWeek) || 0}</b> RBT hrs/wk</div>
+                    <div style="color:var(--slate-500)">${Number(hr.bcbaHoursPerMonth) || 0} BCBA hrs/mo · ${Number(hr.parentSessionsPerMonth) || 0} PT/mo</div>
+                  </td>
+                  <td style="font-size:0.78rem">
+                    <div><b>${Number(m.masteredCount) || 0}</b> mastered · <b>${Number(m.activeCount) || 0}</b> active</div>
+                    <div style="color:var(--slate-500)">
+                      ${Number(m.abllsTotalMastered) || 0} skills
+                      ${delta && delta.abllsDelta > 0 ? `<b style="color:var(--ok)">(+${delta.abllsDelta} vs prior)</b>` : ''}
+                    </div>
+                  </td>
+                  <td>${statusBadge(rep.status)}</td>
+                  <td>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap">
+                      <button type="button" class="${isSel ? 'ok' : 'sec'}" style="padding:4px 9px;font-size:0.74rem" onclick="act.selectSavedReauthReport(${rep.id}, 'formal')">Open</button>
+                      ${canManage && rep.status === 'draft' ? `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem" onclick="act.selectSavedReauthReport(${rep.id}, 'edit')">Edit</button>` : ''}
+                      ${canManage ? `<button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem" onclick="act.cloneReauthReport(${rep.client_id}, ${rep.id})">Clone Next 6-Mo</button>` : ''}
+                      <button type="button" class="sec" style="padding:4px 9px;font-size:0.74rem" onclick="act.printSavedReauthReport(${rep.id})">PDF</button>
+                      ${canManage && rep.status === 'draft' ? `<button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;color:var(--bad)" onclick="act.deleteSavedReauthReport(${rep.id})">Delete</button>` : ''}
+                    </div>
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      ${compareHtml}
+    `;
+  }
+
+  function renderReassessmentEditor(reportObj, abllsDomains) {
+    if (!reportObj) return '';
+    const doms = (Array.isArray(abllsDomains) && abllsDomains.length) ? abllsDomains : DEFAULT_ABLLS_DOMAINS;
+    if (reportObj.status !== 'draft') {
+      return `<div class="card" style="border-color:var(--ok-border);background:var(--ok-light)">
+        <h4 style="margin:0 0 6px;color:#065f46">Signed Historical Record (Locked)</h4>
+        <p style="margin:0 0 12px;font-size:0.84rem;color:#047857">This reassessment was clinically signed by <b>${escHtml(reportObj.bcba_signed_by || 'Supervising BCBA')}</b> and is preserved as an immutable document in client history. Clone it to start a new editable draft for the next reporting period.</p>
+        <button type="button" class="ok" onclick="act.cloneReauthReport(${reportObj.client_id}, ${reportObj.id})">Clone as New Draft for Next Period →</button>
+      </div>`;
+    }
+    const d = reportObj.data || {};
+    const h = d.header || {};
+    const rh = d.recommendedHours || {};
+    const asmt = d.assessment || {};
+    const tps = Array.isArray(asmt.trackingPeriods) ? asmt.trackingPeriods : [];
+    const curPeriod = tps.length ? tps[tps.length - 1] : { scores: {} };
+    const mastered = Array.isArray(d.masteredObjectives) ? d.masteredObjectives : [];
+    const current = Array.isArray(d.currentGoals) ? d.currentGoals : [];
+    const prefs = d.identifiedPreferences || {};
+    const disch = d.dischargePlanning || {};
+    const summ = d.summaryRecommendations || {};
+    const cons = d.consent || {};
+
+    return `
+    <div id="reauth_editor_form" data-report-id="${Number(reportObj.id)}">
+      <div class="card">
+        <div class="flex-between" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
+          <div>
+            <h4 style="margin:0">1. Report Header, Demographics &amp; Recommended Service Hours</h4>
+            <div style="font-size:0.78rem;color:var(--slate-500)">Auto-calculates 15-minute CPT units (97153 / 97155 / 97156). Save Draft at any time.</div>
+          </div>
+          <button type="button" class="ok" onclick="act.saveReauthDraft(${Number(reportObj.id)})">Save Draft Changes</button>
+        </div>
+        <div class="row">
+          <div><label>Document Title</label><input id="re_title" value="${escHtml(reportObj.title || '')}"></div>
+          <div><label>Report Date</label><input id="re_date" type="date" value="${escHtml(h.reportDate || reportObj.report_date || '')}"></div>
+        </div>
+        <div class="row" style="grid-template-columns:repeat(3,1fr)">
+          <div><label>Reporting Period Start</label><input id="re_pstart" type="date" value="${escHtml(h.periodStart || reportObj.period_start || '')}"></div>
+          <div><label>Reporting Period End</label><input id="re_pend" type="date" value="${escHtml(h.periodEnd || reportObj.period_end || '')}"></div>
+          <div><label>Next Reassessment Due</label><input id="re_next" type="date" value="${escHtml(h.nextReviewDate || reportObj.next_review_date || '')}"></div>
+        </div>
+        <div class="row" style="grid-template-columns:repeat(4,1fr)">
+          <div>
+            <label>Gender</label>
+            <select id="re_gender">
+              ${['Female', 'Male', 'Non-binary', 'Not specified'].map((g) => `<option value="${g}" ${String(h.gender || 'Not specified') === g ? 'selected' : ''}>${g}</option>`).join('')}
+            </select>
+          </div>
+          <div><label>Primary Language</label><input id="re_lang" value="${escHtml(h.language || 'English')}"></div>
+          <div><label>Health Plan / Payer</label><input id="re_plan" value="${escHtml(h.healthPlan || '')}"></div>
+          <div><label>Referring Provider</label><input id="re_ref" value="${escHtml(h.referringProvider || '')}"></div>
+        </div>
+        <div class="row">
+          <div><label>Provider Name</label><input id="re_prov_name" value="${escHtml(h.providerName || '')}"></div>
+          <div><label>Provider Credentials &amp; License #</label><input id="re_prov_cred" value="${escHtml(h.providerCredentials || '')}"></div>
+        </div>
+        <div class="row" style="grid-template-columns:repeat(3,1fr);margin-top:8px;background:var(--slate-50);padding:10px 12px;border-radius:8px;border:1px solid var(--slate-200)">
+          <div>
+            <label>BCBA Hours / Month (CPT 97155)</label>
+            <input id="re_bcba_hrs" type="number" min="0" max="80" value="${Number(rh.bcbaHoursPerMonth) || 0}">
+            <div style="font-size:0.72rem;color:var(--slate-500)">= ${(Number(rh.bcbaHoursPerMonth) || 0) * 4} units/mo</div>
+          </div>
+          <div>
+            <label>RBT Hours / Week (CPT 97153)</label>
+            <input id="re_rbt_hrs" type="number" min="0" max="45" value="${Number(rh.rbtHoursPerWeek) || 0}">
+            <div style="font-size:0.72rem;color:var(--slate-500)">= ${(Number(rh.rbtHoursPerWeek) || 0) * 4} units/wk</div>
+          </div>
+          <div>
+            <label>Parent Training Visits / Mo (CPT 97156)</label>
+            <input id="re_pt_sess" type="number" min="0" max="16" value="${Number(rh.parentSessionsPerMonth) || 0}">
+            <div style="font-size:0.72rem;color:var(--slate-500)">= ${(Number(rh.parentSessionsPerMonth) || 0) * 4} units/mo</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4 style="margin:0 0 8px">2. Standardized Assessment &amp; Current Period Skills Tracking Grid (${escHtml(asmt.tool || 'ABLLS-R')})</h4>
+        <div class="row">
+          <div>
+            <label>Assessment Instrument</label>
+            <select id="re_tool">
+              ${['ABLLS-R', 'VB-MAPP', 'AFLS', 'EFL', 'Vineland-3'].map((t) => `<option value="${t}" ${(asmt.tool || 'ABLLS-R') === t ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </div>
+          <div><label>Figure 1 / Transition Note</label><input id="re_asmt_note" value="${escHtml(asmt.transitionNote || '')}"></div>
+        </div>
+        <label>Assessment Result Summary (Strengths, Emerging Skills &amp; Barrier Behaviors)</label>
+        <textarea id="re_asmt_sum" rows="3">${escHtml(asmt.resultSummary || '')}</textarea>
+        <div style="font-size:0.76rem;font-weight:600;color:var(--slate-700);margin:10px 0 6px">Current Assessment Period Skills Count by Domain (Updates Figure 1 Grid &amp; History Deltas):</div>
+        <div class="reauth-ablls-inputs">
+          ${doms.map((dom) => {
+            const curVal = Math.max(0, Math.min(dom.maxItems, Number(curPeriod.scores && curPeriod.scores[dom.code]) || 0));
+            return `<div class="reauth-ablls-inp-cell">
+              <label title="${escHtml(dom.name)}"><b>${dom.code}</b> <span style="color:var(--slate-400)">/${dom.maxItems}</span></label>
+              <input type="number" min="0" max="${dom.maxItems}" data-ablls-code="${dom.code}" value="${curVal}">
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="flex-between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px">
+          <h4 style="margin:0">3. Mastered Objectives (${mastered.length})</h4>
+          <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.addReauthGoalItem(${Number(reportObj.id)}, 'mastered')">+ Add Mastered Objective</button>
+        </div>
+        ${mastered.map((m, idx) => `
+          <div class="reauth-edit-goal" data-goal-list="mastered" data-goal-idx="${idx}">
+            <div class="flex-between" style="margin-bottom:6px;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;gap:8px;align-items:center;flex:1;min-width:240px">
+                <select data-gf="domainGroup" style="max-width:250px;margin:0;padding:4px 8px;font-size:0.78rem">
+                  ${MASTERED_SECTIONS.map((s) => `<option value="${s}" ${m.domainGroup === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+                <input data-gf="targetSkill" value="${escHtml(m.targetSkill || '')}" placeholder="Target Skill" style="margin:0;padding:5px 8px;font-size:0.82rem;font-weight:600">
+              </div>
+              <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem;color:var(--bad)" onclick="act.removeReauthGoalItem(${Number(reportObj.id)}, 'mastered', ${idx})">Remove</button>
+            </div>
+            <label>Objective</label><textarea data-gf="objective" rows="2">${escHtml(m.objective || '')}</textarea>
+            <div class="row">
+              <div><label>Parent Engagement</label><input data-gf="parentEngagement" value="${escHtml(m.parentEngagement || '')}"></div>
+              <div><label>Date Mastered &amp; Mastery Outcome</label><input data-gf="dateMastered" value="${escHtml(m.dateMastered || '')}"></div>
+            </div>
+            ${renderStatusCheckboxes(m.statusOption || 'mastered', `m_status_${idx}`)}
+          </div>
+        `).join('') || '<p style="font-size:0.8rem;color:var(--slate-500)">No mastered objectives in this draft yet.</p>'}
+      </div>
+
+      <div class="card">
+        <div class="flex-between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px">
+          <h4 style="margin:0">4. Current Treatment Plan Goals (${current.length})</h4>
+          <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.addReauthGoalItem(${Number(reportObj.id)}, 'current')">+ Add Treatment Goal</button>
+        </div>
+        ${current.map((g, idx) => `
+          <div class="reauth-edit-goal" data-goal-list="current" data-goal-idx="${idx}">
+            <div class="flex-between" style="margin-bottom:6px;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;gap:8px;align-items:center;flex:1;min-width:240px">
+                <select data-gf="domainGroup" style="max-width:250px;margin:0;padding:4px 8px;font-size:0.78rem">
+                  ${CURRENT_SECTIONS.map((s) => `<option value="${s}" ${g.domainGroup === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+                <input data-gf="targetSkill" value="${escHtml(g.targetSkill || '')}" placeholder="Target Skill" style="margin:0;padding:5px 8px;font-size:0.82rem;font-weight:600">
+              </div>
+              <button type="button" class="sec" style="padding:4px 8px;font-size:0.72rem;color:var(--bad)" onclick="act.removeReauthGoalItem(${Number(reportObj.id)}, 'current', ${idx})">Remove</button>
+            </div>
+            <label>Objective</label><textarea data-gf="objective" rows="2">${escHtml(g.objective || '')}</textarea>
+            ${g.isBehaviorGoal ? `
+              <label>Operational Definition</label><textarea data-gf="operationalDefinition" rows="2">${escHtml(g.operationalDefinition || '')}</textarea>
+              <div class="row">
+                <div><label>Antecedent Interventions</label><textarea data-gf="antecedentInterventions" rows="2">${escHtml(g.antecedentInterventions || '')}</textarea></div>
+                <div><label>Consequence Strategies</label><textarea data-gf="consequenceStrategies" rows="2">${escHtml(g.consequenceStrategies || '')}</textarea></div>
+              </div>
+            ` : `
+              <label>Treatment Plan (Teaching Format, Prompting, Reinforcement &amp; Generalization)</label><textarea data-gf="treatmentPlan" rows="2">${escHtml(g.treatmentPlan || '')}</textarea>
+            `}
+            <div class="row">
+              <div><label>Parent Engagement</label><input data-gf="parentEngagement" value="${escHtml(g.parentEngagement || '')}"></div>
+              <div><label>Baseline</label><input data-gf="baseline" value="${escHtml(g.baseline || '')}"></div>
+            </div>
+            <div class="row">
+              <div><label>Data Collection Method</label><input data-gf="dataCollection" value="${escHtml(g.dataCollection || '')}"></div>
+              <div><label>Projected Timeline for Mastery</label><input data-gf="projectedMasteryDate" value="${escHtml(g.projectedMasteryDate || '')}"></div>
+            </div>
+            <label>Current Progress</label><textarea data-gf="currentProgress" rows="2">${escHtml(g.currentProgress || '')}</textarea>
+            ${renderStatusCheckboxes(g.statusOption || 'continue', `c_status_${idx}`)}
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="card">
+        <h4 style="margin:0 0 8px">5. Identified Preferences, Discharge Planning, Summary &amp; Consent</h4>
+        <div class="row" style="grid-template-columns:repeat(3,1fr)">
+          <div><label>Tangible Preferences</label><input id="re_pref_tang" value="${escHtml(prefs.tangible || '')}"></div>
+          <div><label>Social Preferences</label><input id="re_pref_soc" value="${escHtml(prefs.social || '')}"></div>
+          <div><label>Edibles / Sensory</label><input id="re_pref_ed" value="${escHtml(prefs.ediblesSensory || '')}"></div>
+        </div>
+        <label>Discharge Planning Criteria</label>
+        <textarea id="re_disch_crit" rows="3">${escHtml(disch.criteria || '')}</textarea>
+        <div style="margin:8px 0 12px;font-size:0.84rem">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-right:16px">
+            <input type="radio" name="re_disch_met" value="0" ${!disch.milestonesMet ? 'checked' : ''} style="width:auto;margin:0">
+            Client has <b>not</b> met sufficient milestones to initiate discharge
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="re_disch_met" value="1" ${disch.milestonesMet ? 'checked' : ''} style="width:auto;margin:0">
+            Client <b>has</b> met sufficient milestones to initiate discharge plan
+          </label>
+        </div>
+        <label>Summary &amp; Medical Necessity Recommendations</label>
+        <textarea id="re_sum_text" rows="3">${escHtml(summ.summaryText || '')}</textarea>
+        <div class="row">
+          <div><label>RBT 1 Name (Consent Block)</label><input id="re_c_rbt1" value="${escHtml(cons.rbt1Name || '')}"></div>
+          <div><label>Parent / Caregiver 1 Name</label><input id="re_c_cg1" value="${escHtml(cons.caregiver1Name || '')}"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+          <button type="button" class="ok" onclick="act.saveReauthDraft(${Number(reportObj.id)})">Save Draft Changes</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function collectEditorPayload(reportObj, abllsDomains) {
+    const root = document.getElementById('reauth_editor_form');
+    if (!root || !reportObj) return null;
+    const doms = (Array.isArray(abllsDomains) && abllsDomains.length) ? abllsDomains : DEFAULT_ABLLS_DOMAINS;
+    const nextData = JSON.parse(JSON.stringify(reportObj.data || {}));
+    const gv = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+
+    const reportDate = gv('re_date') || reportObj.report_date;
+    const periodStart = gv('re_pstart') || reportObj.period_start;
+    const periodEnd = gv('re_pend') || reportObj.period_end;
+    const nextReview = gv('re_next') || reportObj.next_review_date;
+    const title = gv('re_title').trim() || reportObj.title;
+    const tool = gv('re_tool') || 'ABLLS-R';
+
+    nextData.header = {
+      ...(nextData.header || {}),
+      gender: gv('re_gender'),
+      language: gv('re_lang'),
+      healthPlan: gv('re_plan'),
+      referringProvider: gv('re_ref'),
+      providerName: gv('re_prov_name'),
+      providerCredentials: gv('re_prov_cred'),
+      reportDate,
+      periodStart,
+      periodEnd,
+      nextReviewDate: nextReview
+    };
+
+    const bcbaHrs = Math.max(0, Number(gv('re_bcba_hrs')) || 0);
+    const rbtHrs = Math.max(0, Number(gv('re_rbt_hrs')) || 0);
+    const ptSess = Math.max(0, Number(gv('re_pt_sess')) || 0);
+    nextData.recommendedHours = {
+      bcbaHoursPerMonth: bcbaHrs,
+      bcbaUnitsPerMonth: bcbaHrs * 4,
+      rbtHoursPerWeek: rbtHrs,
+      rbtUnitsPerWeek: rbtHrs * 4,
+      parentSessionsPerMonth: ptSess,
+      parentUnitsPerMonth: ptSess * 4
+    };
+
+    nextData.assessment = {
+      ...(nextData.assessment || {}),
+      tool,
+      transitionNote: gv('re_asmt_note'),
+      resultSummary: gv('re_asmt_sum')
+    };
+    const tps = Array.isArray(nextData.assessment.trackingPeriods) ? nextData.assessment.trackingPeriods : [];
+    if (tps.length) {
+      const curScores = { ...(tps[tps.length - 1].scores || {}) };
+      root.querySelectorAll('[data-ablls-code]').forEach((inp) => {
+        const code = inp.getAttribute('data-ablls-code');
+        const dom = doms.find((x) => x.code === code);
+        const maxV = dom ? dom.maxItems : 50;
+        curScores[code] = Math.max(0, Math.min(maxV, Number(inp.value) || 0));
+      });
+      tps[tps.length - 1].scores = curScores;
+      tps[tps.length - 1].date = reportDate;
+      nextData.assessment.trackingPeriods = tps;
+    }
+
+    const collectList = (listKey, origArr, radioPrefix) => {
+      const nodes = root.querySelectorAll(`.reauth-edit-goal[data-goal-list="${listKey}"]`);
+      const out = [];
+      nodes.forEach((node) => {
+        const idx = Number(node.getAttribute('data-goal-idx'));
+        const base = (origArr && origArr[idx]) ? { ...origArr[idx] } : {};
+        node.querySelectorAll('[data-gf]').forEach((el) => {
+          base[el.getAttribute('data-gf')] = el.value;
+        });
+        const checkedRadio = node.querySelector(`input[name="${radioPrefix}${idx}"]:checked`);
+        if (checkedRadio) base.statusOption = checkedRadio.value;
+        base.isBehaviorGoal = base.domainGroup === 'BEHAVIOR MANAGEMENT GOALS';
+        out.push(base);
+      });
+      return out;
+    };
+
+    nextData.masteredObjectives = collectList('mastered', nextData.masteredObjectives || [], 'm_status_');
+    nextData.currentGoals = collectList('current', nextData.currentGoals || [], 'c_status_');
+
+    nextData.identifiedPreferences = {
+      ...(nextData.identifiedPreferences || {}),
+      tangible: gv('re_pref_tang'),
+      social: gv('re_pref_soc'),
+      ediblesSensory: gv('re_pref_ed')
+    };
+    const dischChecked = root.querySelector('input[name="re_disch_met"]:checked');
+    nextData.dischargePlanning = {
+      ...(nextData.dischargePlanning || {}),
+      criteria: gv('re_disch_crit'),
+      milestonesMet: Boolean(dischChecked && dischChecked.value === '1')
+    };
+    nextData.summaryRecommendations = {
+      ...(nextData.summaryRecommendations || {}),
+      summaryText: gv('re_sum_text'),
+      clinicianSignatureLine: `${gv('re_prov_name')}${gv('re_prov_cred') ? `, ${gv('re_prov_cred')}` : ''}`
+    };
+    nextData.consent = {
+      ...(nextData.consent || {}),
+      rbt1Name: gv('re_c_rbt1'),
+      caregiver1Name: gv('re_c_cg1')
+    };
+
+    return {
+      title,
+      report_date: reportDate,
+      period_start: periodStart,
+      period_end: periodEnd,
+      next_review_date: nextReview,
+      assessment_tool: tool,
+      data: nextData
+    };
+  }
+
+  function openPrintableReassessmentPdf(reportObj, abllsDomains) {
+    if (!reportObj) return;
+    const htmlBody = renderFormalReassessmentDocument(reportObj, abllsDomains);
+    const win = window.open('', '_blank', 'width=1020,height=840');
+    if (!win) { window.print(); return; }
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>${escHtml(reportObj.title || 'ABA Services Reassessment and Treatment Plan Update')}</title>
+<style>
+  @page { size: letter; margin: 0.55in; }
+  body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; background: #fff; font-size: 12px; line-height: 1.5; }
+  .reauth-paper { max-width: 820px; margin: 0 auto; padding: 12px 16px; }
+  .reauth-paper-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
+  .reauth-paper-org { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #047857; margin-bottom: 4px; }
+  .reauth-paper-title { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 800; color: #0f172a; }
+  .reauth-doc-stamp { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; border: 1px solid #0f172a; }
+  .reauth-demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 20px; margin-bottom: 14px; font-size: 12px; }
+  .reauth-demo-grid .span2 { grid-column: 1 / -1; }
+  .reauth-hours-table { width: 100%; border-collapse: collapse; margin: 12px 0 16px; font-size: 12px; }
+  .reauth-hours-table td { border: 1px solid #334155; padding: 8px 10px; vertical-align: top; }
+  .reauth-hours-label { width: 42%; font-weight: 600; background: #f8fafc; }
+  .reauth-cpt { color: #475569; font-weight: 500; font-size: 11px; }
+  .reauth-box-card, .reauth-boxed-section { border: 1px solid #334155; margin: 14px 0; break-inside: avoid; }
+  .reauth-box-card { padding: 12px; }
+  .reauth-box-heading { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+  .reauth-boxed-head { background: #cbd5e1; text-align: center; font-weight: 800; font-size: 12px; padding: 5px 10px; border-bottom: 1px solid #334155; letter-spacing: 0.04em; }
+  .reauth-boxed-body { padding: 12px; }
+  .reauth-section-bar { background: #cbd5e1; border: 1px solid #334155; text-align: center; font-weight: 800; font-size: 12.5px; padding: 5px 10px; margin: 18px 0 10px; letter-spacing: 0.04em; page-break-after: avoid; }
+  .reauth-section-bar.is-major { padding: 8px 10px; font-size: 13px; page-break-before: always; }
+  .reauth-subbar { background: #e2e8f0; border: 1px solid #475569; font-weight: 800; font-size: 11.5px; padding: 4px 10px; margin: 12px 0 8px; letter-spacing: 0.03em; page-break-after: avoid; }
+  .reauth-goal-block { padding: 8px 2px 12px; border-bottom: 1px solid #e2e8f0; break-inside: avoid; }
+  .reauth-target-title { text-align: center; font-weight: 700; font-size: 12.5px; margin: 4px 0 8px; }
+  .reauth-field { margin: 5px 0; font-size: 12px; }
+  .reauth-check-row { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 8px; font-size: 11px; border-bottom: 1px solid #94a3b8; padding-bottom: 4px; }
+  .reauth-check-item { display: inline-flex; align-items: center; gap: 4px; }
+  .reauth-box { font-size: 13px; }
+  .reauth-graph-wrap { margin: 8px auto; max-width: 640px; }
+  .reauth-graph-svg, .reauth-ablls-svg { width: 100%; height: auto; display: block; }
+  .reauth-ablls-panel { margin: 8px 0; break-inside: avoid; }
+  .reauth-sig-blank { border-bottom: 1px solid #0f172a; width: 240px; height: 22px; margin-top: 6px; }
+  .reauth-sig-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .reauth-sig-row { display: grid; grid-template-columns: auto 1fr auto 110px; gap: 8px; align-items: end; font-size: 11.5px; }
+  .reauth-sig-line, .reauth-date-line { border-bottom: 1px solid #0f172a; min-height: 18px; padding: 0 4px; }
+  .reauth-paper-foot { display: flex; justify-content: space-between; margin-top: 18px; padding-top: 8px; border-top: 1px solid #94a3b8; font-size: 10px; font-weight: 700; color: #334155; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  @media print { .no-print { display: none !important; } }
+</style>
+</head>
+<body>
+  <div class="no-print" style="background:#06150f;color:#fff;padding:10px 16px;display:flex;justify-content:space-between;align-items:center">
+    <span style="font-size:13px;font-weight:600">Formal Reassessment &amp; Treatment Plan Update — Print / Save as PDF</span>
+    <button onclick="window.print()" style="background:#059669;color:#fff;border:none;padding:7px 14px;border-radius:6px;font-weight:700;cursor:pointer">Print / Save PDF</button>
+  </div>
+  ${htmlBody}
+</body>
+</html>`);
+    win.document.close();
+  }
+
+  global.EbaReauthDoc = {
+    DEFAULT_ABLLS_DOMAINS,
+    MASTERED_SECTIONS,
+    CURRENT_SECTIONS,
+    STATUS_OPTIONS,
+    renderStatusCheckboxes,
+    renderClinicalTrendGraphSvg,
+    renderAbllsTrackingGridSvg,
+    renderFormalReassessmentDocument,
+    renderHistoryTimelineAndComparison,
+    renderReassessmentEditor,
+    collectEditorPayload,
+    openPrintableReassessmentPdf
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

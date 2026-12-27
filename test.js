@@ -3092,6 +3092,88 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Active Session Persistence & 1-Tap Resume: /api/sessions/active & /api/me expose tenant-scoped live/paused sessions, block parents & cross-clinic leakage, clear on end, and wire 1-tap banner, post-lock route return, stopwatch persistence & capture-phase activity tracking');
   }
 
+  // G. Per-Client Saved Progress Report & Reassessment Treatment Plan Update + Documented History
+  {
+    const elHist0 = await b('GET', '/api/clients/1/reauth-reports');
+    const elSeededCount = (elHist0.j.reports || []).length;
+    const newestSeeded = (elHist0.j.reports || [])[0];
+    const hasSeededDelta = Boolean(newestSeeded && newestSeeded.deltaFromPrior && typeof newestSeeded.deltaFromPrior.abllsDelta === 'number');
+
+    // Create new draft cloned from prior report (carries forward multi-period ABLLS-R colors)
+    const createdRep = await b('POST', '/api/clients/1/reauth-reports', {
+      report_type: 'reassessment_update',
+      clone_from_id: newestSeeded.id,
+      report_date: '2027-06-15',
+      title: 'Semi-Annual Reassessment & Treatment Plan Update (2027-06-15)'
+    });
+    const newId = createdRep.j.report && createdRep.j.report.id;
+    const newData = createdRep.j.report && createdRep.j.report.data;
+    const hasAllSections = Boolean(
+      newData && newData.header && newData.recommendedHours &&
+      newData.assessment && Array.isArray(newData.assessment.trackingPeriods) && newData.assessment.trackingPeriods.length >= 3 &&
+      Array.isArray(newData.masteredObjectives) && Array.isArray(newData.currentGoals) &&
+      newData.currentGoals.some((g) => g.isBehaviorGoal && g.operationalDefinition && g.antecedentInterventions && g.consequenceStrategies) &&
+      newData.identifiedPreferences && newData.dischargePlanning && newData.summaryRecommendations && newData.consent
+    );
+
+    // Edit draft & verify version bump + hours/units recalculation
+    const editedData = JSON.parse(JSON.stringify(newData));
+    editedData.recommendedHours = { bcbaHoursPerMonth: 16, rbtHoursPerWeek: 22, parentSessionsPerMonth: 3 };
+    editedData.dischargePlanning.milestonesMet = false;
+    const updRes = await b('PUT', `/api/reauth-reports/${newId}`, {
+      title: 'Updated Reassessment Draft (2027-06-15)',
+      data: editedData
+    });
+    const updUnitsOk = Boolean(
+      updRes.s === 200 && updRes.j.report.version === (createdRep.j.report.version + 1) &&
+      updRes.j.report.data.recommendedHours.bcbaUnitsPerMonth === 64 &&
+      updRes.j.report.data.recommendedHours.rbtUnitsPerWeek === 88
+    );
+
+    // Clinical guardrails: unsigned draft cannot be submitted; RBT cannot create/sign; Parent blocked; Clinic #2 blocked (IDOR)
+    const submitDraftBlocked = await b('POST', `/api/reauth-reports/${newId}/submit`, {});
+    const rbtCreateBlocked = await r('POST', '/api/clients/1/reauth-reports', {});
+    const rbtSignBlocked = await r('POST', `/api/reauth-reports/${newId}/sign`, {});
+    const parentListBlocked = await p('GET', '/api/clients/1/reauth-reports');
+    const c2ListBlocked = await bcba2('GET', '/api/clients/1/reauth-reports');
+    const c2ReadBlocked = await bcba2('GET', `/api/reauth-reports/${newId}`);
+    const c2SignBlocked = await bcba2('POST', `/api/reauth-reports/${newId}/sign`, {});
+
+    // BCBA signs & locks -> becomes immutable (409 on PUT/DELETE), then submit succeeds
+    const signRes = await b('POST', `/api/reauth-reports/${newId}/sign`, {});
+    const editSignedBlocked = await b('PUT', `/api/reauth-reports/${newId}`, { title: 'Tamper Attempt' });
+    const delSignedBlocked = await b('DELETE', `/api/reauth-reports/${newId}`);
+    const submitSignedOk = await b('POST', `/api/reauth-reports/${newId}/submit`, {});
+
+    // Draft deletion works for unsigned draft
+    const tempDraft = await b('POST', '/api/clients/1/reauth-reports', { title: 'Temp Draft To Delete' });
+    const delDraftOk = await b('DELETE', `/api/reauth-reports/${tempDraft.j.report.id}`);
+
+    // Frontend asset & zero-PHI hygiene checks
+    const reauthJsRes = await fetch(`${base}/reauth-doc.js`);
+    const reauthJsTxt = await reauthJsRes.text();
+    const genTxt = fs.readFileSync(path.join(__dirname, 'lib', 'generators.js'), 'utf8');
+    const appTxt = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const idxTxt = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+    const zeroTemplatePhi = !/BAYADA|Jena Smith|Juinio|HMSA/i.test(reauthJsTxt + genTxt + appTxt);
+
+    ok(elHist0.s === 200 && elSeededCount >= 2 && hasSeededDelta &&
+       createdRep.s === 200 && createdRep.j.report.status === 'draft' && hasAllSections &&
+       updUnitsOk &&
+       submitDraftBlocked.s === 400 &&
+       rbtCreateBlocked.s === 403 && rbtSignBlocked.s === 403 &&
+       parentListBlocked.s === 403 &&
+       c2ListBlocked.s === 403 && c2ReadBlocked.s === 403 && c2SignBlocked.s === 403 &&
+       signRes.s === 200 && signRes.j.report.status === 'signed' && Boolean(signRes.j.report.bcba_signed_by) &&
+       editSignedBlocked.s === 409 && delSignedBlocked.s === 409 &&
+       submitSignedOk.s === 200 && submitSignedOk.j.report.status === 'submitted' &&
+       delDraftOk.s === 200 &&
+       reauthJsRes.status === 200 && reauthJsTxt.includes('renderAbllsTrackingGridSvg') && reauthJsTxt.includes('renderClinicalTrendGraphSvg') &&
+       idxTxt.includes('/reauth-doc.js?') &&
+       zeroTemplatePhi,
+       'Saved Per-Client Progress Report & Reassessment History: Multi-period ABLLS-R grid, mastered/active goal SVG trendlines, hours/units, preferences/discharge/consent, draft->sign->submit guardrails, signed immutability, multi-tenant IDOR protection & zero template PHI verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

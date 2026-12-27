@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS staff_invites(id INTEGER PRIMARY KEY, clinic_id INTEG
 CREATE TABLE IF NOT EXISTS client_assessments(id INTEGER PRIMARY KEY, client_id INTEGER, assessment_ref_id TEXT, assessment_name TEXT, edition TEXT DEFAULT '', assessor_name TEXT DEFAULT '', assessor_role TEXT DEFAULT 'BCBA', assessment_date TEXT DEFAULT '', report_date TEXT DEFAULT '', status TEXT DEFAULT 'Completed', notes TEXT DEFAULT '', created_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS assessment_findings(id INTEGER PRIMARY KEY, client_id INTEGER, assessment_id INTEGER, assessment_name TEXT, domain TEXT, finding_text TEXT, result_value TEXT DEFAULT '', evidence_source TEXT DEFAULT '', context TEXT DEFAULT '', strengths TEXT DEFAULT '', support_needs TEXT DEFAULT '', missing_info_flag TEXT DEFAULT '', priority_status TEXT DEFAULT 'priority_goal', entered_by TEXT DEFAULT '', created_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS smart_goal_drafts(id INTEGER PRIMARY KEY, client_id INTEGER, finding_id INTEGER, goal_type TEXT DEFAULT 'skill_acquisition', raw_goal_text TEXT DEFAULT '', refined_goal_text TEXT DEFAULT '', domain TEXT DEFAULT 'Skill Acquisition', operational_definition TEXT DEFAULT '', onset_criteria TEXT DEFAULT '', offset_criteria TEXT DEFAULT '', episode_rule TEXT DEFAULT '', examples TEXT DEFAULT '', non_examples TEXT DEFAULT '', exclusions TEXT DEFAULT '', primary_measurement TEXT DEFAULT 'trial_by_trial', secondary_measurement TEXT DEFAULT '', measurement_rationale TEXT DEFAULT '', data_fields_json TEXT DEFAULT '[]', sample_rows_json TEXT DEFAULT '[]', clarity_json TEXT DEFAULT '{}', baseline_data TEXT DEFAULT '', mastery_criteria TEXT DEFAULT '', status TEXT DEFAULT 'draft', created_by TEXT DEFAULT '', approved_by TEXT DEFAULT '', approved_at TEXT DEFAULT '', activated_entity_type TEXT DEFAULT '', activated_entity_id INTEGER, created_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS reauth_reports(id INTEGER PRIMARY KEY, client_id INTEGER, clinic_id INTEGER DEFAULT 1, report_type TEXT DEFAULT 'reassessment_update', title TEXT DEFAULT '', report_date TEXT DEFAULT '', period_start TEXT DEFAULT '', period_end TEXT DEFAULT '', next_review_date TEXT DEFAULT '', assessment_tool TEXT DEFAULT 'ABLLS-R', status TEXT DEFAULT 'draft', bcba_signed_by TEXT DEFAULT '', bcba_signed_at TEXT DEFAULT '', submitted_at TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_at TEXT DEFAULT '', version INTEGER DEFAULT 1, data_json TEXT DEFAULT '{}');
 `);
 try { db.exec("ALTER TABLE users ADD COLUMN firebase_uid TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
@@ -1372,6 +1373,10 @@ function stripSuperAdminFromClientSnapshot(snapshot) {
       cleanTables.clients = rows.filter((c) => c && (Number(c.clinic_id) || 1) === 1);
       return;
     }
+    if (tName === 'reauth_reports') {
+      cleanTables.reauth_reports = rows.filter((r) => r && (Number(r.clinic_id) || 1) === 1);
+      return;
+    }
     cleanTables[tName] = rows;
   });
   return signVaultPayload({ ...snapshot, tables: cleanTables });
@@ -1417,6 +1422,159 @@ function upgradeExistingData() {
   }
   if (el && le) {
     seedClinicalModules(el.id, le.id, 1, 2);
+  }
+  // Seed documented historical Progress Reports & Reassessment Updates for Eleanor (2 periods) and Leon (1 draft)
+  if (el && !get('SELECT COUNT(*) c FROM reauth_reports WHERE client_id=?', el.id).c) {
+    const todayIso = getLocalDate();
+    const sixMoAgo = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+    const twelveMoAgo = new Date(Date.now() - 360 * 86400000).toISOString().slice(0, 10);
+    const sixMoAhead = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+    const elGoals = all('SELECT * FROM goals WHERE client_id=?', el.id).map(goalProgress);
+    const elAbc = all('SELECT * FROM abc_logs WHERE client_id=? ORDER BY id DESC', el.id);
+    const elBehEv = all('SELECT * FROM behavior_events WHERE client_id=? ORDER BY id DESC', el.id);
+    const elBps = all('SELECT * FROM behavior_programs WHERE client_id=?', el.id).map((bp) => enrichBehaviorProgram(bp, elBehEv, elAbc));
+    const elPlans = all('SELECT * FROM plans WHERE client_id=?', el.id).map((pl) => ({ ...pl, data: parse(pl.data) }));
+    const elAuths = all('SELECT * FROM authorizations WHERE client_id=?', el.id);
+    const elAssess = all('SELECT * FROM client_assessments WHERE client_id=? ORDER BY id DESC', el.id);
+    const elFind = all('SELECT * FROM assessment_findings WHERE client_id=? ORDER BY id DESC', el.id);
+
+    const histDoc1 = G.buildReassessmentDocument({
+      client: el,
+      goals: elGoals.map((g) => ({ ...g, current: Math.max(g.baseline, Math.round((g.baseline + (g.current || g.baseline)) / 2)), status: 'active', mastery_met: false })),
+      behaviorPrograms: elBps,
+      behaviorEvents: elBehEv,
+      abcLogs: elAbc,
+      plans: elPlans,
+      auths: elAuths,
+      supervision: { supPct: 7 },
+      assessments: elAssess,
+      assessmentFindings: elFind,
+      rbtNames: ['Sam Lee, RBT'],
+      options: {
+        reportDate: sixMoAgo,
+        periodStart: twelveMoAgo,
+        periodEnd: sixMoAgo,
+        nextReviewDate: todayIso,
+        assessmentTool: 'ABLLS-R',
+        gender: 'Female',
+        language: 'English',
+        providerName: 'Dr. Dana Rivera, BCBA',
+        providerCredentials: 'PhD, BCBA-D, LBA',
+        rbtHoursPerWeek: 20,
+        bcbaHoursPerMonth: 12,
+        parentSessionsPerMonth: 2
+      }
+    });
+    // Trim first historical report to 2 periods so the second report visually adds Period 3!
+    if (histDoc1.assessment && Array.isArray(histDoc1.assessment.trackingPeriods)) {
+      histDoc1.assessment.trackingPeriods = histDoc1.assessment.trackingPeriods.slice(0, 2);
+      const pLast = histDoc1.assessment.trackingPeriods[histDoc1.assessment.trackingPeriods.length - 1];
+      const pPrev = histDoc1.assessment.trackingPeriods[0];
+      const sumP = (sc) => Object.values(sc || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+      histDoc1.metricsSnapshot.abllsTotalMastered = sumP(pLast && pLast.scores);
+      histDoc1.metricsSnapshot.abllsGainSincePrior = Math.max(0, sumP(pLast && pLast.scores) - sumP(pPrev && pPrev.scores));
+    }
+    histDoc1.consent.bcbaDate = sixMoAgo;
+    histDoc1.consent.rbt1Date = sixMoAgo;
+    histDoc1.consent.caregiver1Date = sixMoAgo;
+
+    const r1Ts = `${sixMoAgo}T16:30:00.000Z`;
+    run(
+      'INSERT INTO reauth_reports(client_id,clinic_id,report_type,title,report_date,period_start,period_end,next_review_date,assessment_tool,status,bcba_signed_by,bcba_signed_at,submitted_at,created_by,created_at,updated_at,version,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      el.id, Number(el.clinic_id) || 1, 'progress_report',
+      `6-Month Progress Report & Treatment Plan Update (${sixMoAgo})`,
+      sixMoAgo, twelveMoAgo, sixMoAgo, todayIso, 'ABLLS-R', 'submitted',
+      'Dr. Dana Rivera, BCBA', r1Ts, r1Ts, 'Dr. Dana Rivera, BCBA', r1Ts, r1Ts, 1,
+      JSON.stringify(histDoc1)
+    );
+
+    const histDoc2 = G.buildReassessmentDocument({
+      client: el,
+      goals: elGoals.map((g, idx) => idx === 2 ? { ...g, status: 'mastered', mastery_met: true, current: 90 } : g),
+      behaviorPrograms: elBps,
+      behaviorEvents: elBehEv,
+      abcLogs: elAbc,
+      plans: elPlans,
+      auths: elAuths,
+      supervision: { supPct: 8 },
+      assessments: elAssess,
+      assessmentFindings: elFind,
+      priorReports: [{ data: histDoc1 }],
+      rbtNames: ['Sam Lee, RBT'],
+      options: {
+        reportDate: todayIso,
+        periodStart: sixMoAgo,
+        periodEnd: todayIso,
+        nextReviewDate: sixMoAhead,
+        assessmentTool: 'ABLLS-R',
+        gender: 'Female',
+        language: 'English',
+        providerName: 'Dr. Dana Rivera, BCBA',
+        providerCredentials: 'PhD, BCBA-D, LBA',
+        rbtHoursPerWeek: 20,
+        bcbaHoursPerMonth: 12,
+        parentSessionsPerMonth: 2
+      }
+    });
+    histDoc2.consent.bcbaDate = todayIso;
+    const r2Ts = new Date(Date.now() - 86400000).toISOString();
+    run(
+      'INSERT INTO reauth_reports(client_id,clinic_id,report_type,title,report_date,period_start,period_end,next_review_date,assessment_tool,status,bcba_signed_by,bcba_signed_at,submitted_at,created_by,created_at,updated_at,version,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      el.id, Number(el.clinic_id) || 1, 'reassessment_update',
+      `ABA Services Reassessment & Treatment Plan Update (${todayIso})`,
+      todayIso, sixMoAgo, todayIso, sixMoAhead, 'ABLLS-R', 'signed',
+      'Dr. Dana Rivera, BCBA', r2Ts, '', 'Dr. Dana Rivera, BCBA', r2Ts, r2Ts, 2,
+      JSON.stringify(histDoc2)
+    );
+  }
+  if (le && !get('SELECT COUNT(*) c FROM reauth_reports WHERE client_id=?', le.id).c) {
+    const todayIso = getLocalDate();
+    const sixMoAgo = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+    const sixMoAhead = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+    const leGoals = all('SELECT * FROM goals WHERE client_id=?', le.id).map(goalProgress);
+    const leAbc = all('SELECT * FROM abc_logs WHERE client_id=? ORDER BY id DESC', le.id);
+    const leBehEv = all('SELECT * FROM behavior_events WHERE client_id=? ORDER BY id DESC', le.id);
+    const leBps = all('SELECT * FROM behavior_programs WHERE client_id=?', le.id).map((bp) => enrichBehaviorProgram(bp, leBehEv, leAbc));
+    const lePlans = all('SELECT * FROM plans WHERE client_id=?', le.id).map((pl) => ({ ...pl, data: parse(pl.data) }));
+    const leAuths = all('SELECT * FROM authorizations WHERE client_id=?', le.id);
+    const leAssess = all('SELECT * FROM client_assessments WHERE client_id=? ORDER BY id DESC', le.id);
+    const leFind = all('SELECT * FROM assessment_findings WHERE client_id=? ORDER BY id DESC', le.id);
+    const leDoc = G.buildReassessmentDocument({
+      client: le,
+      goals: leGoals,
+      behaviorPrograms: leBps,
+      behaviorEvents: leBehEv,
+      abcLogs: leAbc,
+      plans: lePlans,
+      auths: leAuths,
+      supervision: { supPct: 6 },
+      assessments: leAssess,
+      assessmentFindings: leFind,
+      rbtNames: ['Sam Lee, RBT'],
+      options: {
+        reportDate: todayIso,
+        periodStart: sixMoAgo,
+        periodEnd: todayIso,
+        nextReviewDate: sixMoAhead,
+        assessmentTool: 'ABLLS-R',
+        gender: 'Male',
+        language: 'English',
+        providerName: 'Dr. Dana Rivera, BCBA',
+        providerCredentials: 'PhD, BCBA-D, LBA',
+        rbtHoursPerWeek: 15,
+        bcbaHoursPerMonth: 8,
+        parentSessionsPerMonth: 2
+      }
+    });
+    const ts = new Date().toISOString();
+    run(
+      'INSERT INTO reauth_reports(client_id,clinic_id,report_type,title,report_date,period_start,period_end,next_review_date,assessment_tool,status,bcba_signed_by,bcba_signed_at,submitted_at,created_by,created_at,updated_at,version,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      le.id, Number(le.clinic_id) || 1, 'reassessment_update',
+      `ABA Services Reassessment & Treatment Plan Update (${todayIso})`,
+      todayIso, sixMoAgo, todayIso, sixMoAhead, 'ABLLS-R', 'draft',
+      '', '', '', 'Dr. Dana Rivera, BCBA', ts, ts, 1,
+      JSON.stringify(leDoc)
+    );
   }
   const existingBps = all('SELECT * FROM behavior_programs');
   existingBps.forEach((bp) => {
@@ -2206,7 +2364,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null, userRow = null) {
   return cookiesOut.length === 1 ? cookiesOut[0] : cookiesOut;
 }
 
-const EBA_SERVER_BUILD = '20261227_5';
+const EBA_SERVER_BUILD = '20261227_6';
 
 function listOpenSessionsForUser(u) {
   if (!u || u.role === 'PARENT') return [];
@@ -5048,7 +5206,25 @@ route('GET', '/api/clients/:id', (u, b, p) => {
     assessmentFindings,
     skillGapAnalysis,
     smartGoalDrafts,
-    reportTemplate
+    reportTemplate,
+    reauthReports: isParent ? [] : listSavedReauthReportsForClient(c.id).map((rep) => ({
+      id: rep.id,
+      client_id: rep.client_id,
+      report_type: rep.report_type,
+      title: rep.title,
+      report_date: rep.report_date,
+      period_start: rep.period_start,
+      period_end: rep.period_end,
+      next_review_date: rep.next_review_date,
+      assessment_tool: rep.assessment_tool,
+      status: rep.status,
+      bcba_signed_by: rep.bcba_signed_by,
+      bcba_signed_at: rep.bcba_signed_at,
+      submitted_at: rep.submitted_at,
+      version: rep.version,
+      metrics: rep.data && rep.data.metricsSnapshot ? rep.data.metricsSnapshot : null,
+      recommendedHours: rep.data && rep.data.recommendedHours ? rep.data.recommendedHours : null
+    }))
   };
 });
 route('GET', '/api/clients/:id/billing-snapshot', (u, b, p) => {
@@ -5068,8 +5244,370 @@ route('GET', '/api/clients/:id/fba-report', (u, b, p) => {
   const plans = all('SELECT * FROM plans WHERE client_id=?', c.id).map((x) => ({ ...x, data: parse(x.data) }));
   return G.generateFbaReport({ client: c, abcLogs: rawAbc, abcSummary, plans });
 });
+function hydrateReauthReportRow(row) {
+  if (!row) return null;
+  const data = parse(row.data_json) || {};
+  return {
+    id: Number(row.id),
+    client_id: Number(row.client_id),
+    clinic_id: Number(row.clinic_id) || 1,
+    report_type: row.report_type || 'reassessment_update',
+    title: row.title || (data.header && data.header.documentTitle) || 'Reassessment & Treatment Plan Update',
+    report_date: row.report_date || (data.header && data.header.reportDate) || '',
+    period_start: row.period_start || (data.header && data.header.periodStart) || '',
+    period_end: row.period_end || (data.header && data.header.periodEnd) || '',
+    next_review_date: row.next_review_date || (data.header && data.header.nextReviewDate) || '',
+    assessment_tool: row.assessment_tool || (data.assessment && data.assessment.tool) || 'ABLLS-R',
+    status: row.status || 'draft',
+    bcba_signed_by: row.bcba_signed_by || '',
+    bcba_signed_at: row.bcba_signed_at || '',
+    submitted_at: row.submitted_at || '',
+    created_by: row.created_by || '',
+    created_at: row.created_at || '',
+    updated_at: row.updated_at || '',
+    version: Number(row.version) || 1,
+    data
+  };
+}
+
+function listSavedReauthReportsForClient(clientId) {
+  const rows = all('SELECT * FROM reauth_reports WHERE client_id=? ORDER BY id DESC', Number(clientId))
+    .map(hydrateReauthReportRow)
+    .sort((a, b) => {
+      const dc = String(b.report_date || '').localeCompare(String(a.report_date || ''));
+      return dc !== 0 ? dc : (b.id - a.id);
+    });
+  // Compute longitudinal deltas comparing each report against the chronologically previous report
+  return rows.map((rep, idx) => {
+    const prior = rows[idx + 1] || null;
+    const curMetrics = (rep.data && rep.data.metricsSnapshot) || {};
+    const prevMetrics = (prior && prior.data && prior.data.metricsSnapshot) || null;
+    const curHrs = (rep.data && rep.data.recommendedHours) || {};
+    const prevHrs = (prior && prior.data && prior.data.recommendedHours) || null;
+    const deltaFromPrior = prevMetrics ? {
+      priorReportId: prior.id,
+      priorReportDate: prior.report_date,
+      abllsDelta: (Number(curMetrics.abllsTotalMastered) || 0) - (Number(prevMetrics.abllsTotalMastered) || 0),
+      masteredDelta: (Number(curMetrics.masteredCount) || 0) - (Number(prevMetrics.masteredCount) || 0),
+      rbtHoursDelta: (Number(curHrs.rbtHoursPerWeek) || 0) - (Number((prevHrs && prevHrs.rbtHoursPerWeek) || 0)),
+      bcbaHoursDelta: (Number(curHrs.bcbaHoursPerMonth) || 0) - (Number((prevHrs && prevHrs.bcbaHoursPerMonth) || 0))
+    } : null;
+    return { ...rep, deltaFromPrior };
+  });
+}
+
+function generateLiveReassessmentForClient(c, providerUser, options = {}, priorReports = null) {
+  const goals = all('SELECT * FROM goals WHERE client_id=?', c.id).map(goalProgress);
+  const abcLogs = all('SELECT * FROM abc_logs WHERE client_id=? ORDER BY id DESC', c.id);
+  const auths = all('SELECT * FROM authorizations WHERE client_id=?', c.id);
+  const assessments = all('SELECT * FROM client_assessments WHERE client_id=? ORDER BY id DESC', c.id);
+  const assessmentFindings = all('SELECT * FROM assessment_findings WHERE client_id=? ORDER BY id DESC', c.id);
+  const behaviorEvents = all('SELECT * FROM behavior_events WHERE client_id=? ORDER BY id DESC', c.id);
+  const behaviorPrograms = all('SELECT * FROM behavior_programs WHERE client_id=?', c.id).map((bp) => enrichBehaviorProgram(bp, behaviorEvents, abcLogs));
+  const plans = all('SELECT * FROM plans WHERE client_id=?', c.id).map((x) => ({ ...x, data: parse(x.data) }));
+  const assignedIds = all('SELECT user_id FROM assignments WHERE client_id=?', c.id).map((x) => Number(x.user_id));
+  const rbtNames = all('SELECT id,name,role FROM users')
+    .filter((usr) => usr.role === 'RBT' && assignedIds.includes(Number(usr.id)))
+    .map((usr) => usr.name);
+  const monthPrefix = getLocalDate().slice(0, 7);
+  const rbtUserIds = new Set(all('SELECT id FROM users WHERE role=\'RBT\'').map((x) => x.id));
+  const rbtSessions = all('SELECT * FROM sessions WHERE start LIKE ?', monthPrefix + '%').filter((s) => rbtUserIds.has(s.user_id) && Number(s.client_id) === Number(c.id));
+  const rbtDirectMinutes = rbtSessions.reduce((sum, s) => sum + (s.units ? s.units * 15 : 0), 0);
+  const supLogs = all('SELECT * FROM supervision_logs WHERE client_id=? AND ts LIKE ?', c.id, monthPrefix + '%');
+  const supMinutes = supLogs.reduce((sum, s) => sum + (s.minutes || 0), 0);
+  const supPct = rbtDirectMinutes > 0 ? Math.round((supMinutes / rbtDirectMinutes) * 100) : 0;
+  const supervision = { rbtDirectMinutes, supMinutes, supPct, compliant: supPct >= 5 };
+  const priors = Array.isArray(priorReports) ? priorReports : listSavedReauthReportsForClient(c.id);
+  return G.buildReassessmentDocument({
+    client: c,
+    goals,
+    behaviorPrograms,
+    behaviorEvents,
+    abcLogs,
+    plans,
+    auths,
+    supervision,
+    assessments,
+    assessmentFindings,
+    priorReports: priors,
+    providerUser,
+    rbtNames,
+    options
+  });
+}
+
+route('GET', '/api/clients/:id/reauth-reports', (u, b, p, ctx) => {
+  if (u.role === 'PARENT') bad(403, 'Not allowed');
+  clientOr403(u, p.id);
+  const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  if (!c) bad(404, 'Client not found');
+  const reports = listSavedReauthReportsForClient(c.id);
+  logAudit(u, {
+    client_id: c.id,
+    entity_type: 'reauth_report',
+    action: 'PHI_READ',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `${u.role} viewed documented reassessment history (${reports.length} report(s)) for client #${c.id}`
+  });
+  return {
+    client_id: c.id,
+    client_name: c.name,
+    abllsDomains: G.ABLLS_DOMAINS,
+    reports
+  };
+});
+
+route('POST', '/api/clients/:id/reauth-reports', (u, b, p, ctx) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  clientOr403(u, p.id);
+  const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  if (!c) bad(404, 'Client not found');
+  const existing = listSavedReauthReportsForClient(c.id);
+  const todayIso = getLocalDate();
+  const reportDate = String((b && b.report_date) || todayIso).slice(0, 10);
+  const reportType = ['progress_report', 'reassessment_update', 'initial_treatment_plan'].includes(String((b && b.report_type) || ''))
+    ? String(b.report_type)
+    : 'reassessment_update';
+  const cloneFromId = Number(b && b.clone_from_id) || 0;
+  let priorReportsForGen = existing;
+  let baseData;
+
+  if (cloneFromId) {
+    const srcRow = get('SELECT * FROM reauth_reports WHERE id=?', cloneFromId);
+    if (!srcRow || Number(srcRow.client_id) !== Number(c.id)) bad(404, 'Source reassessment report not found for this client');
+    const hydratedSrc = hydrateReauthReportRow(srcRow);
+    priorReportsForGen = [hydratedSrc, ...existing.filter((x) => x.id !== hydratedSrc.id)];
+    baseData = generateLiveReassessmentForClient(c, u, {
+      reportDate,
+      periodStart: String((b && b.period_start) || hydratedSrc.report_date || ''),
+      periodEnd: String((b && b.period_end) || reportDate),
+      nextReviewDate: String((b && b.next_review_date) || ''),
+      assessmentTool: String((b && b.assessment_tool) || hydratedSrc.assessment_tool || 'ABLLS-R'),
+      gender: (hydratedSrc.data && hydratedSrc.data.header && hydratedSrc.data.header.gender) || 'Not specified',
+      language: (hydratedSrc.data && hydratedSrc.data.header && hydratedSrc.data.header.language) || 'English',
+      referringProvider: (hydratedSrc.data && hydratedSrc.data.header && hydratedSrc.data.header.referringProvider) || '',
+      rbtHoursPerWeek: hydratedSrc.data && hydratedSrc.data.recommendedHours && hydratedSrc.data.recommendedHours.rbtHoursPerWeek,
+      bcbaHoursPerMonth: hydratedSrc.data && hydratedSrc.data.recommendedHours && hydratedSrc.data.recommendedHours.bcbaHoursPerMonth,
+      parentSessionsPerMonth: hydratedSrc.data && hydratedSrc.data.recommendedHours && hydratedSrc.data.recommendedHours.parentSessionsPerMonth
+    }, priorReportsForGen);
+    // Carry forward caregiver preferences & custom goals from cloned report if desired
+    if (hydratedSrc.data && hydratedSrc.data.identifiedPreferences) {
+      baseData.identifiedPreferences = { ...baseData.identifiedPreferences, ...hydratedSrc.data.identifiedPreferences };
+    }
+  } else {
+    baseData = generateLiveReassessmentForClient(c, u, {
+      reportDate,
+      periodStart: String((b && b.period_start) || ''),
+      periodEnd: String((b && b.period_end) || reportDate),
+      nextReviewDate: String((b && b.next_review_date) || ''),
+      assessmentTool: String((b && b.assessment_tool) || 'ABLLS-R'),
+      gender: String((b && b.gender) || ''),
+      language: String((b && b.language) || 'English'),
+      referringProvider: String((b && b.referring_provider) || ''),
+      rbtHoursPerWeek: Number(b && b.rbt_hours_per_week) || undefined,
+      bcbaHoursPerMonth: Number(b && b.bcba_hours_per_month) || undefined,
+      parentSessionsPerMonth: Number(b && b.parent_sessions_per_month) || undefined
+    }, priorReportsForGen);
+  }
+
+  if (b && b.data && typeof b.data === 'object') {
+    baseData = { ...baseData, ...b.data };
+  }
+
+  const title = String((b && b.title) || (reportType === 'progress_report'
+    ? `Progress Report (${reportDate})`
+    : `ABA Services Reassessment & Treatment Plan Update (${reportDate})`)).slice(0, 180);
+  const periodStart = String((baseData.header && baseData.header.periodStart) || (b && b.period_start) || reportDate);
+  const periodEnd = String((baseData.header && baseData.header.periodEnd) || (b && b.period_end) || reportDate);
+  const nextReview = String((baseData.header && baseData.header.nextReviewDate) || (b && b.next_review_date) || '');
+  const tool = String((baseData.assessment && baseData.assessment.tool) || (b && b.assessment_tool) || 'ABLLS-R');
+  const nowIso = new Date().toISOString();
+  const nextVer = existing.length + 1;
+
+  // Clinical Guardrail: Always created as `draft` requiring BCBA review & signature before submission
+  const ins = run(
+    'INSERT INTO reauth_reports(client_id,clinic_id,report_type,title,report_date,period_start,period_end,next_review_date,assessment_tool,status,bcba_signed_by,bcba_signed_at,submitted_at,created_by,created_at,updated_at,version,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    c.id, Number(c.clinic_id) || 1, reportType, title, reportDate, periodStart, periodEnd, nextReview,
+    tool, 'draft', '', '', '', u.name, nowIso, nowIso, nextVer, JSON.stringify(baseData)
+  );
+  const created = hydrateReauthReportRow(get('SELECT * FROM reauth_reports WHERE id=?', Number(ins.lastInsertRowid)));
+  logAudit(u, {
+    client_id: c.id,
+    entity_type: 'reauth_report',
+    entity_id: created.id,
+    action: 'CREATE_REAUTH_REPORT',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Created ${reportType} draft #${created.id} (${tool}, ${reportDate}) for client #${c.id}`
+  });
+  return { ok: true, report: created, reports: listSavedReauthReportsForClient(c.id) };
+});
+
+route('GET', '/api/reauth-reports/:id', (u, b, p, ctx) => {
+  if (u.role === 'PARENT') bad(403, 'Not allowed');
+  const row = get('SELECT * FROM reauth_reports WHERE id=?', +p.id);
+  if (!row) bad(404, 'Reassessment report not found');
+  clientOr403(u, row.client_id);
+  logAudit(u, {
+    client_id: row.client_id,
+    entity_type: 'reauth_report',
+    entity_id: row.id,
+    action: 'PHI_READ',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `${u.role} opened saved reassessment report #${row.id}`
+  });
+  return { report: hydrateReauthReportRow(row), abllsDomains: G.ABLLS_DOMAINS };
+});
+
+route('PUT', '/api/reauth-reports/:id', (u, b, p, ctx) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const row = get('SELECT * FROM reauth_reports WHERE id=?', +p.id);
+  if (!row) bad(404, 'Reassessment report not found');
+  clientOr403(u, row.client_id);
+  if (row.status === 'signed' || row.status === 'submitted') {
+    bad(409, 'Signed reassessment reports are locked in the documented history. Clone it to create a new revision draft.');
+  }
+  const curData = parse(row.data_json) || {};
+  const nextData = (b && b.data && typeof b.data === 'object') ? { ...curData, ...b.data } : curData;
+
+  // Recompute authoritative metricsSnapshot from the updated goals & ABLLS-R periods
+  if (nextData.recommendedHours) {
+    const rh = nextData.recommendedHours;
+    rh.bcbaHoursPerMonth = Math.max(0, Number(rh.bcbaHoursPerMonth) || 0);
+    rh.bcbaUnitsPerMonth = Number(rh.bcbaUnitsPerMonth) || rh.bcbaHoursPerMonth * 4;
+    rh.rbtHoursPerWeek = Math.max(0, Number(rh.rbtHoursPerWeek) || 0);
+    rh.rbtUnitsPerWeek = Number(rh.rbtUnitsPerWeek) || rh.rbtHoursPerWeek * 4;
+    rh.parentSessionsPerMonth = Math.max(0, Number(rh.parentSessionsPerMonth) || 0);
+    rh.parentUnitsPerMonth = Number(rh.parentUnitsPerMonth) || rh.parentSessionsPerMonth * 4;
+  }
+  const periods = (nextData.assessment && Array.isArray(nextData.assessment.trackingPeriods)) ? nextData.assessment.trackingPeriods : [];
+  const sumP = (sc) => Object.values(sc || {}).reduce((a, v) => a + Math.max(0, Number(v) || 0), 0);
+  const latestTotal = periods.length ? sumP(periods[periods.length - 1].scores) : 0;
+  const priorTotal = periods.length >= 2 ? sumP(periods[periods.length - 2].scores) : 0;
+  const mList = Array.isArray(nextData.masteredObjectives) ? nextData.masteredObjectives : [];
+  const cList = Array.isArray(nextData.currentGoals) ? nextData.currentGoals : [];
+  nextData.metricsSnapshot = {
+    ...(nextData.metricsSnapshot || {}),
+    masteredCount: mList.length + cList.filter((g) => g.statusOption === 'mastered').length,
+    activeCount: cList.filter((g) => g.statusOption !== 'discontinue' && g.statusOption !== 'mastered').length,
+    newCount: cList.filter((g) => g.statusOption === 'new').length,
+    discontinuedCount: cList.filter((g) => g.statusOption === 'discontinue').length,
+    abllsTotalMastered: latestTotal,
+    abllsGainSincePrior: Math.max(0, latestTotal - priorTotal)
+  };
+
+  const title = String((b && b.title) || row.title).slice(0, 180);
+  const reportDate = String((b && b.report_date) || (nextData.header && nextData.header.reportDate) || row.report_date).slice(0, 10);
+  const periodStart = String((b && b.period_start) || (nextData.header && nextData.header.periodStart) || row.period_start).slice(0, 10);
+  const periodEnd = String((b && b.period_end) || (nextData.header && nextData.header.periodEnd) || row.period_end).slice(0, 10);
+  const nextReview = String((b && b.next_review_date) || (nextData.header && nextData.header.nextReviewDate) || row.next_review_date).slice(0, 10);
+  const tool = String((b && b.assessment_tool) || (nextData.assessment && nextData.assessment.tool) || row.assessment_tool);
+  const nowIso = new Date().toISOString();
+  const nextVer = (Number(row.version) || 1) + 1;
+
+  run(
+    'UPDATE reauth_reports SET title=?, report_date=?, period_start=?, period_end=?, next_review_date=?, assessment_tool=?, updated_at=?, version=?, data_json=? WHERE id=?',
+    title, reportDate, periodStart, periodEnd, nextReview, tool, nowIso, nextVer, JSON.stringify(nextData), row.id
+  );
+  const updated = hydrateReauthReportRow(get('SELECT * FROM reauth_reports WHERE id=?', row.id));
+  logAudit(u, {
+    client_id: row.client_id,
+    entity_type: 'reauth_report',
+    entity_id: row.id,
+    action: 'UPDATE_REAUTH_REPORT',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Updated reassessment draft #${row.id} (v${nextVer})`
+  });
+  return { ok: true, report: updated, reports: listSavedReauthReportsForClient(row.client_id) };
+});
+
+route('POST', '/api/reauth-reports/:id/sign', (u, b, p, ctx) => {
+  // Clinical Guardrail: Only BCBA / Owner / Super-Admin can clinically approve & lock a reassessment report
+  need(u, 'BCBA', 'OWNER', 'SUPER_ADMIN');
+  const row = get('SELECT * FROM reauth_reports WHERE id=?', +p.id);
+  if (!row) bad(404, 'Reassessment report not found');
+  clientOr403(u, row.client_id);
+  const nowIso = new Date().toISOString();
+  const todayIso = getLocalDate();
+  const curData = parse(row.data_json) || {};
+  curData.consent = {
+    ...(curData.consent || {}),
+    bcbaName: u.name,
+    bcbaDate: todayIso
+  };
+  run(
+    'UPDATE reauth_reports SET status=?, bcba_signed_by=?, bcba_signed_at=?, updated_at=?, data_json=? WHERE id=?',
+    'signed', u.name, nowIso, nowIso, JSON.stringify(curData), row.id
+  );
+  const signed = hydrateReauthReportRow(get('SELECT * FROM reauth_reports WHERE id=?', row.id));
+  logAudit(u, {
+    client_id: row.client_id,
+    entity_type: 'reauth_report',
+    entity_id: row.id,
+    action: 'SIGN_REAUTH_REPORT',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `BCBA ${u.name} clinically approved & signed reassessment report #${row.id}`
+  });
+  return { ok: true, report: signed, reports: listSavedReauthReportsForClient(row.client_id) };
+});
+
+route('POST', '/api/reauth-reports/:id/submit', (u, b, p, ctx) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const row = get('SELECT * FROM reauth_reports WHERE id=?', +p.id);
+  if (!row) bad(404, 'Reassessment report not found');
+  clientOr403(u, row.client_id);
+  if (row.status !== 'signed' && row.status !== 'submitted') {
+    bad(400, 'BCBA clinical review and signature are required before submitting a reassessment report to the payer.');
+  }
+  const nowIso = new Date().toISOString();
+  run('UPDATE reauth_reports SET status=?, submitted_at=?, updated_at=? WHERE id=?', 'submitted', nowIso, nowIso, row.id);
+  const sub = hydrateReauthReportRow(get('SELECT * FROM reauth_reports WHERE id=?', row.id));
+  logAudit(u, {
+    client_id: row.client_id,
+    entity_type: 'reauth_report',
+    entity_id: row.id,
+    action: 'SUBMIT_REAUTH_REPORT',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Marked reassessment report #${row.id} as submitted to payer`
+  });
+  return { ok: true, report: sub, reports: listSavedReauthReportsForClient(row.client_id) };
+});
+
+route('DELETE', '/api/reauth-reports/:id', (u, b, p, ctx) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const row = get('SELECT * FROM reauth_reports WHERE id=?', +p.id);
+  if (!row) bad(404, 'Reassessment report not found');
+  clientOr403(u, row.client_id);
+  if (row.status === 'signed' || row.status === 'submitted') {
+    bad(409, 'Signed and submitted reassessment reports are permanent clinical records and cannot be deleted.');
+  }
+  run('DELETE FROM reauth_reports WHERE id=?', row.id);
+  logAudit(u, {
+    client_id: row.client_id,
+    entity_type: 'reauth_report',
+    entity_id: row.id,
+    action: 'DELETE_REAUTH_REPORT',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Deleted draft reassessment report #${row.id}`
+  });
+  return { ok: true, deletedId: row.id, reports: listSavedReauthReportsForClient(row.client_id) };
+});
+
 route('GET', '/api/clients/:id/reauth-report', (u, b, p) => {
-  need(u, 'BCBA');
+  need(u, 'BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN');
   clientOr403(u, p.id);
   const c = get('SELECT * FROM clients WHERE id=?', +p.id);
   if (!c) bad(404, 'Client not found');
@@ -5104,7 +5642,8 @@ route('GET', '/api/clients/:id/reauth-report', (u, b, p) => {
     auths,
     supervision
   });
-  return { ...baseReport, reportTemplate };
+  const savedReports = listSavedReauthReportsForClient(c.id);
+  return { ...baseReport, reportTemplate, savedReports, abllsDomains: G.ABLLS_DOMAINS };
 });
 
 route('GET', '/api/clients/:id/progress-report-template', (u, b, p, ctx) => {
