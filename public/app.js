@@ -1567,7 +1567,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_2';
+const EBA_CLIENT_BUILD = '20261227_3';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -4651,19 +4651,36 @@ async function clientView(id) {
     };
     lastStoryClientContext = sCtx;
     const applauseOk = sCtx.totalCount > 0 && sCtx.applausePct >= 50;
+    const regenTargetStory = storyRegenerateTargetId ? stories.find((x) => Number(x.id) === Number(storyRegenerateTargetId)) : null;
+    if (storyRegenerateTargetId && !regenTargetStory) storyRegenerateTargetId = null;
+    const formDef = (storyBuilderFormState && Number(storyBuilderFormState.clientId) === Number(c.id)) ? storyBuilderFormState : null;
     body = `
     ${B ? `
-      <div class="card" style="background:var(--slate-50)">
+      <div class="card" id="storyStudioBox" style="background:var(--slate-50)">
         <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
             <h3 style="margin:0;font-family:var(--font-serif);font-size:1.32rem">Living Social Story Studio</h3>
-            <p style="font-size:0.84rem;color:var(--slate-600);margin:3px 0 0">Auto-hydrates ${esc(c.name)}'s communication modality, sensory profile, ABC triggers, and BIP replacement words into hand-painted picture books with Carol Gray 10.2 auditing and clinic-to-home generalization tracking.</p>
+            <p style="font-size:0.84rem;color:var(--slate-600);margin:3px 0 0">Tailors ${esc(c.name)}'s picture book to your situation, sensory challenge, replacement goal, and reading level with Carol Gray 10.2 auditing.</p>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             <span class="story-pill-pass">${storyIco('shield', 12)} Carol Gray 10.2</span>
             <span class="badge">Draft Guardrail</span>
           </div>
         </div>
+
+        ${regenTargetStory ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 12px;margin-bottom:10px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;font-size:0.81rem;color:#065f46">
+            <span><b>Adjusting Story:</b> "${esc((regenTargetStory.content && regenTargetStory.content.title) || 'Draft Story')}" — regenerating will update this draft in place instead of creating a duplicate.</span>
+            <button type="button" class="sec" style="padding:4px 10px;font-size:0.74rem" onclick="act.cancelStoryRegenerate()">+ Start New Story Instead</button>
+          </div>
+        ` : ''}
+
+        ${storyStudioNotice ? `
+          <div style="padding:8px 12px;margin-bottom:10px;border-radius:8px;background:#ffffff;border:1px solid #a7f3d0;color:#065f46;font-size:0.8rem;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span>${esc(storyStudioNotice)}</span>
+            <button type="button" class="sec" style="padding:2px 7px;font-size:0.7rem" onclick="act.dismissStoryNotice()">✕</button>
+          </div>
+        ` : ''}
 
         <div class="story-ubhr-bar">
           <div class="story-ubhr-chips">
@@ -4700,39 +4717,42 @@ async function clientView(id) {
         </div>
 
         <div class="row">
-          <div><label>Activity / Situation</label><input id="ss" placeholder="e.g. Sharing the LEGO table at school"></div>
-          <div><label>Sensory or Emotional Challenge (optional for Applause)</label><input id="sc" placeholder="e.g. Loud rooms or peers reaching near my build"></div>
+          <div><label>Activity / Situation *</label><input id="ss" value="${esc(formDef ? formDef.situation : '')}" placeholder="e.g. Sharing the LEGO table at school"></div>
+          <div><label>Sensory or Emotional Challenge (optional for Applause)</label><input id="sc" value="${esc(formDef ? formDef.challenge : '')}" placeholder="e.g. Loud rooms or peers reaching near my build"></div>
         </div>
         <div class="row">
-          <div><label>Helpful Tool / Replacement Skill (FCT)</label><input id="sg" placeholder="e.g. Show my break card and take three slow breaths"></div>
-          <div><label>Child Special Interest / Reinforcer</label><input id="si" value="${esc((sCtx.reinforcers || '').split(',')[0].trim())}" placeholder="e.g. LEGO castles, Trains"></div>
+          <div><label>Helpful Tool / Replacement Skill (FCT)</label><input id="sg" value="${esc(formDef ? formDef.goal : '')}" placeholder="e.g. Show my break card and take three slow breaths"></div>
+          <div><label>Child Special Interest / Reinforcer</label><input id="si" value="${esc(formDef ? formDef.interest : ((sCtx.reinforcers || '').split(',')[0].trim()))}" placeholder="e.g. LEGO castles, Trains"></div>
         </div>
         <div class="row">
           <div>
             <label>Visual Style</label>
             <select id="sv">
-              <option value="illustrated">Picture-Book Gouache Art (Default)</option>
-              <option value="pecs">PECS / High-Contrast AAC Symbols</option>
-              <option value="calm_pastel">Sensory-Calm (Low-Arousal Wash)</option>
+              <option value="illustrated" ${!formDef || formDef.visual_style === 'illustrated' ? 'selected' : ''}>Picture-Book Gouache Art (Default)</option>
+              <option value="pecs" ${formDef && formDef.visual_style === 'pecs' ? 'selected' : ''}>PECS / High-Contrast AAC Symbols</option>
+              <option value="calm_pastel" ${formDef && formDef.visual_style === 'calm_pastel' ? 'selected' : ''}>Sensory-Calm (Low-Arousal Wash)</option>
             </select>
           </div>
           <div>
             <label>Perspective (Carol Gray Criterion 5)</label>
             <select id="spersp">
-              <option value="first">First-Person ("I can try...")</option>
-              <option value="third">Third-Person ("${esc(c.name)} can try...")</option>
+              <option value="first" ${!formDef || formDef.perspective !== 'third' ? 'selected' : ''}>First-Person ("I can try...")</option>
+              <option value="third" ${formDef && formDef.perspective === 'third' ? 'selected' : ''}>Third-Person ("${esc(c.name)} can try...")</option>
             </select>
           </div>
           <div>
             <label>Reading Level</label>
             <select id="slevel">
-              <option value="early">Early / Pre-Reader (Short literal)</option>
-              <option value="emerging" selected>Emerging Reader (1–2 sentences)</option>
-              <option value="fluent">Fluent Reader (Detailed perspective)</option>
+              <option value="early" ${formDef && formDef.reading_level === 'early' ? 'selected' : ''}>Early / Pre-Reader (Short literal)</option>
+              <option value="emerging" ${!formDef || formDef.reading_level === 'emerging' ? 'selected' : ''}>Emerging Reader (1–2 sentences)</option>
+              <option value="fluent" ${formDef && formDef.reading_level === 'fluent' ? 'selected' : ''}>Fluent Reader (Detailed perspective)</option>
             </select>
           </div>
         </div>
-        <button class="ok" onclick="act.genStory(${c.id})">Generate Carol Gray 10.2 Draft Story</button>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <button id="storyGenBtn" class="ok" ${storyGenerating ? 'disabled' : ''} onclick="act.genStory(${c.id})">${storyGenerating ? 'Working…' : (regenTargetStory ? 'Regenerate & Update Draft' : 'Generate Carol Gray 10.2 Draft Story')}</button>
+          ${regenTargetStory ? `<button type="button" class="sec" onclick="act.cancelStoryRegenerate()">Cancel Edit</button>` : ''}
+        </div>
       </div>
     ` : ''}
     ${stories.map((s) => storyCard(s, B, c.id)).join('') || '<div class="card">No social stories drafted yet.</div>'}`;
@@ -4982,6 +5002,11 @@ let storyBuilderIntent = 'support';
 let lastStoryClientContext = null;
 let storyKaraokeTimer = null;
 let storyBreathTimer = null;
+let storyRegenerateTargetId = null;
+let storyGenerating = false;
+let storyStudioNotice = '';
+let lastGeneratedStoryId = null;
+let storyBuilderFormState = null;
 
 function storyIco(name, size = 14) {
   if (typeof window !== 'undefined' && window.EbaStoryArt && typeof window.EbaStoryArt.renderIcon === 'function') {
@@ -5085,10 +5110,11 @@ function storyCard(s, B, clientId = null) {
   const sceneOptions = (typeof window !== 'undefined' && window.EbaStoryArt && window.EbaStoryArt.SCENES) || [];
 
   return `
-  <div class="card">
+  <div class="card" id="storyCard_${s.id}" ${Number(lastGeneratedStoryId) === Number(s.id) ? 'style="border-color:var(--primary);box-shadow:0 0 0 2px rgba(4,120,87,0.12)"' : ''}>
     <div class="flex-between" style="flex-wrap:wrap;gap:10px">
       <div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+          ${Number(lastGeneratedStoryId) === Number(s.id) ? '<span class="badge ok">Just Updated</span>' : ''}
           <span class="badge ${c.story_intent === 'applause' ? 'ok' : 'p'}">${storyIco(c.story_intent === 'applause' ? 'award' : 'book_open', 12)} ${esc(intentLabel)}</span>
           <span class="badge">${esc(styleLabel)}</span>
           ${c.perspective === 'third' ? '<span class="badge">3rd Person</span>' : '<span class="badge">1st Person ("I")</span>'}
@@ -5182,6 +5208,8 @@ function storyCard(s, B, clientId = null) {
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           ${s.status === 'draft' ? `<button class="ok story-btn-ico" onclick="act.approveStory(${s.id})">${storyIco('check', 14)}<span>BCBA Approve Story</span></button>` : ''}
           ${s.status !== 'draft' ? `<button class="story-btn-ico" onclick="act.shareStory(${s.id})">${storyIco('home', 14)}<span>${s.status === 'shared' ? 'View Parent Link & PIN' : 'Share with Family'}</span></button>` : ''}
+          <button type="button" class="sec story-btn-ico" style="padding:6px 11px;font-size:0.78rem" onclick="act.loadStoryIntoStudio(${s.id})">${storyIco('sliders', 13)}<span>Adjust &amp; Regenerate</span></button>
+          <button type="button" class="sec story-btn-ico" style="padding:6px 11px;font-size:0.78rem;color:var(--bad);margin-left:auto" onclick="act.deleteStory(${s.id})">${storyIco('close', 13)}<span>Delete</span></button>
         </div>
         <details style="width:100%" ${storyEditorOpen[s.id] ? 'open' : ''} ontoggle="act.setStoryEditorOpen(${s.id}, this.open)">
           <summary style="cursor:pointer;color:var(--primary);font-weight:600;font-size:0.86rem">Visual Storyboard Editor (${draftPages.length} pages · Scenes, Photos & Linter)</summary>
@@ -16851,22 +16879,114 @@ const act = {
       throw e;
     }
   }),
+  loadStoryIntoStudio: (storyId) => {
+    const s = storyCacheById[storyId];
+    if (!s) return;
+    const inp = (s.inputs && typeof s.inputs === 'object') ? s.inputs : {};
+    const c = s.content || {};
+    storyRegenerateTargetId = Number(storyId);
+    storyBuilderIntent = (inp.story_intent || c.story_intent) === 'applause' ? 'applause' : 'support';
+    storyBuilderFormState = {
+      clientId: Number(s.client_id),
+      situation: inp.situation || String(c.title || '').replace(/\s+Story$/i, ''),
+      challenge: inp.challenge || '',
+      goal: inp.goal || '',
+      interest: inp.interest || (c.ubhr_tags && c.ubhr_tags.interest) || '',
+      visual_style: inp.visual_style || c.visual_style || 'illustrated',
+      perspective: inp.perspective || c.perspective || 'first',
+      reading_level: inp.reading_level || c.reading_level || 'emerging'
+    };
+    storyStudioNotice = '';
+    render().then(() => {
+      const box = document.getElementById('storyStudioBox');
+      if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const inpEl = document.getElementById('ss');
+      if (inpEl) inpEl.focus();
+    });
+  },
+  cancelStoryRegenerate: () => {
+    storyRegenerateTargetId = null;
+    storyBuilderFormState = null;
+    storyStudioNotice = '';
+    render();
+  },
+  dismissStoryNotice: () => {
+    storyStudioNotice = '';
+    render();
+  },
+  deleteStory: safe(async (id) => {
+    const s = storyCacheById[id];
+    const title = (s && s.content && s.content.title) || `Story #${id}`;
+    if (!confirm(`Delete "${title}"? This cannot be undone.`)) return;
+    await api('DELETE', `/api/stories/${id}`);
+    if (Number(storyRegenerateTargetId) === Number(id)) {
+      storyRegenerateTargetId = null;
+      storyBuilderFormState = null;
+    }
+    if (Number(lastGeneratedStoryId) === Number(id)) lastGeneratedStoryId = null;
+    storyStudioNotice = `Deleted "${title}".`;
+    render();
+  }),
   genStory: safe(async (id) => {
+    if (storyGenerating) return;
+    const situation = val('ss').trim();
+    const challenge = val('sc').trim();
+    const goal = val('sg').trim();
+    const interest = val('si').trim();
+    if (!situation) {
+      storyStudioNotice = 'Enter an Activity / Situation above (or tap a Quick Preset / Auto-Fill) before generating.';
+      await render();
+      const ssEl = document.getElementById('ss');
+      if (ssEl) ssEl.focus();
+      return;
+    }
     const sv = document.getElementById('sv') ? val('sv') : 'illustrated';
     const spersp = document.getElementById('spersp') ? val('spersp') : 'first';
     const slevel = document.getElementById('slevel') ? val('slevel') : 'emerging';
-    await api('POST', `/api/clients/${id}/stories/generate`, {
-      situation: val('ss'),
-      challenge: val('sc'),
-      goal: val('sg'),
-      interest: val('si'),
-      visuals: sv,
+    storyBuilderFormState = {
+      clientId: Number(id),
+      situation,
+      challenge,
+      goal,
+      interest,
       visual_style: sv,
       perspective: spersp,
-      reading_level: slevel,
-      story_intent: storyBuilderIntent
-    });
-    render();
+      reading_level: slevel
+    };
+    storyGenerating = true;
+    const btn = document.getElementById('storyGenBtn');
+    if (btn) { btn.disabled = true; btn.textContent = storyRegenerateTargetId ? 'Updating…' : 'Generating…'; }
+    try {
+      const payload = {
+        situation,
+        challenge,
+        goal,
+        interest,
+        visuals: sv,
+        visual_style: sv,
+        perspective: spersp,
+        reading_level: slevel,
+        story_intent: storyBuilderIntent
+      };
+      if (storyRegenerateTargetId) payload.story_id = storyRegenerateTargetId;
+      const res = await api('POST', `/api/clients/${id}/stories/generate`, payload);
+      lastGeneratedStoryId = res && res.id ? Number(res.id) : null;
+      if (res && res.deduplicated) {
+        storyStudioNotice = 'Those inputs match your current draft — updated it in place instead of creating a duplicate. Change the situation, challenge, goal, or reading level to generate fresh content.';
+      } else if (res && res.updated) {
+        storyStudioNotice = `Updated "${(res.content && res.content.title) || 'draft story'}" in place.`;
+      } else {
+        storyStudioNotice = `Created new draft "${(res && res.content && res.content.title) || 'Social Story'}" (now at the top of the list below).`;
+      }
+      storyRegenerateTargetId = null;
+    } finally {
+      storyGenerating = false;
+    }
+    await render();
+    if (lastGeneratedStoryId) {
+      const card = document.getElementById(`storyCard_${lastGeneratedStoryId}`);
+      if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }),
   saveStory: safe(async (id) => {
     const cl = await api('GET', location.hash.replace('#client/', '/api/clients/'));

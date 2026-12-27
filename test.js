@@ -2696,6 +2696,59 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      trackedStory.readStats.avgComprehensionPct === 100,
      'Closed-Loop Clinic & Home Read-Logs: Logs RBT clinic read, enforces tenant 403 + caregiver PIN 403, logs home read with PIN, and rolls up generalization metrics');
 
+  // Verify Scenario-Aware Adaptation, Custom Goal Priority, Deduplication, In-Place Regeneration, Newest-First Sorting & Draft Deletion
+  const dentistDraft = await b('POST', '/api/clients/1/stories/generate', {
+    situation: 'Visiting the dentist',
+    challenge: 'Bright overhead lights',
+    goal: 'Hold my comfort squishy and raise my hand for a pause',
+    interest: 'Space rockets',
+    visual_style: 'illustrated',
+    perspective: 'first',
+    reading_level: 'emerging',
+    story_intent: 'support'
+  });
+  const dentistDup = await b('POST', '/api/clients/1/stories/generate', {
+    situation: 'Visiting the dentist',
+    challenge: 'Bright overhead lights',
+    goal: 'Hold my comfort squishy and raise my hand for a pause',
+    interest: 'Space rockets',
+    visual_style: 'illustrated',
+    perspective: 'first',
+    reading_level: 'emerging',
+    story_intent: 'support'
+  });
+  const dentistRegenToBus = await b('POST', '/api/clients/1/stories/generate', {
+    story_id: dentistDraft.j.id,
+    situation: 'Riding the school bus',
+    challenge: 'Bumpy stops and engine hums',
+    goal: 'Keep my seatbelt buckled and watch out the window',
+    interest: 'Super trains',
+    visual_style: 'calm_pastel',
+    perspective: 'first',
+    reading_level: 'fluent',
+    story_intent: 'support'
+  });
+  const c1OrderCheck = await b('GET', '/api/clients/1');
+  const storyIdsDesc = (c1OrderCheck.j.stories || []).map((x) => Number(x.id));
+  const isNewestFirst = storyIdsDesc.length >= 2 && storyIdsDesc[0] >= storyIdsDesc[1];
+  const dentistP2 = dentistDraft.j.content.sentences[1].text;
+  const dentistP6 = dentistDraft.j.content.sentences[5].text;
+  const busP2 = dentistRegenToBus.j.content.sentences[1].text;
+  const busP6 = dentistRegenToBus.j.content.sentences[5].text;
+  const delCrossClinic = await bcba2('DELETE', `/api/stories/${dentistDraft.j.id}`);
+  const delOwnDraft = await b('DELETE', `/api/stories/${dentistDraft.j.id}`);
+  ok(dentistDraft.s === 200 && dentistDraft.j.id > 0 &&
+     dentistDup.s === 200 && dentistDup.j.id === dentistDraft.j.id && dentistDup.j.deduplicated === true &&
+     dentistRegenToBus.s === 200 && dentistRegenToBus.j.id === dentistDraft.j.id && dentistRegenToBus.j.updated === true &&
+     dentistP2 !== busP2 &&
+     dentistP6.toLowerCase().includes('comfort squishy') &&
+     busP6.toLowerCase().includes('seatbelt') &&
+     busP2.toLowerCase().includes('driver') &&
+     isNewestFirst &&
+     delCrossClinic.s === 403 &&
+     delOwnDraft.s === 200 && delOwnDraft.j.ok === true,
+     'Social Story Adaptive Engine & No-Duplicate Controls: Adapts content/goal per scenario, deduplicates identical drafts, regenerates in-place via story_id, sorts newest-first, and enforces tenant-scoped DELETE');
+
   // Verify Living Social Stories Frontend & Artwork Module Contracts (v20261214_3 Zero-Emoji Gouache Picture Book & Calm Breath Edition)
   const storyArtFresh = fs.readFileSync(path.join(__dirname, 'public', 'story-art.js'), 'utf8');
   const appJsFinalFresh = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');

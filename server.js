@@ -2056,7 +2056,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261227_2';
+const EBA_SERVER_BUILD = '20261227_3';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -4744,7 +4744,7 @@ route('GET', '/api/clients/:id', (u, b, p) => {
   const isParent = u.role === 'PARENT';
   const goals = all('SELECT * FROM goals WHERE client_id=?', c.id).map(goalProgress);
   let plans = all('SELECT * FROM plans WHERE client_id=?', c.id).map((x) => ({ ...x, data: parse(x.data) }));
-  let stories = all('SELECT * FROM stories WHERE client_id=?', c.id).map(hydrateStoryRecord);
+  let stories = all('SELECT * FROM stories WHERE client_id=?', c.id).map(hydrateStoryRecord).sort((a, b) => Number(b.id) - Number(a.id));
   if (isParent) { plans = []; stories = stories.filter((s) => s.status === 'shared'); }
   const auths = isParent ? [] : all('SELECT * FROM authorizations WHERE client_id=?', c.id);
   const assigned = ['BCBA', 'OWNER', 'ADMIN'].includes(u.role) ? all('SELECT u.id,u.name FROM assignments a JOIN users u ON u.id=a.user_id WHERE a.client_id=?', c.id) : [];
@@ -6648,26 +6648,69 @@ route('POST', '/api/clients/:id/stories/generate', (u, b, p) => {
   const plans = all('SELECT * FROM plans WHERE client_id=?', c.id).map((x) => ({ ...x, data: parse(x.data) }));
   const approvedBip = plans.find((pl) => pl.status === 'approved') || plans[0] || null;
   const latestAbc = get('SELECT antecedent, perceived_function FROM abc_logs WHERE client_id=? ORDER BY id DESC', c.id);
+  const rawSituation = String((b && b.situation) || '').trim();
+  const rawGoal = String((b && b.goal) || '').trim();
+  const hasCustomGoal = Boolean(rawGoal);
   const inputs = {
     child: c.name,
-    situation: b.situation || (latestAbc && latestAbc.antecedent) || 'Daily classroom routine',
-    challenge: b.challenge != null ? b.challenge : (c.triggers || ''),
-    goal: b.goal || (approvedBip && approvedBip.data && approvedBip.data.replacement) || '',
-    interest: b.interest || c.reinforcers || '',
-    visuals: b.visuals || b.visual_style || 'Illustrated Storybook',
-    visual_style: b.visual_style || b.visuals || 'illustrated',
-    story_intent: b.story_intent === 'applause' ? 'applause' : 'support',
-    perspective: b.perspective === 'third' ? 'third' : 'first',
-    reading_level: ['early', 'emerging', 'fluent'].includes(b.reading_level) ? b.reading_level : 'emerging',
-    communication: b.communication != null ? b.communication : (c.communication || ''),
-    sensory: b.sensory != null ? b.sensory : (c.sensory || ''),
-    replacement_phrase: b.replacement_phrase != null ? b.replacement_phrase : ((approvedBip && approvedBip.data && approvedBip.data.replacement) || ''),
+    situation: rawSituation || (latestAbc && latestAbc.antecedent) || 'Daily classroom routine',
+    challenge: (b && b.challenge != null) ? String(b.challenge).trim() : (c.triggers || ''),
+    goal: rawGoal || (approvedBip && approvedBip.data && approvedBip.data.replacement) || '',
+    interest: (b && b.interest != null && String(b.interest).trim() !== '') ? String(b.interest).trim() : (c.reinforcers || ''),
+    visuals: (b && (b.visuals || b.visual_style)) || 'Illustrated Storybook',
+    visual_style: (b && (b.visual_style || b.visuals)) || 'illustrated',
+    story_intent: b && b.story_intent === 'applause' ? 'applause' : 'support',
+    perspective: b && b.perspective === 'third' ? 'third' : 'first',
+    reading_level: b && ['early', 'emerging', 'fluent'].includes(b.reading_level) ? b.reading_level : 'emerging',
+    communication: (b && b.communication != null) ? b.communication : (c.communication || ''),
+    sensory: (b && b.sensory != null) ? b.sensory : (c.sensory || ''),
+    replacement_phrase: (b && b.replacement_phrase != null) ? b.replacement_phrase : (hasCustomGoal ? '' : ((approvedBip && approvedBip.data && approvedBip.data.replacement) || '')),
     reinforcers: c.reinforcers || '',
     setting: c.school || ''
   };
   const content = G.generateStory(inputs);
+  const targetStoryId = b && b.story_id ? Number(b.story_id) : 0;
+
+  // 1. Explicit in-place regeneration of an existing story belonging to this client
+  if (targetStoryId > 0) {
+    const existing = get('SELECT * FROM stories WHERE id=?', targetStoryId);
+    if (!existing || Number(existing.client_id) !== Number(c.id)) bad(404, 'Story not found');
+    run('UPDATE stories SET inputs=?, content=?, status=\'draft\', approved_by=NULL, token=NULL WHERE id=?', JSON.stringify(inputs), JSON.stringify(content), targetStoryId);
+    return { id: targetStoryId, updated: true, content, audit: content.audit };
+  }
+
+  // 2. Deduplicate accidental double-submit of identical draft inputs (updates existing matching draft instead of spawning copies)
+  const clientStories = all('SELECT * FROM stories WHERE client_id=?', c.id).sort((a, b2) => Number(b2.id) - Number(a.id));
+  const latestDraft = clientStories.find((st) => st.status === 'draft');
+  if (latestDraft) {
+    const prevIn = parse(latestDraft.inputs) || {};
+    const sameKey = (x) => JSON.stringify([
+      String(x.situation || '').trim().toLowerCase(),
+      String(x.challenge || '').trim().toLowerCase(),
+      String(x.goal || '').trim().toLowerCase(),
+      String(x.interest || '').trim().toLowerCase(),
+      String(x.visual_style || 'illustrated'),
+      String(x.story_intent || 'support'),
+      String(x.perspective || 'first'),
+      String(x.reading_level || 'emerging')
+    ]);
+    if (sameKey(prevIn) === sameKey(inputs)) {
+      run('UPDATE stories SET inputs=?, content=? WHERE id=?', JSON.stringify(inputs), JSON.stringify(content), Number(latestDraft.id));
+      return { id: Number(latestDraft.id), updated: true, deduplicated: true, content, audit: content.audit };
+    }
+  }
+
   const r = run('INSERT INTO stories(client_id,inputs,content,read_logs) VALUES(?,?,?,?)', c.id, JSON.stringify(inputs), JSON.stringify(content), '[]');
-  return { id: Number(r.lastInsertRowid), content, audit: content.audit };
+  return { id: Number(r.lastInsertRowid), updated: false, content, audit: content.audit };
+});
+route('DELETE', '/api/stories/:id', (u, b, p) => {
+  need(u, 'BCBA');
+  const st = get('SELECT * FROM stories WHERE id=?', +p.id);
+  if (!st) bad(404, 'Story not found');
+  clientOr403(u, st.client_id);
+  run('DELETE FROM stories WHERE id=?', +p.id);
+  logAudit(u, { client_id: st.client_id, entity_type: 'story', entity_id: +p.id, action: 'DELETE_SOCIAL_STORY', details: `Deleted social story #${+p.id}` });
+  return { ok: true, deletedId: +p.id };
 });
 route('PUT', '/api/stories/:id', (u, b, p) => {
   need(u, 'BCBA');
