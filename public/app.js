@@ -58,6 +58,7 @@ let reauthModalTab = 'formal';
 let reauthSelectedReportId = null;
 let reauthCompareAId = null;
 let reauthCompareBId = null;
+let goalSummaryState = { preset: '180d', startDate: '', endDate: '', scenario: 'live', filter: 'all', data: null };
 let assessmentCenterClientId = 1;
 let rbtFullClinicalView = false;
 let showSessionNotesBox = false;
@@ -1576,7 +1577,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_6';
+const EBA_CLIENT_BUILD = '20261227_7';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3964,7 +3965,7 @@ async function clientView(id) {
           <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="window.open('/api/clients/${c.id}/export-csv?type=trials','_blank')">Export CSV</button>
           <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openAuditModal(${c.id})">Audit (${auditLogs.length})</button>
         ` : ''}
-        ${canOpenReauth ? `<button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-auth report${reauthReports.length ? ` (${reauthReports.length})` : ''}</button>` : ''}
+        ${canOpenReauth ? `<button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id}, null, 'goal_summary')">Goal summary</button><button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-auth report${reauthReports.length ? ` (${reauthReports.length})` : ''}</button>` : ''}
         <button class="sec" style="padding:6px 11px;font-size:0.8rem;color:var(--bad);border-color:var(--bad-border)" onclick="act.toggleCrisis()">
           ${showCrisis ? 'Hide safety plan' : 'Safety plan'}
         </button>
@@ -12111,6 +12112,9 @@ function renderModal() {
 
         <!-- Workspace Tabs -->
         <div class="reauth-tab-strip">
+          <button type="button" class="${reauthModalTab === 'goal_summary' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="act.switchReauthTab(${cid}, 'goal_summary')">
+            Goal Summary &amp; Expectations
+          </button>
           <button type="button" class="${reauthModalTab === 'formal' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='formal';render()">
             Progress &amp; Reassessment Document
           </button>
@@ -12148,6 +12152,11 @@ function renderModal() {
             </div>
           </div>
         ` : ''}
+
+        <!-- Tab 0: Time-Period Goal Summary & Expectations Adjustment Briefing -->
+        ${reauthModalTab === 'goal_summary' && docHelper
+          ? docHelper.renderGoalSummaryAndBriefingPanel(goalSummaryState.data, { ...goalSummaryState, clientId: cid }, canManage)
+          : ''}
 
         <!-- Tab 1: Complete Formal Reassessment & Treatment Plan Update Document -->
         ${reauthModalTab === 'formal' ? (
@@ -17686,8 +17695,84 @@ const act = {
     reauthCompareAId = (savedReports[0] && savedReports[0].id) || null;
     reauthCompareBId = (savedReports[1] && savedReports[1].id) || null;
     activeModal = { type: 'reauth_report', clientId: Number(cid), clientName, report, savedReports, abllsDomains };
+    if (reauthModalTab === 'goal_summary') {
+      await act.loadGoalSummary(Number(cid));
+      return;
+    }
     render();
   }),
+  switchReauthTab: safe(async (cid, nextTab) => {
+    reauthModalTab = nextTab;
+    if (nextTab === 'goal_summary') {
+      await act.loadGoalSummary(Number(cid));
+      return;
+    }
+    render();
+  }),
+  loadGoalSummary: safe(async (cid, opts = {}) => {
+    const preset = opts.preset !== undefined ? opts.preset : (goalSummaryState.preset || '180d');
+    const scenario = opts.scenario !== undefined ? opts.scenario : (goalSummaryState.scenario || 'live');
+    const today = new Date().toISOString().slice(0, 10);
+    const shiftDays = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+    let startDate = opts.startDate !== undefined ? opts.startDate : goalSummaryState.startDate;
+    let endDate = opts.endDate !== undefined ? opts.endDate : (goalSummaryState.endDate || today);
+    if (opts.preset !== undefined || !startDate) {
+      endDate = today;
+      if (preset === '30d') startDate = shiftDays(30);
+      else if (preset === '90d') startDate = shiftDays(90);
+      else if (preset === '180d') startDate = shiftDays(180);
+      else if (preset === '365d') startDate = shiftDays(365);
+      else startDate = '2020-01-01';
+    }
+    const qs = new URLSearchParams({ start: startDate, end: endDate, scenario }).toString();
+    const data = await api('GET', `/api/clients/${cid}/goal-summary?${qs}`);
+    goalSummaryState = { ...goalSummaryState, preset, startDate: data.period.startDate, endDate: data.period.endDate, scenario, data };
+    render();
+  }),
+  setGoalSummaryPreset: safe(async (cid, preset) => {
+    await act.loadGoalSummary(cid, { preset });
+  }),
+  applyCustomGoalSummaryDates: safe(async (cid) => {
+    const s = val('gs_start_date');
+    const e = val('gs_end_date');
+    await act.loadGoalSummary(cid, { preset: 'custom', startDate: s, endDate: e });
+  }),
+  setGoalSummaryScenario: safe(async (cid, scenario) => {
+    await act.loadGoalSummary(cid, { scenario });
+  }),
+  setGoalSummaryFilter: (filter) => {
+    goalSummaryState = { ...goalSummaryState, filter: filter || 'all' };
+    render();
+  },
+  applyGoalSummaryToReauth: safe(async (cid) => {
+    const curSel = (activeModal && activeModal.savedReports || []).find((x) => Number(x.id) === Number(reauthSelectedReportId));
+    const draftId = (curSel && curSel.status === 'draft') ? curSel.id : 0;
+    const res = await api('POST', `/api/clients/${cid}/goal-summary/apply-to-reauth`, {
+      startDate: goalSummaryState.startDate,
+      endDate: goalSummaryState.endDate,
+      scenario: goalSummaryState.scenario,
+      reportId: draftId
+    });
+    if (activeModal && activeModal.type === 'reauth_report') {
+      activeModal.savedReports = res.reports || activeModal.savedReports || [];
+    }
+    reauthSelectedReportId = res.report ? res.report.id : reauthSelectedReportId;
+    reauthModalTab = 'formal';
+    alert(res.createdNewDraft
+      ? '✓ Created a new Reassessment Draft populated with your time-period Goal Summary charts and Expectations Adjustment Briefing.'
+      : '✓ Updated your active Reassessment Draft with the selected time-period Goal Summary charts and Expectations Adjustment Briefing.');
+    render();
+  }),
+  copyExpectationsBriefing: () => {
+    if (!goalSummaryState.data || !window.EbaReauthDoc) return;
+    const txt = window.EbaReauthDoc.buildPlainBriefingText(goalSummaryState.data);
+    navigator.clipboard.writeText(txt);
+    alert('✓ Goal Summary & Expectations Adjustment Briefing copied to clipboard!');
+  },
+  printGoalSummaryBriefing: () => {
+    if (!goalSummaryState.data || !window.EbaReauthDoc) return;
+    window.EbaReauthDoc.openPrintableGoalSummaryBriefing(goalSummaryState.data);
+  },
   selectSavedReauthReport: (repId, nextTab = null) => {
     reauthSelectedReportId = Number(repId) || null;
     if (nextTab) reauthModalTab = nextTab;

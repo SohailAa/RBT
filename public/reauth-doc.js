@@ -149,12 +149,36 @@
 
     const trendDots = trendPts.map((tp) => `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="2.7" fill="#047857"/>`).join('');
 
+    // Horizontal dashed Period Average line with exact numeric label on the right edge (matches clinical Protest Summary graph)
+    let avgLineHtml = '';
+    if (graph.averageLine && Number.isFinite(Number(graph.averageLine.value))) {
+      const avgY = yFor(Number(graph.averageLine.value));
+      const avgLbl = graph.averageLine.label || String(graph.averageLine.value);
+      avgLineHtml = `
+        <line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#059669" stroke-width="1.35" stroke-dasharray="4 3"/>
+        <rect x="${W - padR - 46}" y="${(avgY - 12).toFixed(1)}" width="44" height="14" rx="3" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="0.8"/>
+        <text x="${W - padR - 24}" y="${(avgY - 2).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" font-family="IBM Plex Mono, monospace" fill="#065f46">${escHtml(avgLbl)}</text>
+      `;
+    }
+
+    let targetLineHtml = '';
+    if (graph.targetLine && Number.isFinite(Number(graph.targetLine.value))) {
+      const tgtY = yFor(Number(graph.targetLine.value));
+      const tgtLbl = graph.targetLine.label || `Target ${graph.targetLine.value}`;
+      targetLineHtml = `
+        <line x1="${padL}" y1="${tgtY.toFixed(1)}" x2="${W - padR}" y2="${tgtY.toFixed(1)}" stroke="#d97706" stroke-width="1" stroke-dasharray="2 3" opacity="0.75"/>
+        <text x="${padL + 4}" y="${(tgtY - 3).toFixed(1)}" font-size="8.5" font-weight="600" font-family="IBM Plex Mono, monospace" fill="#b45309">${escHtml(tgtLbl)}</text>
+      `;
+    }
+
     return `
     <div class="reauth-graph-wrap">
       <svg viewBox="0 0 ${W} ${H}" class="reauth-graph-svg" role="img" aria-label="${escHtml(graph.title || 'Clinical progress graph')}">
         <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>
         <text x="${(W / 2).toFixed(1)}" y="18" text-anchor="middle" font-size="11.5" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif" fill="#0f172a">${escHtml(graph.title || 'Progress Summary')}</text>
         ${yGridLines.join('')}
+        ${targetLineHtml}
+        ${avgLineHtml}
         <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#1e293b" stroke-width="1.2"/>
         <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#1e293b" stroke-width="1.2"/>
         ${phaseLinesHtml}
@@ -168,9 +192,10 @@
         <!-- Legend -->
         <rect x="${padL}" y="${H - 13}" width="7" height="7" fill="#0f172a"/>
         <text x="${padL + 11}" y="${H - 6}" font-size="9.5" font-family="Inter, sans-serif" fill="#334155">${escHtml(graph.seriesLabel || 'Data')}</text>
-        <circle cx="${padL + 160}" cy="${H - 9.5}" r="3.2" fill="#047857"/>
-        <line x1="${padL + 150}" y1="${H - 9.5}" x2="${padL + 170}" y2="${H - 9.5}" stroke="#047857" stroke-width="1.8"/>
-        <text x="${padL + 175}" y="${H - 6}" font-size="9.5" font-family="Inter, sans-serif" fill="#334155">Trend</text>
+        <circle cx="${padL + 165}" cy="${H - 9.5}" r="3.2" fill="#047857"/>
+        <line x1="${padL + 155}" y1="${H - 9.5}" x2="${padL + 175}" y2="${H - 9.5}" stroke="#047857" stroke-width="1.8"/>
+        <text x="${padL + 180}" y="${H - 6}" font-size="9.5" font-family="Inter, sans-serif" fill="#334155">Trend</text>
+        ${graph.averageLine ? `<line x1="${padL + 232}" y1="${H - 9.5}" x2="${padL + 252}" y2="${H - 9.5}" stroke="#059669" stroke-width="1.4" stroke-dasharray="4 2"/><text x="${padL + 257}" y="${H - 6}" font-size="9.5" font-family="Inter, sans-serif" fill="#065f46">Period Avg (${escHtml(graph.averageLine.label || graph.averageLine.value)})</text>` : ''}
         ${graph.annotation ? `<rect x="${W - 185}" y="${padT + 8}" width="155" height="20" rx="4" fill="#fffbeb" stroke="#f59e0b" stroke-width="1"/><text x="${W - 107}" y="${padT + 21}" text-anchor="middle" font-size="9" fill="#92400e">${escHtml(graph.annotation)}</text>` : ''}
       </svg>
     </div>`;
@@ -1056,6 +1081,300 @@
     win.document.close();
   }
 
+  function renderGoalSummaryAndBriefingPanel(summaryData, state, canManage) {
+    if (!summaryData) {
+      return '<div class="card" style="text-align:center;padding:28px;color:var(--slate-500)">Loading per-client time-period Goal Summary &amp; Expectations Briefing...</div>';
+    }
+    const cid = Number(summaryData.client_id || (state && state.clientId) || 1);
+    const period = summaryData.period || {};
+    const kpis = summaryData.kpis || {};
+    const items = Array.isArray(summaryData.items) ? summaryData.items : [];
+    const brief = summaryData.expectationsBriefing || {};
+    const filter = (state && state.filter) || 'all';
+    const preset = (state && state.preset) || '180d';
+    const scenario = brief.scenarioUsed || (state && state.scenario) || 'live';
+
+    const filteredItems = items.filter((it) => {
+      if (filter === 'needs_adj') return Boolean(it.adjustmentPlan && it.adjustmentPlan.needsAdjustment);
+      if (filter === 'behavior') return it.kind === 'behavior';
+      if (filter === 'skill') return it.kind === 'skill';
+      return true;
+    });
+
+    const verdictBadge = (v) => {
+      if (v === 'mastered') return '<span class="tag approved">MASTERED</span>';
+      if (v === 'on_track') return '<span class="tag approved">ON TRACK</span>';
+      if (v === 'off_track') return '<span class="tag bad">OFF-TRACK / REGRESSING</span>';
+      if (v === 'needs_adjustment') return '<span class="tag draft">NEEDS ADJUSTMENT</span>';
+      return '<span class="tag draft">INSUFFICIENT DATA</span>';
+    };
+
+    const scenarios = [
+      ['live', 'Live Client Data'],
+      ['skill_plateau', 'Scenario: Skill Plateau / Prompt Dependency'],
+      ['behavior_spike', 'Scenario: Behavior Spike / Regression'],
+      ['dosage_disruption', 'Scenario: Missed Sessions / Disruption']
+    ];
+
+    return `
+    <div class="gs-wrap">
+      <!-- Time-Period Range & Controls Bar -->
+      <div class="gs-controls">
+        <div class="gs-presets">
+          <span class="gs-lbl">Time Period:</span>
+          ${[['30d', '30 Days'], ['90d', '90 Days'], ['180d', '6 Months'], ['365d', '12 Months'], ['all', 'All Time']].map(([k, lbl]) => `
+            <button type="button" class="${preset === k ? 'ok' : 'sec'}" style="padding:5px 10px;font-size:0.76rem" onclick="act.setGoalSummaryPreset(${cid}, '${k}')">${lbl}</button>
+          `).join('')}
+        </div>
+        <div class="gs-dates">
+          <input id="gs_start_date" type="date" value="${escHtml(period.startDate || '')}" style="width:auto;margin:0;padding:5px 8px;font-size:0.78rem">
+          <span style="color:var(--slate-400)">→</span>
+          <input id="gs_end_date" type="date" value="${escHtml(period.endDate || '')}" style="width:auto;margin:0;padding:5px 8px;font-size:0.78rem">
+          <button type="button" class="sec" style="padding:5px 11px;font-size:0.78rem" onclick="act.applyCustomGoalSummaryDates(${cid})">Chart Period</button>
+          ${canManage ? `<button type="button" class="ok" style="padding:5px 12px;font-size:0.78rem" onclick="act.applyGoalSummaryToReauth(${cid})">Apply Charts &amp; Briefing to Re-Auth Draft</button>` : ''}
+          <button type="button" class="sec" style="padding:5px 11px;font-size:0.78rem" onclick="act.printGoalSummaryBriefing()">Print Summary PDF</button>
+        </div>
+      </div>
+
+      <!-- Portfolio KPI Telemetry -->
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">
+        <div class="stat-card ok">
+          <div class="stat-label">Mastered / On Track</div>
+          <div class="stat">${(Number(kpis.masteredCount) || 0) + (Number(kpis.onTrackCount) || 0)} / ${Number(kpis.totalGoals) || 0}</div>
+          <div class="stat-sub">${Number(kpis.masteredCount) || 0} mastered · ${Number(kpis.onTrackCount) || 0} advancing</div>
+        </div>
+        <div class="stat-card ${(Number(kpis.needsAdjustmentCount) + Number(kpis.offTrackCount)) > 0 ? 'bad' : ''}">
+          <div class="stat-label">Needs Adjustment</div>
+          <div class="stat" style="color:${(Number(kpis.needsAdjustmentCount) + Number(kpis.offTrackCount)) > 0 ? 'var(--warn)' : 'var(--ok)'}">${(Number(kpis.needsAdjustmentCount) || 0) + (Number(kpis.offTrackCount) || 0) + (Number(kpis.insufficientCount) || 0)}</div>
+          <div class="stat-sub">${Number(kpis.offTrackCount) || 0} off-track · ${Number(kpis.needsAdjustmentCount) || 0} plateau · ${Number(kpis.insufficientCount) || 0} low data</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Period Skill Avg</div>
+          <div class="stat">${Number(kpis.avgSkillIndepPct) || 0}%</div>
+          <div class="stat-sub">${escHtml(period.startDate)} → ${escHtml(period.endDate)}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Behavior Events / Fidelity</div>
+          <div class="stat">${Number(kpis.totalBehaviorEvents) || 0}</div>
+          <div class="stat-sub">Fidelity: ${kpis.avgFidelityPct !== null && kpis.avgFidelityPct !== undefined ? `${kpis.avgFidelityPct}%` : 'N/A'} · IOA: ${kpis.avgIoaPct !== null && kpis.avgIoaPct !== undefined ? `${kpis.avgIoaPct}%` : 'N/A'}</div>
+        </div>
+      </div>
+
+      <!-- Executive Expectations Adjustment & Non-Progress Clinical Briefing -->
+      <div class="gs-briefing-card">
+        <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div>
+            <div class="gs-briefing-eyebrow">CLINICAL EXPECTATIONS ADJUSTMENT &amp; NON-PROGRESS BRIEFING</div>
+            <h4 style="margin:2px 0 0;color:#ffffff;font-size:1.02rem">${escHtml(brief.headline || '')}</h4>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="gs-copy-btn" onclick="act.copyExpectationsBriefing()">Copy Briefing Text</button>
+          </div>
+        </div>
+
+        <!-- Scenario Playbook Switcher -->
+        <div class="gs-scenario-strip">
+          ${scenarios.map(([sk, slbl]) => `
+            <button type="button" class="gs-scenario-pill ${scenario === sk ? 'is-on' : ''}" onclick="act.setGoalSummaryScenario(${cid}, '${sk}')">${escHtml(slbl)}</button>
+          `).join('')}
+        </div>
+
+        <div class="gs-briefing-grid">
+          <div class="gs-briefing-col">
+            <div class="gs-briefing-h">1. Diagnostic Signal (Why Progress Is Stalled)</div>
+            <ul>${(brief.whyProgressStalls || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+          </div>
+          <div class="gs-briefing-col">
+            <div class="gs-briefing-h">2. How Expectations Should Be Adjusted</div>
+            <ul>${(brief.expectationAdjustments || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+          </div>
+          <div class="gs-briefing-col">
+            <div class="gs-briefing-h">3. Teaching, BIP &amp; Fidelity Modifications</div>
+            <ul>${(brief.protocolModifications || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+          </div>
+          <div class="gs-briefing-col">
+            <div class="gs-briefing-h">4. Caregiver &amp; Team Briefing Talking Points</div>
+            <ul>${(brief.caregiverTalkingPoints || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>
+          </div>
+        </div>
+
+        <div class="gs-payer-box">
+          <b>Payer Medical-Necessity &amp; Modification Justification:</b> ${escHtml(brief.payerJustification || '')}
+        </div>
+
+        ${Array.isArray(brief.recalibrationTable) && brief.recalibrationTable.length ? `
+          <details class="gs-recal-details" open>
+            <summary>Goal-by-Goal Expectation Recalibration Matrix (${brief.recalibrationTable.length} targets)</summary>
+            <div style="overflow-x:auto;margin-top:8px">
+              <table class="gs-recal-table">
+                <thead>
+                  <tr>
+                    <th>Target Goal</th>
+                    <th>Baseline → Period Avg</th>
+                    <th>Original Target</th>
+                    <th>Adjusted Clinical Expectation</th>
+                    <th>Revised Timeline</th>
+                    <th>Payer Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${brief.recalibrationTable.map((row) => `
+                    <tr>
+                      <td><b>${escHtml(row.targetSkill)}</b></td>
+                      <td class="mono">${escHtml(row.baseline)} → <b>${escHtml(row.periodAverage)}</b></td>
+                      <td class="mono">${escHtml(row.originalTarget)}</td>
+                      <td>${escHtml(row.adjustedExpectation)}</td>
+                      <td style="white-space:nowrap">${escHtml(row.revisedTimeline)}</td>
+                      <td><span class="tag ${row.payerAction === 'modify' ? 'draft' : 'approved'}">${escHtml(String(row.payerAction || 'continue').toUpperCase())}</span></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ` : ''}
+      </div>
+
+      <!-- Goal Summary Filter Bar -->
+      <div class="flex-between" style="margin:16px 0 10px;flex-wrap:wrap;gap:8px">
+        <h4 style="margin:0">Per-Goal Charts &amp; Goal Summaries (${filteredItems.length} shown)</h4>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${[['all', `All Goals (${items.length})`], ['needs_adj', `Needs Adjustment (${items.filter((i) => i.adjustmentPlan && i.adjustmentPlan.needsAdjustment).length})`], ['behavior', `Behavior (${items.filter((i) => i.kind === 'behavior').length})`], ['skill', `Skill Acquisition (${items.filter((i) => i.kind === 'skill').length})`]].map(([fk, flbl]) => `
+            <button type="button" class="${filter === fk ? 'ok' : 'sec'}" style="padding:4px 10px;font-size:0.75rem" onclick="act.setGoalSummaryFilter('${fk}')">${flbl}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Individual Goal Summary Cards (Objective + Period Avg Dashed Chart + Expectations Adjustment) -->
+      ${filteredItems.length ? filteredItems.map((it) => {
+        const m = it.metrics || {};
+        const adj = it.adjustmentPlan || {};
+        return `
+        <div class="card gs-goal-card ${adj.needsAdjustment ? 'is-flagged' : ''}">
+          <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+            <div>
+              <span class="badge">${escHtml(it.domainGroup)}</span>
+              <h4 style="margin:4px 0 0;font-size:1rem">${escHtml(it.targetSkill)}</h4>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              ${verdictBadge(it.statusVerdict)}
+              <span class="badge mono">${escHtml(m.trendDirection || '')} (${m.trendSlope >= 0 ? `+${m.trendSlope}` : m.trendSlope}/sess)</span>
+            </div>
+          </div>
+
+          <p class="reauth-field"><b>Objective:</b> ${escHtml(it.objective)}</p>
+          <p class="reauth-field"><b>Parent Engagement:</b> ${escHtml(it.parentEngagement)}</p>
+          <p class="reauth-field"><b>Period Goal Summary:</b> ${escHtml(it.summaryNarrative)}</p>
+
+          <div class="gs-metric-strip">
+            <div><span>Baseline</span><b class="mono">${escHtml(m.baselineValue)}${escHtml(it.unitShort)}</b></div>
+            <div><span>Period Avg</span><b class="mono" style="color:var(--primary)">${escHtml(m.periodAverage)}${escHtml(it.unitShort)}</b></div>
+            <div><span>Target</span><b class="mono">${it.kind === 'behavior' ? '≤ ' : ''}${escHtml(m.targetValue)}${escHtml(it.unitShort)}</b></div>
+            <div><span>Latest</span><b class="mono">${escHtml(m.latestValue)}${escHtml(it.unitShort)}</b></div>
+            <div><span>Data Points</span><b class="mono">${Number(m.dataPointsCount) || 0}</b></div>
+          </div>
+
+          ${it.graph && Array.isArray(it.graph.points) && it.graph.points.length
+            ? renderClinicalTrendGraphSvg(it.graph)
+            : `<div class="gs-no-data">No data points recorded between ${escHtml(period.startDate)} and ${escHtml(period.endDate)}. Widen the date range or log new trials/events in a session.</div>`}
+
+          ${renderStatusCheckboxes(it.recommendedPayerCheckbox || 'continue')}
+
+          ${adj.needsAdjustment ? `
+            <div class="gs-adj-box ${adj.severity === 'high' ? 'is-high' : ''}">
+              <div class="gs-adj-title">Expectations Adjustment Recommendation · ${escHtml(adj.headline || '')}</div>
+              <div class="gs-adj-line"><b>Diagnostic Finding:</b> ${escHtml(adj.rootCause || '')}</div>
+              <div class="gs-adj-line"><b>Adjusted Expectation:</b> ${escHtml(adj.adjustedExpectation || '')}</div>
+              <div class="gs-adj-line"><b>Revised Timeline:</b> ${escHtml(adj.revisedTimeline || '')}</div>
+              ${Array.isArray(adj.protocolChanges) && adj.protocolChanges.length ? `
+                <ul class="gs-adj-list">${adj.protocolChanges.map((c) => `<li>${escHtml(c)}</li>`).join('')}</ul>
+              ` : ''}
+            </div>
+          ` : ''}
+        </div>`;
+      }).join('') : '<div class="card" style="text-align:center;color:var(--slate-500)">No goals match this filter for the selected time period.</div>'}
+    </div>`;
+  }
+
+  function buildPlainBriefingText(summaryData) {
+    if (!summaryData) return '';
+    const b = summaryData.expectationsBriefing || {};
+    const p = summaryData.period || {};
+    const lines = [
+      `GOAL SUMMARY & EXPECTATIONS ADJUSTMENT BRIEFING`,
+      `Client: ${summaryData.client_name || 'Client'} | Period: ${p.startDate || ''} to ${p.endDate || ''}`,
+      `${b.headline || ''}`,
+      '',
+      '1. DIAGNOSTIC FINDINGS (WHY PROGRESS IS STALLED / OFF-TRACK):',
+      ...(b.whyProgressStalls || []).map((x) => `• ${x}`),
+      '',
+      '2. RECOMMENDED EXPECTATION ADJUSTMENTS:',
+      ...(b.expectationAdjustments || []).map((x) => `• ${x}`),
+      '',
+      '3. PROTOCOL & FIDELITY MODIFICATIONS:',
+      ...(b.protocolModifications || []).map((x) => `• ${x}`),
+      '',
+      '4. CAREGIVER & TEAM TALKING POINTS:',
+      ...(b.caregiverTalkingPoints || []).map((x) => `• ${x}`),
+      '',
+      '5. PAYER MEDICAL-NECESSITY JUSTIFICATION:',
+      b.payerJustification || ''
+    ];
+    return lines.join('\n');
+  }
+
+  function openPrintableGoalSummaryBriefing(summaryData) {
+    if (!summaryData) return;
+    const bodyHtml = renderGoalSummaryAndBriefingPanel(summaryData, { filter: 'all', preset: 'custom', scenario: summaryData.expectationsBriefing && summaryData.expectationsBriefing.scenarioUsed }, false);
+    const win = window.open('', '_blank', 'width=1020,height=840');
+    if (!win) { window.print(); return; }
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Goal Summary & Expectations Adjustment Briefing — ${escHtml(summaryData.client_name || 'Client')}</title>
+<style>
+  @page { size: letter; margin: 0.55in; }
+  body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #0f172a; margin: 0; background: #fff; font-size: 12px; line-height: 1.45; }
+  .gs-wrap { max-width: 820px; margin: 0 auto; padding: 14px; }
+  .gs-controls, .gs-scenario-strip, .gs-copy-btn, button { display: none !important; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .stat-card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; }
+  .stat-label { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+  .stat { font-size: 16px; font-weight: 800; color: #0f172a; margin: 2px 0; }
+  .stat-sub { font-size: 10px; color: #475569; }
+  .gs-briefing-card { border: 1.5px solid #064e3b; border-radius: 6px; padding: 12px; margin-bottom: 14px; background: #f8fafc; color: #0f172a; }
+  .gs-briefing-card h4 { color: #064e3b !important; }
+  .gs-briefing-eyebrow { font-size: 10px; font-weight: 700; color: #047857; letter-spacing: 0.06em; }
+  .gs-briefing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+  .gs-briefing-col { border: 1px solid #cbd5e1; border-radius: 5px; padding: 8px 10px; background: #fff; }
+  .gs-briefing-h { font-weight: 700; font-size: 11px; margin-bottom: 4px; color: #064e3b; }
+  .gs-briefing-col ul { margin: 0; padding-left: 16px; font-size: 11px; }
+  .gs-payer-box { border: 1px solid #a7f3d0; background: #ecfdf5; padding: 8px 10px; border-radius: 5px; font-size: 11px; margin-top: 8px; }
+  .gs-recal-table { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-top: 6px; }
+  .gs-recal-table th, .gs-recal-table td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; vertical-align: top; }
+  .gs-recal-table th { background: #e2e8f0; }
+  .card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin-bottom: 12px; break-inside: avoid; }
+  .gs-metric-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0; background: #f8fafc; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 11px; }
+  .gs-metric-strip span { display: block; font-size: 9.5px; color: #64748b; text-transform: uppercase; }
+  .reauth-graph-svg { width: 100%; height: auto; display: block; }
+  .reauth-check-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; font-size: 10.5px; }
+  .gs-adj-box { border: 1px solid #f59e0b; background: #fffbeb; padding: 8px 10px; border-radius: 5px; margin-top: 8px; font-size: 11px; }
+  .gs-adj-title { font-weight: 700; color: #92400e; margin-bottom: 4px; }
+  .tag, .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; border: 1px solid #cbd5e1; }
+  .flex-between { display: flex; justify-content: space-between; align-items: center; }
+  .mono { font-family: ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+  ${bodyHtml}
+  <script>window.onload = function () { window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
+  }
+
   global.EbaReauthDoc = {
     DEFAULT_ABLLS_DOMAINS,
     MASTERED_SECTIONS,
@@ -1068,6 +1387,9 @@
     renderHistoryTimelineAndComparison,
     renderReassessmentEditor,
     collectEditorPayload,
-    openPrintableReassessmentPdf
+    openPrintableReassessmentPdf,
+    renderGoalSummaryAndBriefingPanel,
+    buildPlainBriefingText,
+    openPrintableGoalSummaryBriefing
   };
 })(typeof window !== 'undefined' ? window : globalThis);

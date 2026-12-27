@@ -2364,7 +2364,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null, userRow = null) {
   return cookiesOut.length === 1 ? cookiesOut[0] : cookiesOut;
 }
 
-const EBA_SERVER_BUILD = '20261227_6';
+const EBA_SERVER_BUILD = '20261227_7';
 
 function listOpenSessionsForUser(u) {
   if (!u || u.role === 'PARENT') return [];
@@ -5335,6 +5335,181 @@ function generateLiveReassessmentForClient(c, providerUser, options = {}, priorR
     options
   });
 }
+
+route('GET', '/api/clients/:id/goal-summary', (u, b, p, ctx) => {
+  if (u.role === 'PARENT') bad(403, 'Not allowed');
+  clientOr403(u, p.id);
+  const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  if (!c) bad(404, 'Client not found');
+  const q = (ctx && ctx.query) || {};
+  const goals = all('SELECT * FROM goals WHERE client_id=?', c.id).map(goalProgress);
+  const goalIds = new Set(goals.map((g) => Number(g.id)));
+  const trials = all('SELECT * FROM trials ORDER BY id ASC').filter((t) => goalIds.has(Number(t.goal_id)));
+  const sessions = all('SELECT * FROM sessions WHERE client_id=? ORDER BY id ASC', c.id);
+  const abcLogs = all('SELECT * FROM abc_logs WHERE client_id=? ORDER BY id ASC', c.id);
+  const behaviorEvents = all('SELECT * FROM behavior_events WHERE client_id=? ORDER BY id ASC', c.id);
+  const behaviorPrograms = all('SELECT * FROM behavior_programs WHERE client_id=?', c.id).map((bp) => enrichBehaviorProgram(bp, behaviorEvents, abcLogs));
+  const fidelityIoaLogs = all('SELECT * FROM fidelity_ioa_logs WHERE client_id=? ORDER BY id DESC', c.id);
+
+  const summary = G.buildClientGoalSummaryAndBriefing({
+    client: c,
+    goals,
+    trials,
+    sessions,
+    behaviorPrograms,
+    behaviorEvents,
+    abcLogs,
+    fidelityIoaLogs,
+    startDate: q.start || '',
+    endDate: q.end || '',
+    scenario: q.scenario || 'live'
+  });
+
+  logAudit(u, {
+    client_id: c.id,
+    entity_type: 'goal_summary',
+    action: 'PHI_READ',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `${u.role} generated Goal Summary & Expectations Briefing (${summary.period.startDate} to ${summary.period.endDate}, scenario: ${summary.expectationsBriefing.scenarioUsed})`
+  });
+
+  return summary;
+});
+
+route('POST', '/api/clients/:id/goal-summary/apply-to-reauth', (u, b, p, ctx) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  clientOr403(u, p.id);
+  const c = get('SELECT * FROM clients WHERE id=?', +p.id);
+  if (!c) bad(404, 'Client not found');
+
+  const startDate = String((b && b.startDate) || '');
+  const endDate = String((b && b.endDate) || '');
+  const scenario = String((b && b.scenario) || 'live');
+  const targetReportId = Number(b && b.reportId) || 0;
+
+  const goals = all('SELECT * FROM goals WHERE client_id=?', c.id).map(goalProgress);
+  const goalIds = new Set(goals.map((g) => Number(g.id)));
+  const trials = all('SELECT * FROM trials ORDER BY id ASC').filter((t) => goalIds.has(Number(t.goal_id)));
+  const sessions = all('SELECT * FROM sessions WHERE client_id=? ORDER BY id ASC', c.id);
+  const abcLogs = all('SELECT * FROM abc_logs WHERE client_id=? ORDER BY id ASC', c.id);
+  const behaviorEvents = all('SELECT * FROM behavior_events WHERE client_id=? ORDER BY id ASC', c.id);
+  const behaviorPrograms = all('SELECT * FROM behavior_programs WHERE client_id=?', c.id).map((bp) => enrichBehaviorProgram(bp, behaviorEvents, abcLogs));
+  const fidelityIoaLogs = all('SELECT * FROM fidelity_ioa_logs WHERE client_id=? ORDER BY id DESC', c.id);
+
+  const summary = G.buildClientGoalSummaryAndBriefing({
+    client: c,
+    goals,
+    trials,
+    sessions,
+    behaviorPrograms,
+    behaviorEvents,
+    abcLogs,
+    fidelityIoaLogs,
+    startDate,
+    endDate,
+    scenario
+  });
+
+  // Find editable draft target or create a fresh saved draft automatically
+  let draftRow = targetReportId ? get('SELECT * FROM reauth_reports WHERE id=?', targetReportId) : null;
+  if (draftRow && (Number(draftRow.client_id) !== Number(c.id) || draftRow.status !== 'draft')) {
+    draftRow = null;
+  }
+  let createdNewDraft = false;
+  let nextData;
+  const nowIso = new Date().toISOString();
+  const reportDate = summary.period.endDate || getLocalDate();
+
+  if (draftRow) {
+    nextData = parse(draftRow.data_json) || {};
+  } else {
+    createdNewDraft = true;
+    nextData = generateLiveReassessmentForClient(c, u, {
+      reportDate,
+      periodStart: summary.period.startDate,
+      periodEnd: summary.period.endDate
+    });
+  }
+
+  // Merge time-period Goal Summary graphs (with averageLine!), progress narratives, and status options into draft goals
+  const bySkillName = new Map(summary.items.map((it) => [String(it.targetSkill || '').toLowerCase(), it]));
+  const applyToList = (arr) => (Array.isArray(arr) ? arr : []).map((g) => {
+    const m = bySkillName.get(String(g.targetSkill || '').toLowerCase());
+    if (!m) return g;
+    const updated = { ...g };
+    if (m.graph && Array.isArray(m.graph.points) && m.graph.points.length) {
+      updated.graph = m.graph;
+    }
+    if (m.summaryNarrative) {
+      updated.currentProgress = `${m.summaryNarrative}${m.adjustmentPlan && m.adjustmentPlan.needsAdjustment ? ` Expectation Adjustment: ${m.adjustmentPlan.adjustedExpectation}` : ''}`;
+    }
+    if (m.recommendedPayerCheckbox && updated.statusOption !== 'mastered') {
+      updated.statusOption = m.recommendedPayerCheckbox;
+    }
+    return updated;
+  });
+
+  nextData.masteredObjectives = applyToList(nextData.masteredObjectives);
+  nextData.currentGoals = applyToList(nextData.currentGoals);
+  nextData.header = {
+    ...(nextData.header || {}),
+    periodStart: summary.period.startDate,
+    periodEnd: summary.period.endDate
+  };
+  if (summary.expectationsBriefing && summary.expectationsBriefing.payerJustification) {
+    nextData.summaryRecommendations = {
+      ...(nextData.summaryRecommendations || {}),
+      additionalObjectivesText: `Expectations & Progress Review (${summary.period.startDate} to ${summary.period.endDate}): ${summary.expectationsBriefing.payerJustification}`
+    };
+  }
+  nextData.goalSummarySnapshot = {
+    period: summary.period,
+    kpis: summary.kpis,
+    scenario: summary.expectationsBriefing.scenarioUsed,
+    headline: summary.expectationsBriefing.headline,
+    appliedAt: nowIso
+  };
+
+  let savedReport;
+  if (draftRow) {
+    const nextVer = (Number(draftRow.version) || 1) + 1;
+    run(
+      'UPDATE reauth_reports SET period_start=?, period_end=?, updated_at=?, version=?, data_json=? WHERE id=?',
+      summary.period.startDate, summary.period.endDate, nowIso, nextVer, JSON.stringify(nextData), draftRow.id
+    );
+    savedReport = hydrateReauthReportRow(get('SELECT * FROM reauth_reports WHERE id=?', draftRow.id));
+  } else {
+    const existing = listSavedReauthReportsForClient(c.id);
+    const title = `Progress Report & Reassessment Update (${summary.period.startDate} to ${summary.period.endDate})`;
+    const ins = run(
+      'INSERT INTO reauth_reports(client_id,clinic_id,report_type,title,report_date,period_start,period_end,next_review_date,assessment_tool,status,bcba_signed_by,bcba_signed_at,submitted_at,created_by,created_at,updated_at,version,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      c.id, Number(c.clinic_id) || 1, 'reassessment_update', title, reportDate,
+      summary.period.startDate, summary.period.endDate, (nextData.header && nextData.header.nextReviewDate) || '',
+      (nextData.assessment && nextData.assessment.tool) || 'ABLLS-R', 'draft', '', '', '', u.name, nowIso, nowIso, existing.length + 1, JSON.stringify(nextData)
+    );
+    savedReport = hydrateReauthReportRow(get('SELECT * FROM reauth_reports WHERE id=?', Number(ins.lastInsertRowid)));
+  }
+
+  logAudit(u, {
+    client_id: c.id,
+    entity_type: 'reauth_report',
+    entity_id: savedReport.id,
+    action: 'APPLY_GOAL_SUMMARY_TO_REAUTH',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Applied Goal Summary (${summary.period.startDate} to ${summary.period.endDate}) & Expectations Adjustment Briefing to draft #${savedReport.id}`
+  });
+
+  return {
+    ok: true,
+    createdNewDraft,
+    report: savedReport,
+    reports: listSavedReauthReportsForClient(c.id)
+  };
+});
 
 route('GET', '/api/clients/:id/reauth-reports', (u, b, p, ctx) => {
   if (u.role === 'PARENT') bad(403, 'Not allowed');

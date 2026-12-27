@@ -3174,6 +3174,50 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Saved Per-Client Progress Report & Reassessment History: Multi-period ABLLS-R grid, mastered/active goal SVG trendlines, hours/units, preferences/discharge/consent, draft->sign->submit guardrails, signed immutability, multi-tenant IDOR protection & zero template PHI verified');
   }
 
+  // H. Per-Client Time-Period Goal Summary, Dashed Period-Average Charts & Expectations Adjustment Briefing
+  {
+    const gsAll = await b('GET', '/api/clients/1/goal-summary?start=2020-01-01&end=2030-12-31&scenario=live');
+    const gsPlateau = await b('GET', '/api/clients/1/goal-summary?start=2020-01-01&end=2030-12-31&scenario=skill_plateau');
+    const gsBehSpike = await b('GET', '/api/clients/1/goal-summary?start=2020-01-01&end=2030-12-31&scenario=behavior_spike');
+    const gsEmptyWin = await b('GET', '/api/clients/1/goal-summary?start=2035-01-01&end=2035-02-01&scenario=live');
+    const gsRbtRead = await r('GET', '/api/clients/1/goal-summary?start=2020-01-01&end=2030-12-31');
+    const gsParentBlock = await p('GET', '/api/clients/1/goal-summary');
+    const gsC2Block = await bcba2('GET', '/api/clients/1/goal-summary');
+    const gsRbtApplyBlock = await r('POST', '/api/clients/1/goal-summary/apply-to-reauth', { startDate: '2020-01-01', endDate: '2030-12-31' });
+    const gsApply = await b('POST', '/api/clients/1/goal-summary/apply-to-reauth', {
+      startDate: '2020-01-01',
+      endDate: '2030-12-31',
+      scenario: 'skill_plateau'
+    });
+    const appliedRep = gsApply.j && gsApply.j.report;
+    // Clean up temporary applied draft so test leaves clean state
+    if (appliedRep && appliedRep.status === 'draft') {
+      await b('DELETE', `/api/reauth-reports/${appliedRep.id}`);
+    }
+
+    const itemsAll = (gsAll.j && gsAll.j.items) || [];
+    const hasSkillAndBeh = itemsAll.some((i) => i.kind === 'skill') && itemsAll.some((i) => i.kind === 'behavior');
+    const hasAvgLineChart = itemsAll.some((i) => i.graph && i.graph.averageLine && Number.isFinite(Number(i.graph.averageLine.value)));
+    const emptyWinZeroPts = ((gsEmptyWin.j && gsEmptyWin.j.items) || []).every((i) => Number(i.metrics && i.metrics.dataPointsCount) === 0);
+    const briefLive = gsAll.j && gsAll.j.expectationsBriefing;
+    const briefPlateau = gsPlateau.j && gsPlateau.j.expectationsBriefing;
+    const briefSpike = gsBehSpike.j && gsBehSpike.j.expectationsBriefing;
+    const freshReauthJs = fs.readFileSync(path.join(__dirname, 'public', 'reauth-doc.js'), 'utf8');
+    const freshApp2 = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+
+    ok(gsAll.s === 200 && hasSkillAndBeh && hasAvgLineChart &&
+       Boolean(briefLive && Array.isArray(briefLive.expectationAdjustments) && Array.isArray(briefLive.recalibrationTable) && briefLive.recalibrationTable.length === itemsAll.length) &&
+       Boolean(briefPlateau && briefPlateau.scenarioUsed === 'skill_plateau' && /Plateau/i.test(briefPlateau.headline)) &&
+       Boolean(briefSpike && briefSpike.scenarioUsed === 'behavior_spike' && /Escalation|Regression/i.test(briefSpike.headline)) &&
+       emptyWinZeroPts &&
+       gsRbtRead.s === 200 && gsParentBlock.s === 403 && gsC2Block.s === 403 && gsRbtApplyBlock.s === 403 &&
+       gsApply.s === 200 && Boolean(appliedRep && appliedRep.data && appliedRep.data.goalSummarySnapshot) &&
+       freshReauthJs.includes('renderGoalSummaryAndBriefingPanel') &&
+       freshReauthJs.includes('averageLine') &&
+       freshApp2.includes('applyGoalSummaryToReauth'),
+       'Time-Period Goal Summary & Expectations Adjustment Briefing: Date-range filtering, dashed period-average charts, skill/behavior summaries, non-progress scenario briefings, apply-to-reauth draft & multi-tenant RBAC verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

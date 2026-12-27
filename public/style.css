@@ -8355,3 +8355,215 @@ button:active:not(:disabled),
   .reauth-demo-grid { grid-template-columns: 1fr; }
   .reauth-sig-row { grid-template-columns: 1fr; gap: 4px; }
 }
+
+/* ============================================================================
+   Per-Client Time-Period Goal Summary & Expectations Adjustment Briefing
+   ============================================================================ */
+.gs-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-lg);
+  margin-bottom: 14px;
+}
+.gs-presets,
+.gs-dates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gs-lbl {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--slate-600);
+  margin-right: 2px;
+}
+.gs-briefing-card {
+  background: var(--obsidian-900);
+  color: #f0fdf4;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+.gs-briefing-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #6ee7b7;
+}
+.gs-copy-btn {
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #ecfdf5;
+  padding: 6px 12px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.gs-copy-btn:hover {
+  background: rgba(52, 211, 153, 0.24);
+}
+.gs-scenario-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+.gs-scenario-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #d1fae5;
+  padding: 5px 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.gs-scenario-pill.is-on {
+  background: #059669;
+  border-color: #34d399;
+  color: #ffffff;
+  font-weight: 600;
+}
+.gs-briefing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.gs-briefing-col {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(52, 211, 153, 0.15);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+}
+.gs-briefing-h {
+  font-size: 0.77rem;
+  font-weight: 700;
+  color: #6ee7b7;
+  margin-bottom: 6px;
+}
+.gs-briefing-col ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: #e2e8f0;
+}
+.gs-briefing-col li {
+  margin-bottom: 4px;
+}
+.gs-payer-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(5, 150, 105, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: #ecfdf5;
+}
+.gs-recal-details {
+  margin-top: 12px;
+  background: #ffffff;
+  color: var(--slate-900);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+.gs-recal-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: var(--slate-900);
+}
+.gs-recal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+.gs-recal-table th {
+  background: var(--slate-50);
+  color: var(--slate-600);
+  text-align: left;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--slate-200);
+}
+.gs-recal-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--slate-100);
+  vertical-align: top;
+}
+.gs-goal-card.is-flagged {
+  border-left: 3px solid #d97706;
+}
+.gs-metric-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  margin: 10px 0;
+  text-align: center;
+}
+.gs-metric-strip span {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--slate-500);
+  text-transform: uppercase;
+}
+.gs-metric-strip b {
+  font-size: 0.92rem;
+  color: var(--slate-900);
+}
+.gs-no-data {
+  padding: 14px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--slate-500);
+  background: var(--slate-50);
+  border: 1px dashed var(--slate-300);
+  border-radius: var(--radius-md);
+  margin: 10px 0;
+}
+.gs-adj-box {
+  margin-top: 10px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  background: var(--warn-light);
+  border: 1px solid var(--warn-border);
+  font-size: 0.82rem;
+  color: #78350f;
+}
+.gs-adj-box.is-high {
+  background: var(--bad-light);
+  border-color: var(--bad-border);
+  color: #7f1d1d;
+}
+.gs-adj-title {
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+.gs-adj-line {
+  margin: 3px 0;
+  line-height: 1.45;
+}
+.gs-adj-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  line-height: 1.45;
+}
+@media (max-width: 720px) {
+  .gs-briefing-grid { grid-template-columns: 1fr; }
+  .gs-metric-strip { grid-template-columns: repeat(2, 1fr); }
+}
