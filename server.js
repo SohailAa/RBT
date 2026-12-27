@@ -2056,7 +2056,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261227_1';
+const EBA_SERVER_BUILD = '20261227_2';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -10279,7 +10279,7 @@ async function handler(req, res) {
       }
 
       const clientSigHeader = req.headers['x-eba-vault-sig'];
-      if (req.method === 'GET' && ALLOW_CLIENT_VAULT && clientSigHeader && url.pathname !== '/api/firebase/status' && url.pathname !== '/api/config/public' && url.pathname !== '/api/health' && isServerBehindClientSignature(clientSigHeader)) {
+      if (req.method === 'GET' && user && user.role !== 'PARENT' && ALLOW_CLIENT_VAULT && clientSigHeader && url.pathname !== '/api/firebase/status' && url.pathname !== '/api/config/public' && url.pathname !== '/api/health' && isServerBehindClientSignature(clientSigHeader)) {
         res.writeHead(409, { 'Content-Type': 'application/json', ...SECURITY_HEADERS });
         return res.end(JSON.stringify({ error: 'VAULT_SYNC_REQUIRED', coldStartNeedsVault: true }));
       }

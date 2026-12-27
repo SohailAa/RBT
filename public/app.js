@@ -1567,7 +1567,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_1';
+const EBA_CLIENT_BUILD = '20261227_2';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -1631,10 +1631,18 @@ function saveLocalVaultSnapshot(snapshot) {
   } catch {}
 }
 
+function clearLocalVaultSnapshot() {
+  if (typeof localStorage !== 'undefined') {
+    try { localStorage.removeItem(FIREBASE_VAULT_STORAGE_KEY); } catch {}
+  }
+}
+
 async function syncFirebaseVault(action = 'merge', snapshot = null, extra = {}) {
   if (!isClientVaultAllowed()) return null;
   try {
-    const effSnap = snapshot || getLocalVaultSnapshot();
+    const rawSnap = snapshot || getLocalVaultSnapshot();
+    const effSnap = (rawSnap && rawSnap._vaultHmac) ? rawSnap : null;
+    if (rawSnap && !rawSnap._vaultHmac) clearLocalVaultSnapshot();
     const effAction = effSnap ? (action === 'pull' ? 'merge' : action) : 'pull';
     const r = await fetch('/api/firebase/sync', {
       method: 'POST',
@@ -1650,6 +1658,28 @@ async function syncFirebaseVault(action = 'merge', snapshot = null, extra = {}) 
       })
     });
     const j = await r.json().catch(() => ({}));
+    // Self-heal stale or pre-rotation HMAC vaults (e.g., after SESSION_SECRET rotation) by resetting local cache and pulling fresh server state
+    if (r.status === 403 && effSnap && (effAction === 'merge' || effAction === 'push')) {
+      clearLocalVaultSnapshot();
+      const r2 = await fetch('/api/firebase/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-EBA-Client-Vault': '1'
+        },
+        body: JSON.stringify({
+          action: 'pull',
+          snapshot: null,
+          userEmail: (me && me.email) || '',
+          ...extra
+        })
+      });
+      const j2 = await r2.json().catch(() => ({}));
+      if (r2.ok && j2 && j2.snapshot) {
+        saveLocalVaultSnapshot(j2.snapshot);
+      }
+      return j2;
+    }
     if (r.ok && j) {
       if (j.snapshot) {
         saveLocalVaultSnapshot(j.snapshot);
@@ -1702,14 +1732,18 @@ async function api(method, url, body) {
   const upperMethod = String(method || 'GET').toUpperCase();
   const isWrite = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(upperMethod);
   const vaultEnabled = isClientVaultAllowed();
-  const localVault = vaultEnabled ? getLocalVaultSnapshot() : null;
+  let localVault = vaultEnabled ? getLocalVaultSnapshot() : null;
+  if (localVault && !localVault._vaultHmac) {
+    clearLocalVaultSnapshot();
+    localVault = null;
+  }
 
   const headers = {
     'Content-Type': 'application/json',
     'X-EBA-Build': EBA_CLIENT_BUILD
   };
   if (vaultEnabled) headers['X-EBA-Client-Vault'] = '1';
-  if (localVault && localVault.signature) {
+  if (localVault && localVault.signature && localVault._vaultHmac) {
     headers['X-EBA-Vault-Sig'] = localVault.signature;
   }
   // SECURITY: Never send client-controlled X-EBA-User-Email identity headers; authentication uses HttpOnly signed session cookies only.
@@ -1722,12 +1756,12 @@ async function api(method, url, body) {
     }
     if (url === '/api/login' && payloadObj.email && localVault && localVault.tables && Array.isArray(localVault.tables.users)) {
       const em = String(payloadObj.email).trim().toLowerCase();
-      const matchedUser = localVault.tables.users.find((u) => u && String(u.email || '').toLowerCase() === em);
+      const matchedUser = localVault.tables.users.find((u) => u && u._vaultHmac && String(u.email || '').toLowerCase() === em);
       if (matchedUser) payloadObj.vaultUser = matchedUser;
     }
   }
 
-  const r = await fetch(url, {
+  let r = await fetch(url, {
     method: upperMethod,
     headers,
     body: payloadObj !== undefined ? JSON.stringify(payloadObj) : undefined
@@ -1738,6 +1772,22 @@ async function api(method, url, body) {
     window.location.reload();
   }
   let j = await r.json().catch(() => ({}));
+
+  // Self-heal stale pre-rotation vaultUser on /api/login by clearing stale local vault and retrying clean auth
+  if (!r.ok && r.status === 403 && url === '/api/login' && payloadObj && payloadObj.vaultUser) {
+    clearLocalVaultSnapshot();
+    const cleanPayload = { ...payloadObj };
+    delete cleanPayload.vaultUser;
+    delete cleanPayload._clientVault;
+    const cleanHeaders = { ...headers };
+    delete cleanHeaders['X-EBA-Vault-Sig'];
+    r = await fetch(url, {
+      method: upperMethod,
+      headers: cleanHeaders,
+      body: JSON.stringify(cleanPayload)
+    });
+    j = await r.json().catch(() => ({}));
+  }
 
   if (!r.ok && vaultEnabled && localVault && (r.status === 409 || (upperMethod === 'GET' && (r.status === 404 || r.status === 401 || r.status === 403)))) {
     const proxyRes = await syncFirebaseVault('merge', localVault, {
@@ -1750,6 +1800,18 @@ async function api(method, url, body) {
       if (url === '/api/clients' && Array.isArray(data)) updateSidebarClientsFromList(data);
       if (data && data.client && data.client.id && data.client.name) updateSidebarClientsFromList([...knownSidebarClients, data.client]);
       return data;
+    }
+    // If server returned 409 VAULT_SYNC_REQUIRED and proxy merge could not complete, clear stale local vault and retry cleanly without X-EBA-Vault-Sig
+    if (r.status === 409) {
+      clearLocalVaultSnapshot();
+      const retryHeaders = { ...headers };
+      delete retryHeaders['X-EBA-Vault-Sig'];
+      r = await fetch(url, {
+        method: upperMethod,
+        headers: retryHeaders,
+        body: payloadObj !== undefined ? JSON.stringify(payloadObj) : undefined
+      });
+      j = await r.json().catch(() => ({}));
     }
   }
 
