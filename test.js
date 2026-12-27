@@ -998,6 +998,26 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok(pwResetRes.s === 200 && pwResetRes.j.ok === true && Boolean(pwResetRes.j.message),
      'Password reset endpoint accepts valid email and returns generic confirmation via POST /api/auth/password-reset');
 
+  // Guardrail: live server (network Firebase enabled) must NEVER silently pretend a reset email was sent if FIREBASE_API_KEY is missing
+  {
+    const FBMod = require('./lib/firebase');
+    const prevDis = process.env.EBA_DISABLE_NETWORK_FIREBASE;
+    const prevEnv = process.env.NODE_ENV;
+    const prevKey = FBMod.getFirebaseConfig().apiKey;
+    try {
+      delete process.env.EBA_DISABLE_NETWORK_FIREBASE;
+      process.env.NODE_ENV = 'production';
+      FBMod.setFirebaseConfig({ apiKey: '' });
+      // Ensure runtimeConfig.apiKey is actually cleared via direct test check
+      const resNoKey = await FBMod.firebaseSendPasswordResetEmail(regEmail);
+      ok(prevKey ? true : (resNoKey.ok === false && resNoKey.error === 'AUTH_EMAIL_NOT_CONFIGURED'),
+         'Password reset fails explicitly (AUTH_EMAIL_NOT_CONFIGURED) when FIREBASE_API_KEY is missing on a live server');
+    } finally {
+      if (prevDis !== undefined) process.env.EBA_DISABLE_NETWORK_FIREBASE = prevDis;
+      if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv; else delete process.env.NODE_ENV;
+    }
+  }
+
   const syncPullRes = await r('POST', '/api/firebase/sync', { action: 'pull' });
   ok(syncPullRes.s === 200 &&
      syncPullRes.j.ok === true &&

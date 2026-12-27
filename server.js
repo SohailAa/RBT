@@ -2056,7 +2056,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null) {
   return [tokCookie, fbtCookie];
 }
 
-const EBA_SERVER_BUILD = '20261219_3';
+const EBA_SERVER_BUILD = '20261227_1';
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -2149,14 +2149,23 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
     }
 
     row = get('SELECT * FROM users WHERE email=?', emailClean);
+    const resolvedClinicId = Number((fbProfile && fbProfile.clinicId) || (row && row.clinic_id) || 1) || 1;
     if (!row) {
-      const displayName = (fbProfile && fbProfile.name) || emailClean.split('@')[0];
+      const displayName = (fbProfile && fbProfile.name) || (fbAuth && fbAuth.displayName) || emailClean.split('@')[0];
       const createdAt = (fbProfile && fbProfile.createdAt) || new Date().toISOString();
       const r = run(
-        'INSERT INTO users(name,email,pw,role,firebase_uid,created_at) VALUES(?,?,?,?,?,?)',
-        displayName, emailClean, hash(password), resolvedRole, fbUid, createdAt
+        'INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)',
+        displayName, emailClean, hash(password), resolvedRole, fbUid, createdAt, resolvedClinicId
       );
       row = get('SELECT * FROM users WHERE id=?', Number(r.lastInsertRowid));
+      if (resolvedRole === 'RBT' && DEMO_MODE && resolvedClinicId === 1) {
+        const clientsList = all('SELECT id,clinic_id FROM clients').filter((c) => (Number(c.clinic_id) || 1) === 1);
+        clientsList.forEach((c) => {
+          if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', c.id, row.id)) {
+            run('INSERT INTO assignments VALUES(?,?)', c.id, row.id);
+          }
+        });
+      }
     } else {
       try {
         run('UPDATE users SET firebase_uid=?, pw=? WHERE id=?', fbUid, hash(password), row.id);
@@ -2169,6 +2178,7 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
       name: row.name,
       email: emailClean,
       role: row.role,
+      clinicId: getUserClinicId(row) || 1,
       createdAt: row.created_at || new Date().toISOString(),
       isCreate: !fbProfile
     }).catch(() => {});
@@ -2459,6 +2469,7 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
       name: effName,
       email: effEmail,
       role,
+      clinicId: targetClinicId,
       createdAt: nowIso,
       updatedAt: nowIso,
       isCreate: true
@@ -2510,6 +2521,9 @@ route('POST', '/api/auth/password-reset', async (u, b) => {
     if (res.error === 'TOO_MANY_ATTEMPTS_TRY_LATER' || res.error === 'RESET_PASSWORD_EXCEED_LIMIT') {
       bad(429, 'Too many password reset requests. Please wait a few minutes and try again.');
     }
+    if (res.error === 'AUTH_EMAIL_NOT_CONFIGURED') {
+      bad(503, 'Password reset email delivery is not configured on this server yet. Please contact your clinic administrator.');
+    }
     bad(503, 'Unable to send password reset email right now. Please try again shortly.');
   }
   const existing = get('SELECT id,name,role FROM users WHERE email=?', email);
@@ -2523,7 +2537,7 @@ route('POST', '/api/auth/password-reset', async (u, b) => {
   }
   return {
     ok: true,
-    message: 'If an account exists for that email, a password reset link has been sent. Please check your inbox and spam folder.'
+    message: 'If an account is registered for that email, a password reset link has been sent. Check your inbox and Spam/Junk folder (from noreply@rbt-sepia-aba.firebaseapp.com).'
   };
 }, { public: true });
 
