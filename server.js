@@ -2364,7 +2364,7 @@ function buildAuthCookies(tok, refreshToken, ctx = null, userRow = null) {
   return cookiesOut.length === 1 ? cookiesOut[0] : cookiesOut;
 }
 
-const EBA_SERVER_BUILD = '20261227_8';
+const EBA_SERVER_BUILD = '20261227_9';
 
 function listOpenSessionsForUser(u) {
   if (!u || u.role === 'PARENT') return [];

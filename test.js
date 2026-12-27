@@ -3228,6 +3228,32 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Time-Period Goal Summary, Full Pre-Export Draft Editing (PDF + Word) & Expectations Adjustment Briefing: Verified');
   }
 
+  // I. Per-Assessment Gap Scoring, Priority Clues & Domain Matrix Ranking
+  {
+    const tplAll = await b('GET', '/api/clients/1/progress-report-template?template=all');
+    const tplBody = tplAll.j || {};
+    const scorecards = tplBody.assessmentScorecards || [];
+    const clues = tplBody.topGoalClues || [];
+    const rows = tplBody.domainRows || [];
+    const assessedRows = rows.filter((r) => r.gapAnalysis && r.gapAnalysis.assessed);
+    const unassessedRows = rows.filter((r) => r.gapAnalysis && !r.gapAnalysis.assessed);
+    const sortedAssessedOk = assessedRows.every((r, i) => i === 0 || Number(assessedRows[i - 1].gapAnalysis.gapScore) >= Number(r.gapAnalysis.gapScore));
+    const everyAssessmentHasCard = ['vbmapp', 'abllsr', 'afls', 'efl', 'vineland3'].every((id) => scorecards.some((s) => s.id === id && Boolean(s.topGoalClue)));
+    const unassessedZeroFabrication = unassessedRows.every((r) => r.gapAnalysis.gapScore === null && Number(r.gapAnalysis.probePriority) > 0 && Boolean(r.gapAnalysis.goalClue));
+    const appTxt3 = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const cssTxt3 = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+
+    ok(tplAll.s === 200 &&
+       everyAssessmentHasCard &&
+       assessedRows.length > 0 && sortedAssessedOk &&
+       unassessedRows.length > 0 && unassessedZeroFabrication &&
+       clues.length >= 3 && Boolean(clues[0].numericMetric && clues[0].goalClue) &&
+       appTxt3.includes('ASSESSMENT GAP SCORECARDS') &&
+       appTxt3.includes('Gap Score &amp; Goal Clue') &&
+       cssTxt3.includes('.gap-scorecard-grid'),
+       'Per-Assessment Gap Scoring & Domain Matrix Clues: Numeric 0-100 Gap Scores, per-assessment scorecards, sorted Top Goal Clues, zero-fabrication probe clues & UI column verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

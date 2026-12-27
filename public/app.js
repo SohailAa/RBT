@@ -54,6 +54,7 @@ let smartGoalFindingText = '';
 let assessmentPlannerSubTab = 'report_templates';
 let selectedAssessmentInstrumentId = 'vbmapp';
 let activeReportTemplateId = 'all';
+let domainMatrixGapFilter = 'all';
 let reauthModalTab = 'formal';
 let reauthSelectedReportId = null;
 let reauthCompareAId = null;
@@ -327,16 +328,32 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
     { id: 'peak', name: 'PEAK', fullName: 'Promoting the Emergence of Advanced Knowledge', category: 'Derived Relational Responding (Later Phase)', phaseStatus: 'Later Phase / Future Expansion', domainCount: 4 }
   ];
   const allRows = repTpl.domainRows || [];
-  const filteredRows = activeReportTemplateId === 'all'
+  const filteredByInst = activeReportTemplateId === 'all'
     ? allRows
     : allRows.filter(r => r.instrumentId === activeReportTemplateId);
-  const populatedRows = filteredRows.filter(r => r.evidenceStatus === 'clinician_entered');
-  const unpopulatedRows = filteredRows.filter(r => r.evidenceStatus !== 'clinician_entered');
+  const filteredRows = filteredByInst.filter((r) => {
+    const ga = r.gapAnalysis || {};
+    if (domainMatrixGapFilter === 'priority') return Boolean(ga.assessed && Number(ga.gapScore) >= 45);
+    if (domainMatrixGapFilter === 'probes') return !ga.assessed;
+    return true;
+  });
+  const populatedRows = filteredByInst.filter(r => r.evidenceStatus === 'clinician_entered');
+  const unpopulatedRows = filteredByInst.filter(r => r.evidenceStatus !== 'clinician_entered');
+  const scorecards = Array.isArray(repTpl.assessmentScorecards) ? repTpl.assessmentScorecards : [];
+  const visibleClues = filteredByInst.slice(0, 4);
   const canApprove = me && ['BCBA', 'OWNER'].includes(me.role);
   const canPopulate = me && ['BCBA', 'OWNER', 'ADMIN'].includes(me.role);
   const selectedTplMeta = availableTemplates.find(t => t.id === activeReportTemplateId);
   const populateTargetId = activeReportTemplateId === 'all' ? 'vbmapp' : activeReportTemplateId;
   const populateTargetName = selectedTplMeta ? selectedTplMeta.name : 'VB-MAPP';
+
+  const gapTierClass = (ga) => {
+    if (!ga || !ga.assessed) return 'is-probe';
+    if (Number(ga.gapScore) >= 70) return 'is-crit';
+    if (Number(ga.gapScore) >= 45) return 'is-high';
+    if (Number(ga.gapScore) >= 20) return 'is-mod';
+    return 'is-ok';
+  };
 
   const shortTplLabel = (t) => t.id === 'efl' ? 'EFL' : (t.id === 'peak' ? 'PEAK' : t.name);
   return `
@@ -370,16 +387,88 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
         <div class="assess-meta-counts">
           <span><b>${esc(c.name)}</b> · ${esc(selectedTplMeta ? selectedTplMeta.name : 'All Frameworks')}</span>
           <span><b>${populatedRows.length}</b> documented</span>
-          ${unpopulatedRows.length ? `<span><b>${unpopulatedRows.length}</b> ready</span>` : ''}
+          <span><b>${filteredByInst.filter(r => r.gapAnalysis && r.gapAnalysis.assessed && r.gapAnalysis.gapScore >= 70).length}</b> critical gaps</span>
+          ${unpopulatedRows.length ? `<span><b>${unpopulatedRows.length}</b> ready to probe</span>` : ''}
         </div>
-        <span class="assess-guard-note">Clinician evidence only · BCBA sign-off required</span>
+        <span class="assess-guard-note">Gap Index 0–100 (higher = bigger deficit) · BCBA sign-off required</span>
       </div>
 
-      <div style="padding:18px 20px">
-        <div class="assess-section-head">
+      <!-- Per-Assessment Quantitative Gap Scorecards -->
+      ${scorecards.length ? `
+        <div style="padding:14px 20px 4px">
+          <div class="gap-strip-head">
+            <span class="gap-strip-eyebrow">ASSESSMENT GAP SCORECARDS &amp; PRIORITY CLUES</span>
+            <span style="font-size:0.74rem;color:var(--slate-500)">Click any assessment to inspect its highest-gap goals below</span>
+          </div>
+          <div class="gap-scorecard-grid">
+            ${scorecards.map((sc) => {
+              const hasScore = sc.avgGapScore !== null && sc.avgGapScore !== undefined;
+              const isSelected = activeReportTemplateId === sc.id;
+              const tone = !hasScore ? 'is-probe' : (sc.highestGapScore >= 70 ? 'is-crit' : sc.highestGapScore >= 45 ? 'is-high' : 'is-ok');
+              return `
+                <button type="button" class="gap-scorecard ${isSelected ? 'is-selected' : ''} ${tone}" onclick="act.selectReportTemplate(${c.id}, '${sc.id}')">
+                  <div class="gap-sc-top">
+                    <span class="gap-sc-name">${esc(sc.id === 'efl' ? 'EFL' : sc.name)}</span>
+                    <span class="gap-sc-num ${tone}">${hasScore ? `Gap ${sc.avgGapScore}/100` : 'Probe Ready'}</span>
+                  </div>
+                  <div class="gap-sc-meta">
+                    <span><b>${sc.assessedCount}/${sc.totalDomains}</b> scored</span>
+                    ${hasScore ? `<span>Peak: <b>${sc.highestGapScore}</b></span>` : '<span>0 probed yet</span>'}
+                  </div>
+                  <div class="gap-sc-clue"><b>Focus:</b> ${esc(sc.topDomain)} — ${esc(sc.topNumericMetric)}</div>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Top Recommended Goals to Work On Next (Ranked by Gap) -->
+      ${visibleClues.length ? `
+        <div style="padding:10px 20px 6px">
+          <div class="gap-clues-panel">
+            <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+              <div>
+                <div class="gap-clues-eyebrow">RECOMMENDED GOALS TO WORK ON NEXT (${esc(selectedTplMeta ? selectedTplMeta.name : 'ALL ASSESSMENTS')})</div>
+                <div style="font-size:0.78rem;color:#d1fae5">Ranked automatically by largest clinical gap &amp; developmental prerequisite weight.</div>
+              </div>
+            </div>
+            <div class="gap-clues-grid">
+              ${visibleClues.map((row, i) => {
+                const ga = row.gapAnalysis || {};
+                const cls = gapTierClass(ga);
+                const scoreVal = ga.assessed ? ga.gapScore : ga.probePriority;
+                return `
+                  <div class="gap-clue-card">
+                    <div class="gap-clue-head">
+                      <span class="gap-rank">#${i + 1}</span>
+                      <span class="gap-pill ${cls}">${ga.assessed ? `Gap ${scoreVal}/100` : `Probe ${scoreVal}/100`}</span>
+                    </div>
+                    <div class="gap-clue-dom">${esc(row.instrumentName)} · <b>${esc(row.domain)}</b></div>
+                    <div class="gap-clue-metric">${esc(ga.numericMetric || row.scoreOrLevel || '')}</div>
+                    <div class="gap-clue-text">${esc(ga.goalClue || '')}</div>
+                    <div class="gap-clue-actions">
+                      ${row.evidenceStatus !== 'clinician_entered' && canPopulate && row.instrumentId !== 'peak' ? `
+                        <button type="button" class="gap-clue-btn is-pri" onclick="act.populateSingleTemplateDomain(${c.id}, '${row.instrumentId}', '${row.domainCode}')">+ Probe &amp; Draft</button>
+                      ` : ''}
+                      <button type="button" class="gap-clue-btn" onclick="act.loadSmartGoalPreset(${c.id}, ${escJsonAttr(row.goalStatement)}, '${escJs(row.goalType)}', ${escJsonAttr(row.domain)});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">Work on Goal →</button>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="padding:14px 20px 18px">
+        <div class="assess-section-head" style="flex-wrap:wrap;gap:8px">
           <div>
-            <h3>Domain Matrix</h3>
-            <p>Clinician-entered needs mapped to operational definitions, measurement plans, and progress.</p>
+            <h3>Domain Matrix (Sorted by Highest Gap First)</h3>
+            <p>Each domain shows a numeric Gap Score (0–100), deficit clue, operational definition, measurement plan, and progress.</p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${[['all', `All (${filteredByInst.length})`], ['priority', `Priority Gaps ≥45 (${filteredByInst.filter(r => r.gapAnalysis && r.gapAnalysis.assessed && r.gapAnalysis.gapScore >= 45).length})`], ['probes', `Unassessed Probes (${unpopulatedRows.length})`]].map(([fk, flbl]) => `
+              <button type="button" class="${domainMatrixGapFilter === fk ? 'ok' : 'sec'}" style="padding:4px 10px;font-size:0.75rem" onclick="domainMatrixGapFilter='${fk}';render()">${flbl}</button>
+            `).join('')}
           </div>
         </div>
 
@@ -387,25 +476,38 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
           <table class="assess-matrix-table">
             <thead>
               <tr>
-                <th style="width:15%">Domain</th>
-                <th style="width:19%">Observed Need</th>
-                <th style="width:23%">Goal &amp; Definition</th>
-                <th style="width:18%">Measurement</th>
-                <th style="width:16%">Progress</th>
-                <th style="width:9%">Status</th>
+                <th style="width:13%">Domain</th>
+                <th style="width:17%">Gap Score &amp; Goal Clue</th>
+                <th style="width:16%">Observed Need</th>
+                <th style="width:20%">Goal &amp; Definition</th>
+                <th style="width:14%">Measurement</th>
+                <th style="width:12%">Progress</th>
+                <th style="width:8%">Status</th>
               </tr>
             </thead>
             <tbody>
               ${filteredRows.map((row, idx) => {
                 const isPopulated = row.evidenceStatus === 'clinician_entered';
+                const ga = row.gapAnalysis || {};
+                const cls = gapTierClass(ga);
+                const scoreNum = ga.assessed ? Number(ga.gapScore || 0) : Number(ga.probePriority || 50);
                 const rowBg = idx % 2 === 1 ? '#f8fafc' : '#fff';
                 return `
                   <tr style="background:${rowBg};vertical-align:top;border-bottom:1px solid #e2e8f0">
                     <td style="padding:10px 12px">
-                      <div style="font-weight:800;color:#071710;font-size:0.86rem">${esc(row.instrumentName)}</div>
-                      <div style="font-weight:700;color:var(--slate-900);font-size:0.84rem;margin-top:2px">${esc(row.domain)}</div>
-                      <div style="font-size:0.72rem;color:var(--slate-500);margin-top:3px">${esc(row.domainGroup || '')}</div>
-                      <span class="badge" style="margin-top:5px;font-size:0.68rem">${row.goalType === 'behavior_reduction' ? ' Behavior Reduction' : ' Skill Acquisition'}</span>
+                      <div style="font-weight:800;color:#071710;font-size:0.84rem">${esc(row.instrumentName)}</div>
+                      <div style="font-weight:700;color:var(--slate-900);font-size:0.82rem;margin-top:2px">${esc(row.domain)}</div>
+                      <div style="font-size:0.71rem;color:var(--slate-500);margin-top:3px">${esc(row.domainGroup || '')}</div>
+                      <span class="badge" style="margin-top:5px;font-size:0.67rem">${row.goalType === 'behavior_reduction' ? 'Behavior Reduction' : 'Skill Acquisition'}</span>
+                    </td>
+                    <td style="padding:10px 12px;font-size:0.79rem">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+                        ${ga.priorityRank ? `<span class="gap-rank-inline">#${ga.priorityRank}</span>` : ''}
+                        <span class="gap-pill ${cls}">${esc(ga.priorityLabel || (ga.assessed ? `Gap ${scoreNum}/100` : `Probe ${scoreNum}/100`))}</span>
+                      </div>
+                      <div class="gap-meter-track"><div class="gap-meter-fill ${cls}" style="width:${Math.max(8, Math.min(100, scoreNum))}%"></div></div>
+                      <div class="mono" style="font-size:0.74rem;font-weight:700;color:var(--slate-800);margin:5px 0 3px">${esc(ga.numericMetric || '')}</div>
+                      <div style="font-size:0.75rem;color:var(--slate-700);line-height:1.4">${esc(ga.goalClue || '')}</div>
                     </td>
                     <td style="padding:10px 12px;font-size:0.81rem">
                       <div style="margin-bottom:5px">
@@ -1577,7 +1679,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_8';
+const EBA_CLIENT_BUILD = '20261227_9';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
