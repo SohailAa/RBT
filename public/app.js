@@ -71,7 +71,12 @@ let lastProvisionedOwnerInviteUrl = '';
 let showProvisionClinicForm = false;
 let lastUserActivityMs = Date.now();
 let lastServerTouchMs = Date.now();
+let lastPointerMoveActivityMs = 0;
 let idleWarnVisible = false;
+let activeRunningSessions = [];
+let activeBannerTimer = null;
+const RETURN_HASH_STORAGE_KEY = 'eba_return_hash_v1';
+const ACTIVE_BEH_TIMERS_STORAGE_KEY = 'eba_active_beh_timers_v1';
 let firebaseCloudStatus = { connected: true, projectId: 'rbt-sepia-aba', lastSyncAt: null };
 let firebaseBootRestored = false;
 let traceFilterMetric = null;
@@ -1568,7 +1573,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_4';
+const EBA_CLIENT_BUILD = '20261227_5';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -1692,6 +1697,190 @@ async function syncFirebaseVault(action = 'merge', snapshot = null, extra = {}) 
   }
 }
 
+// Active Session Route Return & Non-PHI Behavior Stopwatch Persistence Helpers
+function savePostLoginReturnHash(rawHash = '') {
+  if (typeof sessionStorage === 'undefined') return;
+  const clean = String(rawHash || location.hash || '').replace(/^#/, '').trim();
+  if (/^session\/\d+$/.test(clean)) {
+    try { sessionStorage.setItem(RETURN_HASH_STORAGE_KEY, clean); } catch {}
+  }
+}
+function clearPostLoginReturnHash() {
+  if (typeof sessionStorage === 'undefined') return;
+  try { sessionStorage.removeItem(RETURN_HASH_STORAGE_KEY); } catch {}
+}
+function consumePostLoginReturnHash(role) {
+  if (typeof sessionStorage === 'undefined') return '';
+  let saved = '';
+  try {
+    saved = String(sessionStorage.getItem(RETURN_HASH_STORAGE_KEY) || '').trim();
+    sessionStorage.removeItem(RETURN_HASH_STORAGE_KEY);
+  } catch {}
+  if (role === 'PARENT') return '';
+  if (/^session\/\d+$/.test(saved)) return saved;
+  const cur = String(location.hash || '').replace(/^#/, '').trim();
+  if (/^session\/\d+$/.test(cur)) return cur;
+  return '';
+}
+function readAllPersistedBehTimers() {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(ACTIVE_BEH_TIMERS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+  } catch { return {}; }
+}
+function savePersistedBehTimers(sessionId) {
+  if (!sessionId || typeof localStorage === 'undefined') return;
+  const sidKey = String(Number(sessionId));
+  const store = readAllPersistedBehTimers();
+  const entries = {};
+  Object.entries(behTimers || {}).forEach(([bpId, info]) => {
+    if (info && Number.isFinite(Number(info.startMs))) {
+      entries[bpId] = {
+        startMs: Number(info.startMs),
+        startIso: info.startIso || new Date(Number(info.startMs)).toISOString(),
+        mode: info.mode === 'latency' ? 'latency' : 'duration'
+      };
+    }
+  });
+  if (Object.keys(entries).length > 0) {
+    store[sidKey] = entries;
+  } else {
+    delete store[sidKey];
+  }
+  try {
+    if (Object.keys(store).length > 0) localStorage.setItem(ACTIVE_BEH_TIMERS_STORAGE_KEY, JSON.stringify(store));
+    else localStorage.removeItem(ACTIVE_BEH_TIMERS_STORAGE_KEY);
+  } catch {}
+}
+function clearPersistedBehTimers(sessionId = null) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    if (!sessionId) {
+      localStorage.removeItem(ACTIVE_BEH_TIMERS_STORAGE_KEY);
+      return;
+    }
+    const store = readAllPersistedBehTimers();
+    delete store[String(Number(sessionId))];
+    if (Object.keys(store).length > 0) localStorage.setItem(ACTIVE_BEH_TIMERS_STORAGE_KEY, JSON.stringify(store));
+    else localStorage.removeItem(ACTIVE_BEH_TIMERS_STORAGE_KEY);
+  } catch {}
+}
+function restorePersistedBehTimers(sessionId, ended = false) {
+  if (!sessionId) return;
+  if (ended) {
+    behTimers = {};
+    clearPersistedBehTimers(sessionId);
+    return;
+  }
+  const store = readAllPersistedBehTimers();
+  const saved = store[String(Number(sessionId))];
+  const restored = {};
+  const maxAgeMs = 12 * 3600000;
+  const now = Date.now();
+  if (saved && typeof saved === 'object') {
+    Object.entries(saved).forEach(([bpId, info]) => {
+      const st = Number(info && info.startMs);
+      if (Number.isFinite(st) && st > 0 && now - st < maxAgeMs && now >= st - 60000) {
+        restored[bpId] = {
+          startMs: st,
+          startIso: (info && info.startIso) || new Date(st).toISOString(),
+          mode: (info && info.mode) === 'latency' ? 'latency' : 'duration'
+        };
+      }
+    });
+  }
+  // Merge any in-memory timers for this session that haven't been flushed yet
+  Object.entries(behTimers || {}).forEach(([bpId, info]) => {
+    if (info && Number.isFinite(Number(info.startMs)) && !restored[bpId]) {
+      restored[bpId] = info;
+    }
+  });
+  behTimers = restored;
+  savePersistedBehTimers(sessionId);
+}
+function syncActiveRunningSessionsFromMe(userObj) {
+  if (userObj && Array.isArray(userObj.active_sessions)) {
+    activeRunningSessions = userObj.active_sessions.filter((s) => s && s.id);
+  } else if (!userObj) {
+    activeRunningSessions = [];
+  }
+}
+function upsertActiveRunningSession(sessObj) {
+  if (!sessObj || !sessObj.id) return;
+  const sid = Number(sessObj.id);
+  const idx = activeRunningSessions.findIndex((x) => Number(x.id) === sid);
+  const merged = idx >= 0 ? { ...activeRunningSessions[idx], ...sessObj, id: sid } : { ...sessObj, id: sid };
+  if (idx >= 0) activeRunningSessions[idx] = merged;
+  else activeRunningSessions.unshift(merged);
+}
+function removeActiveRunningSession(sid) {
+  const n = Number(sid);
+  activeRunningSessions = activeRunningSessions.filter((x) => Number(x.id) !== n);
+}
+function computeLiveBannerElapsedSec(sess) {
+  if (!sess || !sess.start) return 0;
+  const startMs = new Date(sess.start).getTime();
+  if (!Number.isFinite(startMs)) return 0;
+  const totalPause = Number(sess.total_pause_sec) || 0;
+  if (sess.paused && sess.pause_started_at) {
+    const pMs = new Date(sess.pause_started_at).getTime();
+    if (Number.isFinite(pMs)) return Math.max(0, Math.floor((pMs - startMs) / 1000) - totalPause);
+  }
+  return Math.max(0, Math.floor((Date.now() - startMs) / 1000) - totalPause);
+}
+function fmtBannerClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return [h, m, r].map((n) => String(n).padStart(2, '0')).join(':');
+}
+function renderActiveSessionBanner(currentRoute, currentId) {
+  if (!me || me.role === 'PARENT' || !Array.isArray(activeRunningSessions) || !activeRunningSessions.length) return '';
+  const visible = activeRunningSessions.filter((s) => !(currentRoute === 'session' && Number(currentId) === Number(s.id)));
+  if (!visible.length) return '';
+  const primary = visible.find((s) => s.owned_by_me) || visible[0];
+  const othersCount = visible.length - 1;
+  const isPaused = Boolean(primary.paused);
+  const elapsedStr = fmtBannerClock(computeLiveBannerElapsedSec(primary));
+  return `
+    <div class="active-sess-banner ${isPaused ? 'is-paused' : ''}" id="active_session_banner" data-sid="${Number(primary.id)}">
+      <div class="active-sess-banner-left">
+        <span class="active-sess-dot ${isPaused ? 'is-paused' : ''}"></span>
+        <div class="active-sess-banner-copy">
+          <div class="active-sess-banner-eyebrow">${isPaused ? 'SESSION PAUSED · SAVED' : 'LIVE SESSION IN PROGRESS'}</div>
+          <div class="active-sess-banner-title">
+            <b>${esc(primary.client_name || 'Client')}</b>
+            <span class="active-sess-banner-sep">·</span>
+            <span id="active_session_banner_clock" class="active-sess-banner-clock">${elapsedStr}</span>
+            ${primary.setting ? `<span class="active-sess-banner-meta">${esc(primary.setting)}</span>` : ''}
+            ${!primary.owned_by_me && primary.staff_name ? `<span class="active-sess-banner-meta">${esc(primary.staff_name)}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="active-sess-banner-actions">
+        ${othersCount > 0 ? `<button type="button" class="active-sess-banner-link" onclick="go('schedule')">+${othersCount} more</button>` : ''}
+        <button type="button" class="active-sess-banner-btn" onclick="go('session', ${Number(primary.id)})">Resume Session →</button>
+      </div>
+    </div>`;
+}
+function bindActiveSessionBannerClock() {
+  if (activeBannerTimer) { clearInterval(activeBannerTimer); activeBannerTimer = null; }
+  const banner = document.getElementById('active_session_banner');
+  const clockEl = document.getElementById('active_session_banner_clock');
+  if (!banner || !clockEl) return;
+  const sid = Number(banner.getAttribute('data-sid'));
+  const sess = activeRunningSessions.find((s) => Number(s.id) === sid);
+  if (!sess || sess.paused) return;
+  activeBannerTimer = setInterval(() => {
+    const el = document.getElementById('active_session_banner_clock');
+    if (!el) { clearInterval(activeBannerTimer); activeBannerTimer = null; return; }
+    el.textContent = fmtBannerClock(computeLiveBannerElapsedSec(sess));
+  }, 1000);
+}
+
 // HIPAA §164.312(a)(2)(iii) Client-Side Inactivity Monitor (15-min auto-lock, warning at 13 min)
 function hideIdleWarningBanner() {
   idleWarnVisible = false;
@@ -1704,10 +1893,17 @@ function pingServerSessionKeepalive(force = false) {
   const now = Date.now();
   if (!force && now - lastServerTouchMs < 240000) return;
   keepaliveInFlight = true;
-  lastServerTouchMs = now;
   fetch('/api/me', {
     method: 'GET',
     headers: { 'X-EBA-Build': EBA_CLIENT_BUILD }
+  }).then(async (res) => {
+    if (res && res.ok) {
+      lastServerTouchMs = Date.now();
+      const j = await res.json().catch(() => null);
+      if (j && Array.isArray(j.active_sessions)) {
+        syncActiveRunningSessionsFromMe(j);
+      }
+    }
   }).catch(() => {}).finally(() => { keepaliveInFlight = false; });
 }
 function touchUserActivity(forceServerPing = false) {
@@ -1723,8 +1919,14 @@ function touchUserActivity(forceServerPing = false) {
 }
 window.touchUserActivity = touchUserActivity;
 ['click', 'keydown', 'pointerdown', 'touchstart', 'input', 'scroll', 'wheel'].forEach((evt) => {
-  window.addEventListener(evt, () => touchUserActivity(false), { passive: true });
+  window.addEventListener(evt, () => touchUserActivity(false), { passive: true, capture: true });
 });
+window.addEventListener('pointermove', () => {
+  const now = Date.now();
+  if (now - lastPointerMoveActivityMs < 5000) return;
+  lastPointerMoveActivityMs = now;
+  touchUserActivity(false);
+}, { passive: true, capture: true });
 setInterval(async () => {
   if (!me) { hideIdleWarningBanner(); return; }
   const timeoutMin = Math.max(1, Number((me && me.hipaaIdleTimeoutMin) || (publicAppConfig && publicAppConfig.hipaaIdleTimeoutMin) || 15));
@@ -1733,11 +1935,19 @@ setInterval(async () => {
   const lockMs = timeoutMin * 60000;
   if (idleMs >= lockMs) {
     hideIdleWarningBanner();
+    savePostLoginReturnHash(location.hash);
+    if (activeBannerTimer) { clearInterval(activeBannerTimer); activeBannerTimer = null; }
     try { await fetch('/api/logout', { method: 'POST' }); } catch {}
     me = null;
+    activeRunningSessions = [];
     pendingMfaChallenge = null;
     clearClientPhiStorage();
-    $app.innerHTML = loginView(`Session automatically locked after ${timeoutMin} minutes of inactivity (HIPAA §164.312(a)(2)(iii)).`);
+    const hadSession = Boolean(typeof sessionStorage !== 'undefined' && sessionStorage.getItem(RETURN_HASH_STORAGE_KEY));
+    $app.innerHTML = loginView(
+      hadSession
+        ? `Session screen locked after ${timeoutMin} minutes of inactivity (HIPAA). Your active therapy session is still running and saved — sign back in to resume right where you left off.`
+        : `Session automatically locked after ${timeoutMin} minutes of inactivity (HIPAA §164.312(a)(2)(iii)).`
+    );
   } else if (idleMs >= warnMs && !idleWarnVisible) {
     idleWarnVisible = true;
     const div = document.createElement('div');
@@ -1837,7 +2047,10 @@ async function api(method, url, body) {
 
   if (!r.ok) {
     if (r.status === 401 && me) {
+      savePostLoginReturnHash(location.hash);
+      if (activeBannerTimer) { clearInterval(activeBannerTimer); activeBannerTimer = null; }
       me = null;
+      activeRunningSessions = [];
       clearClientPhiStorage();
       $app.innerHTML = loginView(j.error || 'Session expired. Please sign in again.');
     }
@@ -1933,9 +2146,10 @@ const brandEmblem = (cls = '') => `
     </svg>
   </div>`;
 
-function shell(content, route) {
+function shell(content, route, routeId = '') {
   const userInitials = getInitials(me.name);
   const isParent = me.role === 'PARENT';
+  const activeBannerHtml = renderActiveSessionBanner(route, routeId);
   const floatBar = (pitchTourActive && route !== 'presentation') ? `
     <div class="pitch-float-bar">
       <span style="font-family:var(--font-mono);font-size:0.76rem;font-weight:600;color:#6ee7b7">TOUR · SLIDE ${pitchSlide + 1}/10</span>
@@ -2035,6 +2249,7 @@ function shell(content, route) {
       </div>
     </nav>
     <main>
+      ${activeBannerHtml}
       ${content}
     </main>
   </div>
@@ -6546,6 +6761,24 @@ async function sessionView(id) {
   const behaviorSummary = mergeAndSummarizeBehaviorEvents(behaviorEvents, client.id, s.id, (rawBehaviorSummary && rawBehaviorSummary.sessionMinutes) || 60);
   const masteredGoals = (allGoals || []).filter((g) => g.status !== 'active');
   const ended = !!s.end;
+  restorePersistedBehTimers(s.id, ended);
+  if (ended) {
+    removeActiveRunningSession(s.id);
+  } else {
+    upsertActiveRunningSession({
+      id: Number(s.id),
+      appointment_id: Number(s.appointment_id) || 0,
+      client_id: Number(client.id),
+      client_name: client.name || 'Client',
+      user_id: Number(s.user_id) || Number(me && me.id) || 0,
+      setting: (v.appointment && v.appointment.setting) || 'Clinic',
+      start: s.start || '',
+      paused: Boolean(s.pause_started_at),
+      pause_started_at: s.pause_started_at || '',
+      total_pause_sec: Number(s.total_pause_sec) || 0,
+      owned_by_me: Boolean(me && Number(s.user_id) === Number(me.id))
+    });
+  }
   const breaksCount = Number(v.breaksCount ?? (s && s.breaks_count) ?? 0);
   const breakActive = Boolean(!ended && (v.breakActive || (s && s.break_started_at)));
   const pausesCount = Number(v.pausesCount ?? (s && s.pauses_count) ?? 0);
@@ -15049,10 +15282,11 @@ const act = {
         return;
       }
       me = res;
+      syncActiveRunningSessionsFromMe(me);
       touchUserActivity();
       scheduleViewMode = '';
       scheduleSelectedDate = calTodayIso();
-      location.hash = getDefaultRouteForRole(me.role);
+      location.hash = consumePostLoginReturnHash(me.role) || getDefaultRouteForRole(me.role);
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
   }),
@@ -15063,10 +15297,11 @@ const act = {
       const res = await api('POST', '/api/auth/mfa/verify', { mfa_challenge: pendingMfaChallenge.challenge, code });
       pendingMfaChallenge = null;
       me = res;
+      syncActiveRunningSessionsFromMe(me);
       touchUserActivity();
       scheduleViewMode = '';
       scheduleSelectedDate = calTodayIso();
-      location.hash = getDefaultRouteForRole(me.role);
+      location.hash = consumePostLoginReturnHash(me.role) || getDefaultRouteForRole(me.role);
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
   }),
@@ -15083,6 +15318,7 @@ const act = {
         return;
       }
       me = res;
+      syncActiveRunningSessionsFromMe(me);
       touchUserActivity();
       kpiPersona = null;
       scheduleViewMode = '';
@@ -15090,7 +15326,7 @@ const act = {
       scheduleStaffFilter = 'ALL';
       scheduleClientFilter = 'ALL';
       mobileNavOpen = false;
-      location.hash = getDefaultRouteForRole(me.role);
+      location.hash = consumePostLoginReturnHash(me.role) || getDefaultRouteForRole(me.role);
       render();
     } catch (e) {
       if (!me) {
@@ -15101,8 +15337,12 @@ const act = {
     }
   }),
   logout: safe(async () => {
+    clearPostLoginReturnHash();
+    clearPersistedBehTimers();
+    if (activeBannerTimer) { clearInterval(activeBannerTimer); activeBannerTimer = null; }
     await api('POST', '/api/logout');
     me = null;
+    activeRunningSessions = [];
     pendingMfaChallenge = null;
     pendingMfaSetup = null;
     lastMfaRecoveryCodes = null;
@@ -15748,6 +15988,7 @@ const act = {
       const endIso = new Date(endMs + (++tallySeq)).toISOString();
       const elapsedSec = Math.max(1, Math.round((endMs - startMs) / 1000));
       delete behTimers[bpId];
+      if (sid) savePersistedBehTimers(sid);
       const payload = {
         ts: startIso,
         observed_at: startIso,
@@ -15778,6 +16019,7 @@ const act = {
       };
     } else {
       behTimers[bpId] = { startMs: Date.now(), startIso: new Date().toISOString(), mode };
+      if (sid) savePersistedBehTimers(sid);
       sessionSaveFeedback = {
         status: 'pending',
         message: `Recording ${mode} timer for ${behName} — tap STOP when finished`,
@@ -15882,6 +16124,8 @@ const act = {
   cancelBehaviorTimer: (bpId, behLabel = '') => {
     if (behTimers[bpId]) {
       delete behTimers[bpId];
+      const curSid = lastSessionViewSnapshot && lastSessionViewSnapshot.sessionId;
+      if (curSid) savePersistedBehTimers(curSid);
       sessionSaveFeedback = null;
       lastUndoFeedbackMsg = `✓ Cancelled running timer for ${behLabel || bpNameMap[bpId] || 'Target Behavior'} (no episode recorded)`;
       render();
@@ -15891,6 +16135,7 @@ const act = {
     sessionSaveFeedback = null;
     if (bpId && behTimers[bpId]) {
       delete behTimers[bpId];
+      if (sid) savePersistedBehTimers(sid);
       lastUndoFeedbackMsg = `✓ Cancelled running timer for ${behLabel || bpNameMap[bpId] || 'Target Behavior'}`;
       render();
       return;
@@ -15922,6 +16167,7 @@ const act = {
     if (runningBpIds.length > 0) {
       const lastBpId = runningBpIds[runningBpIds.length - 1];
       delete behTimers[lastBpId];
+      if (sid) savePersistedBehTimers(sid);
       lastUndoFeedbackMsg = `✓ Cancelled running timer for ${bpNameMap[lastBpId] || 'Target Behavior'}`;
       render();
       return;
@@ -17071,6 +17317,23 @@ const act = {
     if (effCid) lastStartedSessionClientId = effCid;
     if (r && r.session_view) {
       lastStartedSessionCache = { id: Number(r.id || r.session_id), clientId: effCid, view: r.session_view };
+      const svSess = r.session_view.session;
+      const svClient = r.session_view.client;
+      if (svSess && !svSess.end) {
+        upsertActiveRunningSession({
+          id: Number(svSess.id),
+          appointment_id: Number(svSess.appointment_id || id) || 0,
+          client_id: Number((svClient && svClient.id) || effCid || 0),
+          client_name: (svClient && svClient.name) || clientName || 'Client',
+          user_id: Number(svSess.user_id || (me && me.id)) || 0,
+          setting: setting || 'Clinic',
+          start: svSess.start || r.start || new Date().toISOString(),
+          paused: Boolean(svSess.pause_started_at),
+          pause_started_at: svSess.pause_started_at || '',
+          total_pause_sec: Number(svSess.total_pause_sec) || 0,
+          owned_by_me: Boolean(me && Number(svSess.user_id || me.id) === Number(me.id))
+        });
+      }
     }
     go('session', r.id);
   }),
@@ -17143,6 +17406,8 @@ const act = {
     clearInterval(timer);
     clearInterval(behTimerInterval);
     behTimers = {};
+    clearPersistedBehTimers(sid);
+    removeActiveRunningSession(sid);
     if (res && res.session_view) {
       lastEndedSessionViews[sid] = res.session_view;
       if (res.session_view.client && res.session_view.client.id) {
@@ -18297,6 +18562,7 @@ async function render() {
   if (!me) {
     try {
       me = await api('GET', '/api/me');
+      syncActiveRunningSessionsFromMe(me);
       lastUserActivityMs = Date.now();
       lastServerTouchMs = Date.now();
     } catch {
@@ -18348,7 +18614,8 @@ async function render() {
     else if (route === 'facility') html = await facilityModelView();
     else if (route === 'licensing') html = await licensingView();
     else html = '<h1>View Not Found</h1><div class="card">Please select an option from the navigation menu.</div>';
-    $app.innerHTML = shell(html, route === 'client' ? 'clients' : route === 'session' ? 'notes' : route);
+    $app.innerHTML = shell(html, route === 'client' ? 'clients' : (route === 'session' ? 'session' : route), id || '');
+    bindActiveSessionBannerClock();
     mountAppFx(`${me ? me.role : 'guest'}:${route}:${id || ''}`);
   } catch (e) {
     if (!me) {

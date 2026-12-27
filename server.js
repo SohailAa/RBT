@@ -2206,7 +2206,37 @@ function buildAuthCookies(tok, refreshToken, ctx = null, userRow = null) {
   return cookiesOut.length === 1 ? cookiesOut[0] : cookiesOut;
 }
 
-const EBA_SERVER_BUILD = '20261227_4';
+const EBA_SERVER_BUILD = '20261227_5';
+
+function listOpenSessionsForUser(u) {
+  if (!u || u.role === 'PARENT') return [];
+  const openRows = all('SELECT * FROM sessions ORDER BY id DESC').filter((s) => !s.end && canSeeClient(u, s.client_id));
+  const mapped = openRows.map((s) => {
+    const cl = get('SELECT id,name FROM clients WHERE id=?', s.client_id);
+    const stf = get('SELECT id,name FROM users WHERE id=?', s.user_id);
+    const ap = s.appointment_id ? get('SELECT id,setting FROM appointments WHERE id=?', s.appointment_id) : null;
+    const ownedByMe = Number(s.user_id) === Number(u.id);
+    return {
+      id: Number(s.id),
+      appointment_id: Number(s.appointment_id) || 0,
+      client_id: Number(s.client_id),
+      client_name: cl ? cl.name : 'Client',
+      user_id: Number(s.user_id) || 0,
+      staff_name: stf ? stf.name : '',
+      setting: (ap && ap.setting) || 'Clinic',
+      start: s.start || '',
+      paused: Boolean(s.pause_started_at),
+      pause_started_at: s.pause_started_at || '',
+      total_pause_sec: Number(s.total_pause_sec) || 0,
+      owned_by_me: ownedByMe
+    };
+  });
+  mapped.sort((a, b) => {
+    if (a.owned_by_me !== b.owned_by_me) return a.owned_by_me ? -1 : 1;
+    return String(b.start || '').localeCompare(String(a.start || ''));
+  });
+  return mapped;
+}
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -2406,6 +2436,7 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
     mfa_enabled: Boolean(Number(row.mfa_enabled) === 1),
     firebase_uid: fbUid,
     firebase_live: liveFirebaseAuthed,
+    active_sessions: listOpenSessionsForUser(row),
     firebase: FB.getFirebaseStatus(db)
   };
 }, { public: true });
@@ -2452,7 +2483,8 @@ route('POST', '/api/auth/mfa/verify', (u, b, _p, ctx) => {
     clinic_name: clinicRec ? clinicRec.name : (row.role === 'SUPER_ADMIN' ? 'EBA Platform HQ' : 'Effective Behavioral Approach'),
     is_platform_admin: isPlatformAdmin(row),
     mfa_enabled: true,
-    used_recovery_code: usedRecovery
+    used_recovery_code: usedRecovery,
+    active_sessions: listOpenSessionsForUser(row)
   };
 }, { public: true });
 
@@ -2988,6 +3020,7 @@ route('GET', '/api/me', (u) => {
     productionMode: PRODUCTION_MODE,
     demoMode: DEMO_MODE,
     firebase_uid: u.firebase_uid || '',
+    active_sessions: listOpenSessionsForUser(u),
     firebase: FB.getFirebaseStatus(db)
   };
 });
@@ -9417,6 +9450,10 @@ function sessionView(u, sid, b = {}, ctx = {}) {
     totalPauseSec: Number(s.total_pause_sec) || 0
   };
 }
+route('GET', '/api/sessions/active', (u) => {
+  if (u.role === 'PARENT') bad(403, 'Not allowed');
+  return { sessions: listOpenSessionsForUser(u) };
+});
 route('GET', '/api/sessions/:id', (u, b, p, ctx) => { if (u.role === 'PARENT') bad(403, 'Not allowed'); return sessionView(u, p.id, b, ctx); });
 route('GET', '/api/sessions/:id/timeline', (u, b, p, ctx) => {
   if (u.role === 'PARENT') bad(403, 'Not allowed');

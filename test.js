@@ -3050,6 +3050,48 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     }
   }
 
+  // F. Active Therapy Session 1-Tap Resume Banner, Route Return & Live Stopwatch Persistence
+  {
+    const liveAppt = await b('POST', '/api/appointments', {
+      client_id: 1, user_id: 2, start: '2027-10-05T09:00', end: '2027-10-05T11:00', setting: 'School'
+    });
+    const liveStart = await r('POST', `/api/appointments/${liveAppt.j.id}/start`, { client_id: 1, setting: 'School' });
+    const liveSid = liveStart.j.id;
+    const rMeLive = await r('GET', '/api/me');
+    const rActiveLive = await r('GET', '/api/sessions/active');
+    const c2ActiveLive = await bcba2('GET', '/api/sessions/active');
+    const pActiveLive = await p('GET', '/api/sessions/active');
+    const pMeLive = await p('GET', '/api/me');
+    const rFoundLive = (rActiveLive.j.sessions || []).find((x) => Number(x.id) === Number(liveSid));
+    const rMeFoundLive = (rMeLive.j.active_sessions || []).find((x) => Number(x.id) === Number(liveSid));
+    const c2SawC1Live = (c2ActiveLive.j.sessions || []).some((x) => Number(x.id) === Number(liveSid));
+
+    await r('POST', `/api/sessions/${liveSid}/pause`, { action: 'start' });
+    const rActivePaused = await r('GET', '/api/sessions/active');
+    const rPausedRow = (rActivePaused.j.sessions || []).find((x) => Number(x.id) === Number(liveSid));
+
+    await r('POST', `/api/sessions/${liveSid}/end`, { client_id: 1 });
+    const rActiveAfterEnd = await r('GET', '/api/sessions/active');
+    const stillActiveAfterEnd = (rActiveAfterEnd.j.sessions || []).some((x) => Number(x.id) === Number(liveSid));
+
+    const freshAppJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const freshCss = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+
+    ok(liveStart.s === 200 && Boolean(rFoundLive) && Boolean(rMeFoundLive) &&
+       rFoundLive.owned_by_me === true && rFoundLive.paused === false &&
+       Boolean(rPausedRow && rPausedRow.paused === true) &&
+       !c2SawC1Live && pActiveLive.s === 403 && Array.isArray(pMeLive.j.active_sessions) && pMeLive.j.active_sessions.length === 0 &&
+       !stillActiveAfterEnd &&
+       freshAppJs.includes('renderActiveSessionBanner') &&
+       freshAppJs.includes('savePostLoginReturnHash') &&
+       freshAppJs.includes('consumePostLoginReturnHash') &&
+       freshAppJs.includes('savePersistedBehTimers') &&
+       freshAppJs.includes('restorePersistedBehTimers') &&
+       freshAppJs.includes('{ passive: true, capture: true }') &&
+       freshCss.includes('.active-sess-banner'),
+       'Active Session Persistence & 1-Tap Resume: /api/sessions/active & /api/me expose tenant-scoped live/paused sessions, block parents & cross-clinic leakage, clear on end, and wire 1-tap banner, post-lock route return, stopwatch persistence & capture-phase activity tracking');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

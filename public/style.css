@@ -7866,3 +7866,124 @@ button:active:not(:disabled),
   border-radius: var(--radius-md);
   line-height: 1.5;
 }
+
+/* Persistent 1-Tap Active Therapy Session Resume Banner */
+.active-sess-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  background: var(--obsidian-900);
+  color: #f0fdf4;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.active-sess-banner.is-paused {
+  background: #1c1917;
+  border-color: rgba(245, 158, 11, 0.42);
+}
+.active-sess-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.active-sess-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.22);
+  flex-shrink: 0;
+}
+.active-sess-dot.is-paused {
+  background: #f59e0b;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22);
+}
+.active-sess-banner-copy {
+  min-width: 0;
+}
+.active-sess-banner-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #6ee7b7;
+  line-height: 1.2;
+}
+.active-sess-banner.is-paused .active-sess-banner-eyebrow {
+  color: #fcd34d;
+}
+.active-sess-banner-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: #ffffff;
+  margin-top: 2px;
+}
+.active-sess-banner-sep {
+  color: rgba(255, 255, 255, 0.38);
+}
+.active-sess-banner-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #a7f3d0;
+}
+.active-sess-banner.is-paused .active-sess-banner-clock {
+  color: #fde68a;
+}
+.active-sess-banner-meta {
+  font-size: 0.74rem;
+  color: rgba(240, 253, 244, 0.72);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.active-sess-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.active-sess-banner-link {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #d1fae5;
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.active-sess-banner-btn {
+  background: #059669;
+  border: 1px solid #10b981;
+  color: #ffffff;
+  font-weight: 600;
+  padding: 7px 14px;
+  font-size: 0.8rem;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.active-sess-banner-btn:hover {
+  background: #047857;
+}
+@media (max-width: 640px) {
+  .active-sess-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .active-sess-banner-actions {
+    justify-content: flex-end;
+  }
+  .active-sess-banner-btn {
+    width: 100%;
+    text-align: center;
+  }
+}
