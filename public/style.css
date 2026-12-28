@@ -4449,8 +4449,44 @@ body.cal-is-resizing * {
 }
 
 .cal-day-col.is-drop-target {
-  background: rgba(5, 150, 105, 0.045);
-  box-shadow: inset 0 0 0 1px rgba(5, 150, 105, 0.28);
+  background: rgba(5, 150, 105, 0.055);
+  box-shadow: inset 0 0 0 1px rgba(5, 150, 105, 0.3);
+}
+
+/* Instant Open-Slot Illumination & BCBA Supervision Overlap Targets While Dragging */
+body.cal-is-dragging .cal-hour-slot:not(.is-offhours):not(.is-holiday) {
+  background: rgba(16, 185, 129, 0.055);
+  border-bottom-color: rgba(16, 185, 129, 0.22);
+}
+
+body.cal-is-dragging .cal-hour-slot:not(.is-offhours):not(.is-holiday)::after {
+  opacity: 0 !important;
+}
+
+.cal-event-block.is-sup-drop-target {
+  border: 2px dashed #7c3aed !important;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14) !important;
+}
+
+.cal-event-block.is-sup-drop-target::before {
+  content: 'Overlap supervision';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  font-size: 0.61rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #5b21b6;
+  background: rgba(245, 243, 255, 0.96);
+  border: 1px solid #c4b5fd;
+  border-radius: 4px;
+  padding: 1px 6px;
+  max-width: calc(100% - 10px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 7;
 }
 
 .cal-drag-ghost {
@@ -4459,7 +4495,9 @@ body.cal-is-resizing * {
   right: 3px;
   z-index: 24;
   border-radius: 7px;
-  padding: 6px 8px;
+  padding: 4px 7px;
+  min-height: 54px;
+  line-height: 1.22;
   background: rgba(236, 253, 245, 0.96);
   border: 2px solid var(--primary);
   color: #064e3b;
@@ -4468,9 +4506,82 @@ body.cal-is-resizing * {
   overflow: hidden;
 }
 
+.cal-drag-ghost.is-sup-overlap {
+  background: rgba(245, 243, 255, 0.97);
+  border-color: #7c3aed;
+  color: #4c1d95;
+  box-shadow: 0 10px 28px rgba(109, 40, 217, 0.28);
+}
+
+.cal-drag-ghost.is-sup-overlap .cal-drag-ghost-time {
+  color: #6d28d9;
+}
+
+.cal-drag-ghost.is-conflict-warn {
+  background: rgba(255, 251, 235, 0.97);
+  border-color: #d97706;
+  color: #78350f;
+  box-shadow: 0 10px 26px rgba(180, 83, 9, 0.22);
+}
+
+.cal-drag-ghost.is-conflict-warn .cal-drag-ghost-time {
+  color: #b45309;
+}
+
+.cal-drag-ghost-sub {
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.2;
+  opacity: 0.9;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-drag-hint-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translate3d(-50%, 14px, 0);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1180;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  background: rgba(6, 21, 15, 0.94);
+  color: #ecfdf5;
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  border-radius: 999px;
+  padding: 7px 15px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(4, 12, 8, 0.28);
+  transition: transform 180ms var(--ease-out), opacity 160ms ease;
+  max-width: calc(100vw - 28px);
+}
+
+.cal-drag-hint-bar.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.cal-hint-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
 .cal-drag-ghost-time {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--primary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -4479,10 +4590,11 @@ body.cal-is-resizing * {
 }
 
 .cal-drag-ghost-client {
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
+  line-height: 1.2;
   color: #071710;
-  margin-top: 2px;
+  margin-top: 1px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

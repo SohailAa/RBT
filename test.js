@@ -3595,25 +3595,48 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const rbtDragBlocked = await r('PUT', `/api/appointments/${apptId}`, {
       scope: 'single', date: dndDate1, start_time: '09:00', end_time: '12:00'
     });
+    // 5. BCBA dragging a BCBA appointment onto a same-client RBT session for supervision overlap succeeds (HTTP 200, no false client_conflict!)
+    const bcbaUser = (dndStaff.j || []).find((s) => s.role === 'BCBA') || { id: 1 };
+    const bcbaAppt = await b('POST', '/api/appointments', {
+      client_id: dndClientId, user_id: bcbaUser.id, start: `${dndDate1}T13:00`, end: `${dndDate1}T15:00`, setting: 'Clinic'
+    });
+    const bcbaApptId = bcbaAppt.j && bcbaAppt.j.id;
+    const bcbaDragSupOverlap = await b('PUT', `/api/appointments/${bcbaApptId}`, {
+      scope: 'single', date: dndDate2, start_time: '13:30', end_time: '15:30', strict_conflicts: true, supervision_overlap: true, allow_rbt_overlap: true
+    });
+    // 6. Dragging a purple BCBA supervision overlap block inside an RBT session updates the overlap window cleanly
+    const supShift1 = await b('PUT', `/api/appointments/${blockerId}/bcba-attendance`, {
+      attending: true, bcba_id: bcbaUser.id, start_time: '13:15', end_time: '14:45', mode: 'In-Person', force_overlap: true
+    });
+    const supShift2 = await b('PUT', `/api/appointments/${blockerId}/bcba-attendance`, {
+      attending: true, bcba_id: bcbaUser.id, start_time: '14:00', end_time: '15:30', mode: 'In-Person', force_overlap: true
+    });
 
+    if (bcbaApptId) await b('DELETE', `/api/appointments/${bcbaApptId}`);
     if (apptId) await b('DELETE', `/api/appointments/${apptId}`);
     if (blockerId) await b('DELETE', `/api/appointments/${blockerId}`);
 
     const dndAppJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     const dndCss = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
-    ok(created1.s === 200 && created2.s === 200 &&
+    ok(created1.s === 200 && created2.s === 200 && bcbaAppt.s === 200 &&
        dragConflict.s === 409 &&
        dragMoved.s === 200 && dragMoved.j.start === `${dndDate2}T08:30` && dragMoved.j.end === `${dndDate2}T11:30` &&
        dragResized.s === 200 && dragResized.j.end === `${dndDate2}T10:45` && Number(dragResized.j.user_id) === Number(rbtB.id) &&
        rbtDragBlocked.s === 403 &&
+       bcbaDragSupOverlap.s === 200 && bcbaDragSupOverlap.j.start === `${dndDate2}T13:30` &&
+       supShift1.s === 200 && supShift2.s === 200 && supShift2.j.appointment.bcba_attend_start === '14:00' &&
        dndAppJs.includes('function initCalendarDragAndDrop') &&
        dndAppJs.includes('cal-ev-resize-handle') &&
        dndAppJs.includes('cal-drag-ghost') &&
+       dndAppJs.includes('is-sup-drop-target') &&
+       dndAppJs.includes('data-sup-overlap') &&
+       dndAppJs.includes('cal-drag-hint-bar') &&
        dndAppJs.includes('calSuppressClickUntil') &&
        dndAppJs.includes('data-cal-date') &&
-       dndCss.includes('.cal-drag-ghost') &&
-       dndCss.includes('.cal-ev-resize-handle'),
-       'Schedule Drag-and-Drop Move, Bottom-Edge Resize, Agency Clinician Reassignment & RBT Read-Only Guard: Verified');
+       dndCss.includes('.cal-drag-ghost.is-sup-overlap') &&
+       dndCss.includes('.is-sup-drop-target') &&
+       dndCss.includes('.cal-drag-hint-bar'),
+       'Schedule Drag-and-Drop Move, Bottom-Edge Resize, Open-Slot Guides, BCBA Supervision Overlap Drag & RBT Read-Only Guard: Verified');
   }
 
   server.close();

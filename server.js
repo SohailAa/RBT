@@ -2427,7 +2427,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261227_20';
+const EBA_SERVER_BUILD = '20261228_03';
 const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
@@ -9120,7 +9120,16 @@ route('PUT', '/api/appointments/:id', (u, b, p) => {
       const stT = reqStartTime || String(t.start || '').slice(11, 16) || '09:00';
       const enT = reqEndTime || String(t.end || '').slice(11, 16) || '12:00';
       const check = evaluateAppointmentSafeguards(
-        { client_id: t.client_id, user_id: staff.id, date: d, start_time: stT, end_time: enT, setting: newSetting, buffer_min: newBuffer },
+        {
+          client_id: t.client_id,
+          user_id: staff.id,
+          date: d,
+          start_time: stT,
+          end_time: enT,
+          setting: newSetting,
+          buffer_min: newBuffer,
+          supervision_overlap: Boolean(b.supervision_overlap || (staff.role === 'BCBA' && b.allow_rbt_overlap))
+        },
         existingAppts,
         cfg,
         null,

@@ -2185,7 +2185,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_20';
+const EBA_CLIENT_BUILD = '20261228_03';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -6574,9 +6574,14 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
 
     if (ev.is_bcba_overlap) {
       const targetId = ev.parent_appt_id || ev.id;
-      const tip = `BCBA Supervision Overlap: ${ev.overlap_bcba_name} attending ${ev.client} with ${ev.overlap_rbt_name} (${sTxt}–${eTxt} · ${ev.overlap_mode})${ev.overlap_note ? ` · Note: ${ev.overlap_note}` : ''}`;
+      const canDragSup = Boolean(canBook && me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
+      const supDragAttrs = canDragSup
+        ? `data-sup-overlap="1" data-parent-appt-id="${Number(targetId)}" data-appt-id="${Number(targetId)}" data-appt-date="${esc(dateStr)}" data-start-min="${sMin}" data-end-min="${eMin}" data-bcba-id="${Number(ev.bcba_id) || ''}" data-bcba-name="${esc(ev.overlap_bcba_name || '')}" data-client-id="${Number(ev.client_id) || ''}" data-client-name="${esc(ev.client || '')}" data-overlap-mode="${esc(ev.overlap_mode || 'In-Person')}" data-overlap-note="${esc(ev.overlap_note || '')}" data-appt-role="BCBA"`
+        : '';
+      const tip = `BCBA Supervision Overlap: ${ev.overlap_bcba_name} attending ${ev.client} with ${ev.overlap_rbt_name} (${sTxt}–${eTxt} · ${ev.overlap_mode})${ev.overlap_note ? ` · Note: ${ev.overlap_note}` : ''}${canDragSup ? ' · Drag to adjust overlap or drop onto another RBT session' : ''}`;
       return `
-        <div class="cal-event-block cal-ev-bcba-overlap ${narrowCls}"
+        <div class="cal-event-block cal-ev-bcba-overlap ${narrowCls} ${canDragSup ? 'is-draggable' : ''}"
+             ${supDragAttrs}
              style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px)"
              onclick="event.stopPropagation();act.openAppointmentDetailModal(${Number(targetId)})"
              title="${esc(tip)}">
@@ -6587,6 +6592,7 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
           <div class="cal-ev-client">BCBA: ${esc(ev.overlap_bcba_name)}</div>
           ${htPx >= 52 ? `<div class="cal-ev-sub">${esc(ev.client)} · ${esc(calShortPersonName(ev.overlap_rbt_name))}</div>` : ''}
           ${htPx >= 74 && !isNarrow && ev.overlap_note ? `<div class="cal-ev-loc">${esc(ev.overlap_note)}</div>` : ''}
+          ${canDragSup ? '<div class="cal-ev-resize-handle" data-cal-resize="bottom" title="Drag bottom edge to adjust supervision overlap duration"></div>' : ''}
         </div>`;
     }
 
@@ -6599,8 +6605,9 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
     const isSigned = Boolean(ev.session && ev.session.note_status === 'signed');
     const canDel = canBook && !isSigned && !isNarrow;
     const canDrag = Boolean(canBook && me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && !isSigned && !['completed', 'active', 'cancelled'].includes(derivedSt));
+    const slotMetaAttrs = `data-slot-appt-id="${Number(ev.id)}" data-slot-client-id="${Number(ev.client_id) || ''}" data-slot-client-name="${esc(ev.client || '')}" data-slot-user-id="${Number(ev.user_id) || ''}" data-slot-staff-name="${esc(ev.staff || '')}" data-slot-role="${esc(ev.role || '')}" data-slot-start-min="${sMin}" data-slot-end-min="${eMin}" data-slot-status="${esc(derivedSt)}"`;
     const dragAttrs = canDrag
-      ? `data-appt-id="${Number(ev.id)}" data-appt-date="${esc(dateStr)}" data-start-min="${sMin}" data-end-min="${eMin}" data-user-id="${Number(ev.user_id) || ''}" data-client-name="${esc(ev.client || '')}" data-series-id="${esc(ev.series_id || '')}"`
+      ? `data-appt-id="${Number(ev.id)}" data-appt-date="${esc(dateStr)}" data-start-min="${sMin}" data-end-min="${eMin}" data-user-id="${Number(ev.user_id) || ''}" data-client-id="${Number(ev.client_id) || ''}" data-client-name="${esc(ev.client || '')}" data-appt-role="${esc(ev.role || '')}" data-series-id="${esc(ev.series_id || '')}"`
       : '';
     const locLine = ev.location_detail || ev.address || ev.meeting_point || '';
     const staffShort = showStaffName ? `${calShortPersonName(ev.staff)} · ` : '';
@@ -6613,10 +6620,11 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
       ev.bcba_attending ? `BCBA Attending: ${ev.bcba_name} (${ev.bcba_attend_start}–${ev.bcba_attend_end} · ${ev.bcba_attend_mode || 'In-Person'})` : ''
     ].filter(Boolean).join(' · ');
     const actionTip = canDrag
-      ? 'Drag to move or resize · Click for details'
+      ? (ev.role === 'BCBA' ? 'Drag to open slot or onto RBT session for supervision overlap · Click for details' : 'Drag to move or resize · Click for details')
       : 'Click for full location, BCBA overlap & session details';
     return `
       <div class="cal-event-block ${stClass} ${roleClass} ${narrowCls} ${canDrag ? 'is-draggable' : ''}"
+           ${slotMetaAttrs}
            ${dragAttrs}
            style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px)"
            onclick="event.stopPropagation();act.openAppointmentDetailModal(${Number(ev.id)})"
@@ -20614,12 +20622,34 @@ function initCalendarDragAndDrop() {
 
   let active = null;
 
+  const setDragHintVisible = (show, isSupMode = false) => {
+    let hintEl = document.getElementById('cal_drag_hint_bar');
+    if (!show) {
+      if (hintEl) hintEl.classList.remove('is-visible');
+      return;
+    }
+    if (!hintEl) {
+      hintEl = document.createElement('div');
+      hintEl.id = 'cal_drag_hint_bar';
+      hintEl.className = 'cal-drag-hint-bar';
+      document.body.appendChild(hintEl);
+    }
+    hintEl.innerHTML = isSupMode
+      ? '<span><span class="cal-hint-swatch" style="background:#34d399"></span>Open slots</span><span><span class="cal-hint-swatch" style="background:#8b5cf6"></span>Drop on RBT session to overlap supervision</span><span style="opacity:0.7">Esc to cancel</span>'
+      : '<span><span class="cal-hint-swatch" style="background:#34d399"></span>Open slots highlighted</span><span style="opacity:0.7">Snaps every 15 min · Esc to cancel</span>';
+    hintEl.classList.add('is-visible');
+  };
+
   const cleanupVisuals = () => {
     if (!active) return;
     if (active.sourceEl) active.sourceEl.classList.remove('is-dragging-source');
     if (active.ghostEl && active.ghostEl.parentNode) active.ghostEl.parentNode.removeChild(active.ghostEl);
     if (active.hoverCol) active.hoverCol.classList.remove('is-drop-target');
-    document.body.classList.remove('cal-is-dragging', 'cal-is-resizing');
+    if (active.supTargets && active.supTargets.length) {
+      active.supTargets.forEach((el) => el.classList.remove('is-sup-drop-target'));
+    }
+    setDragHintVisible(false);
+    document.body.classList.remove('cal-is-dragging', 'cal-is-resizing', 'cal-is-sup-dragging');
   };
 
   const cancelDrag = () => {
@@ -20723,6 +20753,60 @@ function initCalendarDragAndDrop() {
     active.curStartMin = nextStart;
     active.curEndMin = nextEnd;
 
+    // Inspect occupied blocks in targetCol for open-slot / supervision-overlap / conflict feedback
+    const colBlocks = Array.from(targetCol.querySelectorAll('.cal-event-block[data-slot-appt-id]')).filter((el) => {
+      if (el === active.sourceEl) return false;
+      const st = el.dataset.slotStatus || '';
+      return st !== 'cancelled' && st !== 'paused';
+    });
+
+    let matchedRbt = null;
+    let hasConflict = false;
+    const isBcbaOrSup = active.isSupOverlap || active.apptRole === 'BCBA';
+    for (const blk of colBlocks) {
+      const bStart = Number(blk.dataset.slotStartMin);
+      const bEnd = Number(blk.dataset.slotEndMin);
+      if (!Number.isFinite(bStart) || !Number.isFinite(bEnd)) continue;
+      if (!(nextStart < bEnd && bStart < nextEnd)) continue;
+      const bRole = String(blk.dataset.slotRole || '').toUpperCase();
+      const bClientId = String(blk.dataset.slotClientId || '');
+      const bUserId = String(blk.dataset.slotUserId || '');
+      const sameClient = Boolean(active.clientId && bClientId && String(active.clientId) === bClientId);
+      if (isBcbaOrSup && bRole === 'RBT' && (active.isSupOverlap || sameClient)) {
+        matchedRbt = {
+          apptId: Number(blk.dataset.slotApptId),
+          clientId: Number(bClientId) || 0,
+          clientName: blk.dataset.slotClientName || active.clientName,
+          staffName: blk.dataset.slotStaffName || 'RBT',
+          startMin: bStart,
+          endMin: bEnd
+        };
+      } else {
+        const effUserId = (active.curColView === 'agency' && active.curStaffId) ? String(active.curStaffId) : String(active.origUserId || '');
+        if ((effUserId && bUserId === effUserId) || sameClient) {
+          hasConflict = true;
+        }
+      }
+    }
+
+    // Clamp purple BCBA supervision overlap cleanly inside its matched RBT session window
+    if (active.isSupOverlap && matchedRbt) {
+      const rbtDur = Math.max(30, matchedRbt.endMin - matchedRbt.startMin);
+      const desiredDur = Math.min(rbtDur, Math.max(30, nextEnd - nextStart));
+      if (active.mode === 'resize') {
+        nextStart = Math.max(matchedRbt.startMin, active.origStartMin);
+        nextEnd = Math.max(nextStart + 30, Math.min(matchedRbt.endMin, nextEnd));
+      } else {
+        nextStart = Math.max(matchedRbt.startMin, Math.min(matchedRbt.endMin - desiredDur, nextStart));
+        nextEnd = nextStart + desiredDur;
+      }
+      active.curStartMin = nextStart;
+      active.curEndMin = nextEnd;
+    }
+
+    active.matchedRbt = matchedRbt;
+    active.hasConflict = hasConflict;
+
     if (active.hoverCol !== targetCol) {
       if (active.hoverCol) active.hoverCol.classList.remove('is-drop-target');
       targetCol.classList.add('is-drop-target');
@@ -20738,6 +20822,11 @@ function initCalendarDragAndDrop() {
       targetCol.appendChild(active.ghostEl);
     }
 
+    const ghostTone = matchedRbt
+      ? 'is-sup-overlap'
+      : (hasConflict || (active.isSupOverlap && !matchedRbt) ? 'is-conflict-warn' : 'is-open-slot');
+    active.ghostEl.className = `cal-drag-ghost ${ghostTone}`;
+
     const topPx = ((nextStart - minBound) / 60) * CAL_HOUR_PX + 2;
     const htPx = Math.max(36, ((nextEnd - nextStart) / 60) * CAL_HOUR_PX - 4);
     active.ghostEl.style.top = `${topPx}px`;
@@ -20746,20 +20835,76 @@ function initCalendarDragAndDrop() {
     const sTxt = calFmtShortTime(calFormatHHMM(nextStart));
     const eTxt = calFmtShortTime(calFormatHHMM(nextEnd));
     let subMeta = '';
-    if (active.mode === 'resize') {
+    if (matchedRbt) {
+      subMeta = `Supervision overlap · ${calShortPersonName(matchedRbt.staffName)}`;
+    } else if (active.isSupOverlap && !matchedRbt) {
+      subMeta = 'Drop onto an RBT session';
+    } else if (active.mode === 'resize') {
       subMeta = formatDur(nextEnd - nextStart);
     } else if (active.curColView === 'agency' && active.curStaffName && String(active.curStaffId) !== String(active.origUserId)) {
       subMeta = `→ ${active.curStaffName}`;
     } else if (active.curDate !== active.origDate) {
-      subMeta = formatTargetDay(active.curDate);
+      subMeta = `Open slot · ${formatTargetDay(active.curDate)}`;
+    } else if (hasConflict) {
+      subMeta = 'Time overlap warning';
+    } else {
+      subMeta = 'Open slot';
     }
+    const displayClient = (active.isSupOverlap && matchedRbt) ? matchedRbt.clientName : active.clientName;
     active.ghostEl.innerHTML = `
-      <div class="cal-drag-ghost-time">${esc(sTxt)}–${esc(eTxt)}${subMeta ? ` · ${esc(subMeta)}` : ''}</div>
-      <div class="cal-drag-ghost-client">${esc(active.clientName)}</div>
+      <div class="cal-drag-ghost-time">${esc(sTxt)}–${esc(eTxt)}</div>
+      <div class="cal-drag-ghost-client">${esc(displayClient)}</div>
+      ${htPx >= 46 && subMeta ? `<div class="cal-drag-ghost-sub">${esc(subMeta)}</div>` : ''}
     `;
   };
 
   const commitDrop = async (snap) => {
+    const startTime = calFormatHHMM(snap.curStartMin);
+    const endTime = calFormatHHMM(snap.curEndMin);
+
+    // Special path: dragging or resizing a purple BCBA Supervision Overlap block
+    if (snap.isSupOverlap) {
+      if (!snap.matchedRbt) {
+        calShowScheduleToast('Drop a purple supervision overlap block directly onto an RBT session.', true);
+        return;
+      }
+      const targetRbtId = Number(snap.matchedRbt.apptId);
+      const unchangedSup = targetRbtId === Number(snap.parentApptId) &&
+        snap.curStartMin === snap.origStartMin &&
+        snap.curEndMin === snap.origEndMin;
+      if (unchangedSup) return;
+
+      const supPayload = {
+        attending: true,
+        bcba_id: snap.bcbaId || undefined,
+        start_time: startTime,
+        end_time: endTime,
+        mode: snap.overlapMode || 'In-Person',
+        note: snap.overlapNote || ''
+      };
+      const range = `${calFmt12(startTime)} – ${calFmt12(endTime)}`;
+      const applyTransfer = async (force = false) => {
+        await api('PUT', `/api/appointments/${targetRbtId}/bcba-attendance`, force ? { ...supPayload, force_overlap: true } : supPayload);
+        if (targetRbtId !== Number(snap.parentApptId)) {
+          await api('PUT', `/api/appointments/${snap.parentApptId}/bcba-attendance`, { attending: false });
+        }
+        calShowScheduleToast(`Supervision overlap updated: ${snap.matchedRbt.clientName} · ${range} (with ${snap.matchedRbt.staffName})${force ? ' (override)' : ''}`);
+        await render();
+      };
+      try {
+        await applyTransfer(false);
+      } catch (err) {
+        if (err && (err.status === 409 || /conflict/i.test(err.message || ''))) {
+          if (confirm(`${err.message}\n\nConfirm BCBA supervision overlap anyway (override conflict)?`)) {
+            try { await applyTransfer(true); } catch (e2) { calShowScheduleToast(e2.message || 'Could not update supervision overlap.', true); }
+          }
+        } else {
+          calShowScheduleToast((err && err.message) || 'Could not update supervision overlap.', true);
+        }
+      }
+      return;
+    }
+
     const staffChanged = snap.curColView === 'agency' && snap.curStaffId && String(snap.curStaffId) !== String(snap.origUserId);
     const unchanged =
       snap.curDate === snap.origDate &&
@@ -20768,8 +20913,7 @@ function initCalendarDragAndDrop() {
       !staffChanged;
     if (unchanged) return;
 
-    const startTime = calFormatHHMM(snap.curStartMin);
-    const endTime = calFormatHHMM(snap.curEndMin);
+    const isSupervisionDrop = Boolean(snap.apptRole === 'BCBA' && snap.matchedRbt);
     const payload = {
       scope: 'single',
       date: snap.curDate,
@@ -20778,9 +20922,16 @@ function initCalendarDragAndDrop() {
       strict_conflicts: true
     };
     if (staffChanged) payload.user_id = Number(snap.curStaffId);
+    if (isSupervisionDrop) {
+      payload.supervision_overlap = true;
+      payload.allow_rbt_overlap = true;
+    }
 
     const buildDoneMsg = () => {
       const range = `${calFmt12(startTime)} – ${calFmt12(endTime)}`;
+      if (isSupervisionDrop) {
+        return `Supervision overlap saved: ${snap.clientName} · ${formatTargetDay(snap.curDate)} · ${range} (with ${snap.matchedRbt.staffName})`;
+      }
       if (snap.mode === 'resize') {
         return `Resized ${snap.clientName} to ${range} (${formatDur(snap.curEndMin - snap.curStartMin)})`;
       }
@@ -20878,6 +21029,9 @@ function initCalendarDragAndDrop() {
     if (!apptId || !Number.isFinite(origStartMin) || !Number.isFinite(origEndMin)) return;
 
     const blockRect = blockEl.getBoundingClientRect();
+    const isSupOverlap = blockEl.dataset.supOverlap === '1';
+    const apptRole = String(blockEl.dataset.apptRole || (isSupOverlap ? 'BCBA' : '')).toUpperCase();
+    const clientId = String(blockEl.dataset.clientId || '');
     active = {
       pointerId: e.pointerId,
       mode: resizeEl ? 'resize' : 'move',
@@ -20886,11 +21040,23 @@ function initCalendarDragAndDrop() {
       startY: e.clientY,
       grabOffsetY: Math.max(0, e.clientY - blockRect.top),
       sourceEl: blockEl,
+      gridBody,
       origCol,
       hoverCol: null,
       ghostEl: null,
+      supTargets: [],
+      matchedRbt: null,
+      hasConflict: false,
       cols: Array.from(gridBody.querySelectorAll('.cal-day-col[data-cal-date]')),
       apptId,
+      isSupOverlap,
+      parentApptId: Number(blockEl.dataset.parentApptId || apptId),
+      bcbaId: Number(blockEl.dataset.bcbaId || 0),
+      bcbaName: blockEl.dataset.bcbaName || '',
+      overlapMode: blockEl.dataset.overlapMode || 'In-Person',
+      overlapNote: blockEl.dataset.overlapNote || '',
+      apptRole,
+      clientId,
       origDate: blockEl.dataset.apptDate || origCol.dataset.calDate || '',
       origStartMin,
       origEndMin,
@@ -20915,6 +21081,19 @@ function initCalendarDragAndDrop() {
       active.sourceEl.classList.add('is-dragging-source');
       document.body.classList.add('cal-is-dragging');
       if (active.mode === 'resize') document.body.classList.add('cal-is-resizing');
+      const isSupMode = active.isSupOverlap || active.apptRole === 'BCBA';
+      if (isSupMode) document.body.classList.add('cal-is-sup-dragging');
+      if (active.gridBody && isSupMode && active.mode !== 'month') {
+        active.supTargets = Array.from(active.gridBody.querySelectorAll('.cal-event-block[data-slot-role="RBT"]')).filter((el) => {
+          const st = el.dataset.slotStatus || '';
+          if (st === 'cancelled' || st === 'paused' || st === 'completed') return false;
+          return active.isSupOverlap || (active.clientId && String(el.dataset.slotClientId || '') === String(active.clientId));
+        });
+        active.supTargets.forEach((el) => el.classList.add('is-sup-drop-target'));
+      }
+      if (active.mode !== 'month') {
+        setDragHintVisible(true, isSupMode && active.supTargets.length > 0);
+      }
       try {
         if (active.sourceEl && typeof active.sourceEl.setPointerCapture === 'function') {
           active.sourceEl.setPointerCapture(e.pointerId);
