@@ -3504,6 +3504,61 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Client Deletion with Cold-Start Tombstone Cascade & RBT Own-Session Banner Scope: Verified');
   }
 
+  // N. Client Re-Indexing (Compacting Old Deleted Client Indices + Authoritative Cold-Start Snapshot Replace)
+  {
+    const rReindexBlocked = await r('POST', '/api/clients/reindex', {});
+    const { MemoryDB } = require('./lib/db');
+    // Simulate a live DB that had demo clients #1 & #2 deleted, leaving real client #3 -> compact to #1!
+    const liveMem = new MemoryDB();
+    liveMem.prepare('INSERT INTO clients(name) VALUES(?)').run('Demo 1');
+    liveMem.prepare('INSERT INTO clients(name) VALUES(?)').run('Demo 2');
+    const c3Id = Number(liveMem.prepare('INSERT INTO clients(name) VALUES(?)').run('Real Learner').lastInsertRowid);
+    liveMem.prepare('INSERT INTO goals(client_id,title) VALUES(?,?)').run(c3Id, 'Real Goal');
+    liveMem.prepare('DELETE FROM clients WHERE id=?').run(1);
+    liveMem.prepare('DELETE FROM clients WHERE id=?').run(2);
+    // Re-index client #3 -> #1 cleanly
+    liveMem.prepare('UPDATE clients SET id=? WHERE id=?').run(1000001, c3Id);
+    liveMem.prepare('UPDATE goals SET client_id=? WHERE client_id=?').run(1000001, c3Id);
+    liveMem.prepare('UPDATE clients SET id=? WHERE id=?').run(1, 1000001);
+    liveMem.prepare('UPDATE goals SET client_id=? WHERE client_id=?').run(1, 1000001);
+    liveMem.clearDeletedIds('clients');
+    liveMem.resetAutoId('clients', 1);
+    const reidxAt = new Date().toISOString();
+    liveMem.prepare('INSERT INTO meta(key,value_json,updated_at) VALUES(?,?,?)').run('workspace_state', JSON.stringify({ demoClientsPurged: true, reindexedAt: reidxAt, clientCount: 1 }), reidxAt);
+    const authSnap = liveMem.exportSnapshot();
+
+    // Cold Vercel container boots with seeded demo #1 & #2 -> merging authoritative snapshot must replace demo rows with ONLY Real Learner (#1) and next autoId = 2!
+    const coldBoot = new MemoryDB();
+    coldBoot.prepare('INSERT INTO clients(name) VALUES(?)').run('Eleanor');
+    coldBoot.prepare('INSERT INTO clients(name) VALUES(?)').run('Leon');
+    coldBoot.prepare('INSERT INTO goals(client_id,title) VALUES(?,?)').run(1, 'Eleanor Seeded Goal');
+    coldBoot.mergeSnapshot(authSnap);
+    const coldClients = coldBoot.prepare('SELECT * FROM clients').all();
+    const coldGoals = coldBoot.prepare('SELECT * FROM goals').all();
+    const nextInsertedId = Number(coldBoot.prepare('INSERT INTO clients(name) VALUES(?)').run('Second Real Learner').lastInsertRowid);
+
+    // Stale pre-reindex browser tab snapshot trying to merge old Eleanor/Leon back must be rejected!
+    const staleTab = new MemoryDB();
+    staleTab.prepare('INSERT INTO clients(name) VALUES(?)').run('Eleanor');
+    const mergedStale = coldBoot.mergeSnapshot(staleTab.exportSnapshot());
+    const afterStaleClients = coldBoot.prepare('SELECT * FROM clients').all();
+
+    // Also test the live HTTP endpoint POST /api/clients/reindex directly (runs on both SQLite & MemoryDB!)
+    const httpReindex = await b('POST', '/api/clients/reindex', {});
+    const clientsPostReindex = await b('GET', '/api/clients');
+    const sequentialOk = Array.isArray(clientsPostReindex.j) && clientsPostReindex.j.length > 0 &&
+      clientsPostReindex.j.every((c, idx) => Number(c.id) === idx + 1);
+
+    ok(rReindexBlocked.s === 403 &&
+       httpReindex.s === 200 && httpReindex.j && httpReindex.j.ok === true && sequentialOk &&
+       coldClients.length === 1 && Number(coldClients[0].id) === 1 && coldClients[0].name === 'Real Learner' &&
+       coldGoals.length === 1 && Number(coldGoals[0].client_id) === 1 && coldGoals[0].title === 'Real Goal' &&
+       nextInsertedId === 2 &&
+       mergedStale === false &&
+       afterStaleClients.length === 2 && afterStaleClients[0].name === 'Real Learner',
+       'Client Re-Indexing & Cold-Start Authoritative Sync: Compacts client IDs to #1, next ID is #2, eliminates demo bleed, and rejects stale browser vaults');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

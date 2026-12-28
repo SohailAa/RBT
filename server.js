@@ -2427,7 +2427,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261227_15';
+const EBA_SERVER_BUILD = '20261227_16';
 const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
@@ -5040,6 +5040,9 @@ route('GET', '/api/clients', (u) => {
       .filter(bp => Number(bp.client_id) === Number(c.id))
       .map(bp => enrichBehaviorProgram(bp, cBehEvs, cAbc));
     const cSess = allSessionsList.filter(s => Number(s.client_id) === Number(c.id));
+    const todayPrefix = getLocalDate();
+    const todayApptsCount = all('SELECT id, client_id, start, status FROM appointments WHERE client_id=?', c.id)
+      .filter((a) => String(a.start || '').slice(0, 10) === todayPrefix && String(a.status || 'scheduled') !== 'cancelled').length;
     const totalSessionMins = Math.max(60, cSess.reduce((acc, s) => acc + ((s.units || 4) * 15), 0));
     const behSum = G.summarizeBehaviorEvents(cBehEvs, totalSessionMins);
 
@@ -5056,6 +5059,7 @@ route('GET', '/api/clients', (u) => {
       ...c,
       assignedRbts: assignedRbts.length ? assignedRbts : ['Sam Lee, RBT'],
       record360: {
+        todaySessionsCount: todayApptsCount,
         goalsSummary: {
           activeCount: activeGoals.length,
           masteredCount: masteredGoals.length,
@@ -5270,8 +5274,12 @@ route('GET', '/api/clients/:id', (u, b, p) => {
     applausePct: stories.length ? Math.round((applauseCount / stories.length) * 100) : 0
   };
 
+  const todayPrefix = getLocalDate();
+  const todaySessionsCount = isParent ? 0 : all('SELECT id, start, status FROM appointments WHERE client_id=?', c.id)
+    .filter((a) => String(a.start || '').slice(0, 10) === todayPrefix && String(a.status || 'scheduled') !== 'cancelled').length;
   return {
     client: isParent ? { id: c.id, name: c.name } : c,
+    todaySessionsCount,
     goals,
     goalsByDomain: summarizeGoalsByDomain(goals),
     plans,
@@ -6070,6 +6078,105 @@ route('POST', '/api/clients/:id/progress-report-template/populate', (u, b, p) =>
     })
   };
 });
+route('POST', '/api/clients/reindex', (u, _b, _p, ctx) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const existingClients = all('SELECT * FROM clients ORDER BY id ASC');
+  const mapping = [];
+  const childClientTables = [
+    'assignments',
+    'goals',
+    'plans',
+    'stories',
+    'authorizations',
+    'appointments',
+    'sessions',
+    'abc_logs',
+    'supervision_logs',
+    'behavior_programs',
+    'behavior_events',
+    'session_events',
+    'task_analyses',
+    'fidelity_ioa_logs',
+    'client_assessments',
+    'assessment_findings',
+    'smart_goal_drafts',
+    'reauth_reports',
+    'audit_logs'
+  ];
+
+  // Build sequential 1..N target IDs (two-phase via +1,000,000 offset prevents any primary-key collisions)
+  const OFFSET = 1000000;
+  existingClients.forEach((c, idx) => {
+    const oldId = Number(c.id);
+    const newId = idx + 1;
+    mapping.push({ oldId, newId, name: c.name });
+  });
+
+  const needsRemap = mapping.some((m) => m.oldId !== m.newId);
+  if (needsRemap) {
+    // Phase 1: move all affected rows to temporary IDs
+    mapping.forEach((m) => {
+      if (m.oldId === m.newId) return;
+      const tmpId = OFFSET + m.newId;
+      run('UPDATE clients SET id=? WHERE id=?', tmpId, m.oldId);
+      childClientTables.forEach((tbl) => {
+        run(`UPDATE ${tbl} SET client_id=? WHERE client_id=?`, tmpId, m.oldId);
+      });
+    });
+    // Phase 2: move temporary IDs to final compacted 1..N IDs
+    mapping.forEach((m) => {
+      if (m.oldId === m.newId) return;
+      const tmpId = OFFSET + m.newId;
+      run('UPDATE clients SET id=? WHERE id=?', m.newId, tmpId);
+      childClientTables.forEach((tbl) => {
+        run(`UPDATE ${tbl} SET client_id=? WHERE client_id=?`, m.newId, tmpId);
+      });
+    });
+  }
+
+  // Update schedule notification client_id references
+  const remapByOld = new Map(mapping.map((m) => [m.oldId, m.newId]));
+  const uClinic = getUserClinicId(u);
+  const cfg = getScheduleConfig(uClinic);
+  if (Array.isArray(cfg.notifications)) {
+    const validIds = new Set(mapping.map((m) => m.newId));
+    cfg.notifications = cfg.notifications
+      .map((n) => {
+        if (!n || n.client_id === undefined || n.client_id === null) return n;
+        const mapped = remapByOld.get(Number(n.client_id));
+        return mapped ? { ...n, client_id: mapped } : n;
+      })
+      .filter((n) => !n || !n.client_id || validIds.has(Number(n.client_id)));
+    saveScheduleConfig(cfg, uClinic);
+  }
+
+  // Reset client auto-increment / sequence and clear old client tombstones so next added client gets N + 1
+  if (typeof db.clearDeletedIds === 'function') db.clearDeletedIds('clients');
+  if (typeof db.resetAutoId === 'function') db.resetAutoId('clients', mapping.length);
+  try { run('DELETE FROM sqlite_sequence WHERE name=?', 'clients'); } catch {}
+
+  // Persist authoritative workspace_state flag so cold Vercel boots NEVER re-introduce deleted demo clients on top of re-indexed clients
+  const nowIso = new Date().toISOString();
+  const wsVal = JSON.stringify({ demoClientsPurged: true, reindexedAt: nowIso, clientCount: mapping.length });
+  const exMeta = get('SELECT key FROM meta WHERE key=?', 'workspace_state');
+  if (exMeta) {
+    run('UPDATE meta SET value_json=?, updated_at=? WHERE key=?', wsVal, nowIso, 'workspace_state');
+  } else {
+    run('INSERT INTO meta(key,value_json,updated_at) VALUES(?,?,?)', 'workspace_state', wsVal, nowIso);
+  }
+
+  if (ctx) ctx.forceCloudSyncAll = true;
+  logAudit(u, {
+    entity_type: 'client',
+    entity_id: mapping[0] ? mapping[0].newId : 0,
+    action: 'REINDEX_CLIENTS',
+    details: `Compacted ${mapping.length} client index(es) sequentially starting at #1`
+  });
+
+  const finalClients = all('SELECT id, name FROM clients ORDER BY id ASC').map((c) => ({ id: Number(c.id), name: c.name }));
+  return { ok: true, mapping, clients: finalClients, nextId: finalClients.length + 1 };
+});
+
 route('DELETE', '/api/clients/:id', (u, _b, p) => {
   need(u, 'BCBA', 'OWNER', 'ADMIN');
   const cid = +p.id;
@@ -11427,7 +11534,7 @@ async function handler(req, res) {
               refreshToken: fbtToken
             });
             if (writeIdToken) {
-              await FB.firestorePushSnapshot(writeIdToken, safeSnap, { updatedBy: user.email });
+              await FB.firestorePushSnapshot(writeIdToken, safeSnap, { updatedBy: user.email, forceAll: Boolean(ctx && ctx.forceCloudSyncAll) });
             }
           }
           if (req.headers['x-eba-client-vault'] === '1' && safeSnap && user && (isPlatformAdmin(user) || getUserClinicId(user) === 1) && out && typeof out === 'object' && !Array.isArray(out) && !out.snapshot) {

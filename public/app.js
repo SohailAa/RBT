@@ -2168,7 +2168,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_15';
+const EBA_CLIENT_BUILD = '20261227_16';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -4247,7 +4247,7 @@ async function clientsView() {
         </div>
         <div class="stat-card" style="padding:12px 14px;cursor:pointer" onclick="go('schedule')">
           <div class="stat-label">2. Assigned Sessions</div>
-          <div class="stat" style="font-size:1.5rem;color:var(--primary)">${c.id === 1 ? 2 : 1} <span style="font-size:0.85rem">today</span></div>
+          <div class="stat" style="font-size:1.5rem;color:var(--primary)">${Number(r360.todaySessionsCount) || 0} <span style="font-size:0.85rem">today</span></div>
           <div class="stat-sub">Click to view in Schedule →</div>
         </div>
         <div class="stat-card ok" style="padding:12px 14px">
@@ -4534,9 +4534,25 @@ const ANTS = ['Transition from preferred activity', 'Removal of preferred item',
 const BEHAVIORS = ['Screaming', 'Aggression', 'Elopement', 'Task refusal', 'Crying', 'Property destruction', 'Self-injurious behavior'];
 
 async function clientView(id) {
-  const data = await api('GET', '/api/clients/' + id);
+  let data;
+  try {
+    data = await api('GET', '/api/clients/' + id);
+  } catch (err) {
+    // Gracefully recover if visiting an old pre-reindex client URL (e.g. #client/3 after compacting to #client/1)
+    if (knownSidebarClients.length && Number(knownSidebarClients[0].id) !== Number(id)) {
+      location.hash = `client/${knownSidebarClients[0].id}`;
+      return '<div class="card">Opening client record...</div>';
+    }
+    const list = await api('GET', '/api/clients').catch(() => []);
+    if (Array.isArray(list) && list.length && Number(list[0].id) !== Number(id)) {
+      updateSidebarClientsFromList(list, true);
+      location.hash = `client/${list[0].id}`;
+      return '<div class="card">Opening client record...</div>';
+    }
+    throw err;
+  }
   const {
-    client: c, goals, plans, stories, auths, assigned,
+    client: c, todaySessionsCount = 0, goals, plans, stories, auths, assigned,
     abcLogs = [], abcSummary = { functions: {}, total: 0 }, supervisionLogs = [],
     behaviorPrograms = [], behaviorEvents = [], behaviorSummary = {},
     taskAnalyses = [], fidelityIoaLogs = [], auditLogs = [], billingSnapshot = null,
@@ -4651,7 +4667,7 @@ async function clientView(id) {
       </div>
       <div class="stat-card" onclick="go('schedule')" style="cursor:pointer">
         <div class="stat-label">Assigned sessions today</div>
-        <div class="stat">${c.id === 1 ? 2 : 1}</div>
+        <div class="stat">${Number(todaySessionsCount) || 0}</div>
         <div class="stat-sub">View in schedule →</div>
       </div>
       <div class="stat-card" onclick="act.setTab('services')" style="cursor:pointer">
