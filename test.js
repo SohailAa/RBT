@@ -3559,6 +3559,63 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Client Re-Indexing & Cold-Start Authoritative Sync: Compacts client IDs to #1, next ID is #2, eliminates demo bleed, and rejects stale browser vaults');
   }
 
+  // O. Schedule Drag-and-Drop Move, Bottom-Edge Resize, Agency Reassignment & RBT Read-Only Guard
+  {
+    const dndClients = await b('GET', '/api/clients');
+    const dndClientId = (dndClients.j && dndClients.j[0] && dndClients.j[0].id) || 1;
+    const dndStaff = await b('GET', '/api/staff');
+    const rbts = (dndStaff.j || []).filter((s) => s.role === 'RBT');
+    const rbtA = rbts[0] || { id: 4 };
+    const rbtB = rbts[1] || rbtA;
+
+    const dndDate1 = '2026-11-16';
+    const dndDate2 = '2026-11-17';
+    const created1 = await b('POST', '/api/appointments', {
+      client_id: dndClientId, user_id: rbtA.id, start: `${dndDate1}T09:00`, end: `${dndDate1}T12:00`, setting: 'Clinic'
+    });
+    const created2 = await b('POST', '/api/appointments', {
+      client_id: dndClientId, user_id: rbtA.id, start: `${dndDate2}T13:00`, end: `${dndDate2}T16:00`, setting: 'Clinic'
+    });
+    const apptId = created1.j && created1.j.id;
+    const blockerId = created2.j && created2.j.id;
+
+    // 1. Drag to another time & day (15-min snapped: 10:15 -> 13:15 on dndDate2 overlaps blocker -> 409)
+    const dragConflict = await b('PUT', `/api/appointments/${apptId}`, {
+      scope: 'single', date: dndDate2, start_time: '13:15', end_time: '16:15', strict_conflicts: true
+    });
+    // 2. Drag cleanly to open slot on dndDate2 (08:30 -> 11:30)
+    const dragMoved = await b('PUT', `/api/appointments/${apptId}`, {
+      scope: 'single', date: dndDate2, start_time: '08:30', end_time: '11:30', strict_conflicts: true
+    });
+    // 3. Resize bottom edge (08:30 -> 10:45) + Agency cross-clinician drag to rbtB
+    const dragResized = await b('PUT', `/api/appointments/${apptId}`, {
+      scope: 'single', date: dndDate2, start_time: '08:30', end_time: '10:45', user_id: rbtB.id, strict_conflicts: true
+    });
+    // 4. RBT remains strictly blocked (403)
+    const rbtDragBlocked = await r('PUT', `/api/appointments/${apptId}`, {
+      scope: 'single', date: dndDate1, start_time: '09:00', end_time: '12:00'
+    });
+
+    if (apptId) await b('DELETE', `/api/appointments/${apptId}`);
+    if (blockerId) await b('DELETE', `/api/appointments/${blockerId}`);
+
+    const dndAppJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const dndCss = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+    ok(created1.s === 200 && created2.s === 200 &&
+       dragConflict.s === 409 &&
+       dragMoved.s === 200 && dragMoved.j.start === `${dndDate2}T08:30` && dragMoved.j.end === `${dndDate2}T11:30` &&
+       dragResized.s === 200 && dragResized.j.end === `${dndDate2}T10:45` && Number(dragResized.j.user_id) === Number(rbtB.id) &&
+       rbtDragBlocked.s === 403 &&
+       dndAppJs.includes('function initCalendarDragAndDrop') &&
+       dndAppJs.includes('cal-ev-resize-handle') &&
+       dndAppJs.includes('cal-drag-ghost') &&
+       dndAppJs.includes('calSuppressClickUntil') &&
+       dndAppJs.includes('data-cal-date') &&
+       dndCss.includes('.cal-drag-ghost') &&
+       dndCss.includes('.cal-ev-resize-handle'),
+       'Schedule Drag-and-Drop Move, Bottom-Edge Resize, Agency Clinician Reassignment & RBT Read-Only Guard: Verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

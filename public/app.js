@@ -6507,7 +6507,7 @@ function calShortPersonName(fullName) {
   return `${parts[0]} ${parts[1].charAt(0)}.`;
 }
 
-function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, canBook = true, isToday = false, showStaffName = true, expandBcbaOverlaps = true, driveSegments = [], compactMode = false, maxSideBySide = 3, drillView = 'day' }) {
+function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = [], slotStaffId = null, slotStaffName = '', colView = '', canBook = true, isToday = false, showStaffName = true, expandBcbaOverlaps = true, driveSegments = [], compactMode = false, maxSideBySide = 3, drillView = 'day' }) {
   const dow = String(calWeekday(dateStr));
   const wh = staffAvail && staffAvail.workingHours ? staffAvail.workingHours[dow] : null;
   const whStartMin = wh && wh.enabled ? calParseMin(wh.start) : null;
@@ -6584,13 +6584,18 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
         </div>`;
     }
 
-    const stClass = `st-${ev.derived_status || ev.status || 'scheduled'}`;
+    const derivedSt = ev.derived_status || ev.status || 'scheduled';
+    const stClass = `st-${derivedSt}`;
     const roleClass = ev.role === 'RBT' ? 'cal-role-rbt' : (ev.role === 'BCBA' ? 'cal-role-bcba' : '');
     const recurBadge = (!isNarrow && ev.series_id) ? '<span title="Recurring Series" style="font-family:var(--font-mono);font-weight:700">↻</span>' : '';
     const liveTag = (!isNarrow && ev.derived_status === 'active') ? '<span style="color:#047857;font-size:0.6rem;font-weight:700;letter-spacing:0.03em">LIVE</span>' : '';
     const bcbaTag = (!isNarrow && ev.bcba_attending) ? `<span class="cal-bcba-badge" title="BCBA attending overlap: ${esc(ev.bcba_name || 'BCBA')} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})">BCBA</span>` : '';
     const isSigned = Boolean(ev.session && ev.session.note_status === 'signed');
     const canDel = canBook && !isSigned && !isNarrow;
+    const canDrag = Boolean(canBook && me && ['BCBA', 'OWNER', 'ADMIN'].includes(me.role) && !isSigned && !['completed', 'active', 'cancelled'].includes(derivedSt));
+    const dragAttrs = canDrag
+      ? `data-appt-id="${Number(ev.id)}" data-appt-date="${esc(dateStr)}" data-start-min="${sMin}" data-end-min="${eMin}" data-user-id="${Number(ev.user_id) || ''}" data-client-name="${esc(ev.client || '')}" data-series-id="${esc(ev.series_id || '')}"`
+      : '';
     const locLine = ev.location_detail || ev.address || ev.meeting_point || '';
     const staffShort = showStaffName ? `${calShortPersonName(ev.staff)} · ` : '';
     const tooltipParts = [
@@ -6601,11 +6606,15 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
       ev.meeting_point ? `Meeting Point: ${ev.meeting_point}` : '',
       ev.bcba_attending ? `BCBA Attending: ${ev.bcba_name} (${ev.bcba_attend_start}–${ev.bcba_attend_end} · ${ev.bcba_attend_mode || 'In-Person'})` : ''
     ].filter(Boolean).join(' · ');
+    const actionTip = canDrag
+      ? 'Drag to move or resize · Click for details'
+      : 'Click for full location, BCBA overlap & session details';
     return `
-      <div class="cal-event-block ${stClass} ${roleClass} ${narrowCls}"
+      <div class="cal-event-block ${stClass} ${roleClass} ${narrowCls} ${canDrag ? 'is-draggable' : ''}"
+           ${dragAttrs}
            style="top:${topPx}px;height:${htPx}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px)"
            onclick="event.stopPropagation();act.openAppointmentDetailModal(${Number(ev.id)})"
-           title="${esc(tooltipParts)} — Click for full location, BCBA overlap & session details">
+           title="${esc(tooltipParts)} · ${actionTip}">
         ${canDel ? `<button type="button" class="cal-ev-del" title="Delete appointment" aria-label="Delete appointment" onclick="event.stopPropagation();act.quickDeleteAppointment(${Number(ev.id)}, '${escJs(ev.client)}', '${escJs(ev.start)}', '${escJs(ev.series_id || '')}')">✕</button>` : ''}
         <div class="cal-ev-time">
           <span class="cal-ev-time-main"><span class="cal-ev-dot ${dotCls}"></span>${sTxt}–${eTxt}</span>
@@ -6614,6 +6623,7 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
         <div class="cal-ev-client">${esc(ev.client)}</div>
         ${htPx >= 52 ? `<div class="cal-ev-sub">${esc(staffShort)}${esc(ev.setting)}${!isNarrow && ev.location_detail ? ` · ${esc(ev.location_detail)}` : ''}</div>` : ''}
         ${htPx >= 74 && !isNarrow && locLine ? `<div class="cal-ev-loc">${esc(ev.address || locLine)}</div>` : ''}
+        ${canDrag ? '<div class="cal-ev-resize-handle" data-cal-resize="bottom" title="Drag bottom edge to adjust duration"></div>' : ''}
       </div>`;
   };
 
@@ -6720,7 +6730,7 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
         </div>`;
     }).join('');
 
-  return `<div class="cal-day-col">${slotsHtml.join('')}${unavailHtml}${nowLineHtml}${driveBridgesHtml}${eventsHtml}</div>`;
+  return `<div class="cal-day-col" data-cal-date="${esc(dateStr)}" data-cal-staff-id="${slotStaffId ? Number(slotStaffId) : ''}" data-cal-staff-name="${esc(slotStaffName || '')}" data-cal-view="${esc(colView || '')}">${slotsHtml.join('')}${unavailHtml}${nowLineHtml}${driveBridgesHtml}${eventsHtml}</div>`;
 }
 
 function calRenderAgendaCard(x) {
@@ -6995,6 +7005,7 @@ async function scheduleView() {
               staffAvail,
               holidays: cfg.holidays,
               slotStaffId: focusStaffId || (me.role === 'RBT' ? me.id : null),
+              colView: 'day',
               canBook,
               isToday: focusDate === todayIso,
               showStaffName: me.role !== 'RBT',
@@ -7071,6 +7082,7 @@ async function scheduleView() {
                 staffAvail,
                 holidays: cfg.holidays,
                 slotStaffId: focusStaffId,
+                colView: 'week',
                 canBook,
                 isToday: d === todayIso,
                 showStaffName: me.role !== 'RBT',
@@ -7218,6 +7230,8 @@ async function scheduleView() {
                   staffAvail: cfg.staffAvailability[String(st.id)],
                   holidays: cfg.holidays,
                   slotStaffId: st.id,
+                  slotStaffName: st.name,
+                  colView: 'agency',
                   canBook: true,
                   isToday: focusDate === todayIso,
                   showStaffName: false,
@@ -7440,7 +7454,7 @@ async function scheduleView() {
         <h1>${me.role === 'RBT' ? 'My Schedule' : 'Schedule'}</h1>
         <p class="page-sub">${me.role === 'RBT'
           ? 'Assigned sessions, locations, and 1-tap session tracking.'
-          : `${allAppts.length} appointments · ${activeSeriesCount} recurring series. Select any slot to book or inspect.`}</p>
+          : `${allAppts.length} appointments · ${activeSeriesCount} recurring series. Drag blocks to move or resize, or select any slot to book.`}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${canViewDriveTime ? `
@@ -15449,6 +15463,7 @@ const act = {
     }
   },
   openSlotQuickBook: safe(async (dateStr, startTime = '09:00', endTime = '12:00', staffId = null) => {
+    if (Date.now() < calSuppressClickUntil) return;
     if (!me || !['BCBA', 'OWNER', 'ADMIN'].includes(me.role)) return;
     const [staffList, clientList] = await Promise.all([api('GET', '/api/staff'), api('GET', '/api/clients')]);
     activeModal = {
@@ -15470,6 +15485,7 @@ const act = {
     render();
   }),
   openAppointmentDetailModal: safe(async (apptId) => {
+    if (Date.now() < calSuppressClickUntil) return;
     const [detail, staffList] = await Promise.all([
       api('GET', `/api/appointments/${apptId}/details`),
       (lastScheduleBundle && Array.isArray(lastScheduleBundle.staff) && lastScheduleBundle.staff.length)
@@ -20545,6 +20561,291 @@ function bindStoryDepthStages(root) {
   });
 }
 
+let calSuppressClickUntil = 0;
+
+function calFormatHHMM(totalMin) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 45, Math.round(totalMin)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function calShowScheduleToast(message, isError = false) {
+  if (typeof document === 'undefined') return;
+  let el = document.getElementById('cal_drag_toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cal_drag_toast';
+    el.className = 'cal-toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.classList.toggle('is-error', Boolean(isError));
+  el.classList.add('is-visible');
+  clearTimeout(el._hideTimer);
+  el._hideTimer = setTimeout(() => {
+    el.classList.remove('is-visible');
+  }, 3400);
+}
+
+function initCalendarDragAndDrop() {
+  if (typeof document === 'undefined' || document._calDndBound) return;
+  document._calDndBound = true;
+
+  let active = null;
+
+  const cleanupVisuals = () => {
+    if (!active) return;
+    if (active.sourceEl) active.sourceEl.classList.remove('is-dragging-source');
+    if (active.ghostEl && active.ghostEl.parentNode) active.ghostEl.parentNode.removeChild(active.ghostEl);
+    if (active.hoverCol) active.hoverCol.classList.remove('is-drop-target');
+    document.body.classList.remove('cal-is-dragging', 'cal-is-resizing');
+  };
+
+  const cancelDrag = () => {
+    if (!active) return;
+    cleanupVisuals();
+    active = null;
+  };
+
+  const formatTargetDay = (iso) => {
+    try {
+      return new Date(`${iso}T12:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    } catch {
+      return iso;
+    }
+  };
+
+  const formatDur = (mins) => {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (h && m) return `${h}h ${m}m`;
+    if (h) return `${h}h`;
+    return `${m}m`;
+  };
+
+  const findTargetCol = (clientX) => {
+    if (!active || !active.cols.length) return active ? active.origCol : null;
+    if (active.mode === 'resize') return active.origCol;
+    let best = active.origCol;
+    let bestDist = Infinity;
+    for (const col of active.cols) {
+      const r = col.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right) return col;
+      const dist = clientX < r.left ? (r.left - clientX) : (clientX - r.right);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = col;
+      }
+    }
+    return best;
+  };
+
+  const updateGhost = (clientX, clientY) => {
+    if (!active) return;
+    const targetCol = findTargetCol(clientX);
+    if (!targetCol) return;
+    const colRect = targetCol.getBoundingClientRect();
+    const minBound = CAL_START_HOUR * 60;
+    const maxBound = CAL_END_HOUR * 60;
+    let nextStart = active.origStartMin;
+    let nextEnd = active.origEndMin;
+
+    if (active.mode === 'resize') {
+      const rawEnd = minBound + ((clientY - colRect.top) / CAL_HOUR_PX) * 60;
+      nextEnd = Math.max(active.origStartMin + 30, Math.min(maxBound, Math.round(rawEnd / 15) * 15));
+    } else {
+      const duration = Math.max(30, active.origEndMin - active.origStartMin);
+      const relTop = (clientY - colRect.top) - active.grabOffsetY;
+      const rawStart = minBound + (relTop / CAL_HOUR_PX) * 60;
+      nextStart = Math.max(minBound, Math.min(maxBound - duration, Math.round(rawStart / 15) * 15));
+      nextEnd = nextStart + duration;
+    }
+
+    active.curDate = targetCol.dataset.calDate || active.origDate;
+    active.curStaffId = targetCol.dataset.calStaffId || '';
+    active.curStaffName = targetCol.dataset.calStaffName || '';
+    active.curColView = targetCol.dataset.calView || '';
+    active.curStartMin = nextStart;
+    active.curEndMin = nextEnd;
+
+    if (active.hoverCol !== targetCol) {
+      if (active.hoverCol) active.hoverCol.classList.remove('is-drop-target');
+      targetCol.classList.add('is-drop-target');
+      active.hoverCol = targetCol;
+    }
+
+    if (!active.ghostEl) {
+      const ghost = document.createElement('div');
+      ghost.className = 'cal-drag-ghost';
+      active.ghostEl = ghost;
+    }
+    if (active.ghostEl.parentNode !== targetCol) {
+      targetCol.appendChild(active.ghostEl);
+    }
+
+    const topPx = ((nextStart - minBound) / 60) * CAL_HOUR_PX + 2;
+    const htPx = Math.max(36, ((nextEnd - nextStart) / 60) * CAL_HOUR_PX - 4);
+    active.ghostEl.style.top = `${topPx}px`;
+    active.ghostEl.style.height = `${htPx}px`;
+
+    const sTxt = calFmtShortTime(calFormatHHMM(nextStart));
+    const eTxt = calFmtShortTime(calFormatHHMM(nextEnd));
+    let subMeta = '';
+    if (active.mode === 'resize') {
+      subMeta = formatDur(nextEnd - nextStart);
+    } else if (active.curColView === 'agency' && active.curStaffName && String(active.curStaffId) !== String(active.origUserId)) {
+      subMeta = `→ ${active.curStaffName}`;
+    } else if (active.curDate !== active.origDate) {
+      subMeta = formatTargetDay(active.curDate);
+    }
+    active.ghostEl.innerHTML = `
+      <div class="cal-drag-ghost-time">${esc(sTxt)}–${esc(eTxt)}${subMeta ? ` · ${esc(subMeta)}` : ''}</div>
+      <div class="cal-drag-ghost-client">${esc(active.clientName)}</div>
+    `;
+  };
+
+  const commitDrop = async (snap) => {
+    const staffChanged = snap.curColView === 'agency' && snap.curStaffId && String(snap.curStaffId) !== String(snap.origUserId);
+    const unchanged =
+      snap.curDate === snap.origDate &&
+      snap.curStartMin === snap.origStartMin &&
+      snap.curEndMin === snap.origEndMin &&
+      !staffChanged;
+    if (unchanged) return;
+
+    const startTime = calFormatHHMM(snap.curStartMin);
+    const endTime = calFormatHHMM(snap.curEndMin);
+    const payload = {
+      scope: 'single',
+      date: snap.curDate,
+      start_time: startTime,
+      end_time: endTime,
+      strict_conflicts: true
+    };
+    if (staffChanged) payload.user_id = Number(snap.curStaffId);
+
+    const buildDoneMsg = () => {
+      const range = `${calFmt12(startTime)} – ${calFmt12(endTime)}`;
+      if (snap.mode === 'resize') {
+        return `Resized ${snap.clientName} to ${range} (${formatDur(snap.curEndMin - snap.curStartMin)})`;
+      }
+      const targetBits = [formatTargetDay(snap.curDate), range];
+      if (staffChanged && snap.curStaffName) targetBits.push(snap.curStaffName);
+      const seriesHint = snap.seriesId ? ' (this occurrence)' : '';
+      return `Moved ${snap.clientName} to ${targetBits.join(' · ')}${seriesHint}`;
+    };
+
+    try {
+      await api('PUT', `/api/appointments/${snap.apptId}`, payload);
+      calShowScheduleToast(buildDoneMsg());
+      await render();
+    } catch (err) {
+      if (err && (err.status === 409 || /conflict/i.test(err.message || ''))) {
+        const proceed = confirm(`${err.message}\n\nSave this schedule change anyway (override conflict)?`);
+        if (proceed) {
+          try {
+            await api('PUT', `/api/appointments/${snap.apptId}`, { ...payload, force_book: true });
+            calShowScheduleToast(`${buildDoneMsg()} (override)`);
+            await render();
+          } catch (e2) {
+            calShowScheduleToast(e2.message || 'Could not move appointment.', true);
+          }
+        }
+      } else {
+        calShowScheduleToast((err && err.message) || 'Could not update appointment.', true);
+      }
+    }
+  };
+
+  document.addEventListener('pointerdown', (e) => {
+    if (active) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest('button, a, input, select')) return;
+
+    const resizeEl = e.target.closest('.cal-ev-resize-handle');
+    const blockEl = e.target.closest('.cal-event-block.is-draggable');
+    if (!blockEl) return;
+
+    const origCol = blockEl.closest('.cal-day-col');
+    const gridBody = blockEl.closest('.cal-grid-body');
+    if (!origCol || !gridBody) return;
+
+    const apptId = Number(blockEl.dataset.apptId);
+    const origStartMin = Number(blockEl.dataset.startMin);
+    const origEndMin = Number(blockEl.dataset.endMin);
+    if (!apptId || !Number.isFinite(origStartMin) || !Number.isFinite(origEndMin)) return;
+
+    const blockRect = blockEl.getBoundingClientRect();
+    active = {
+      pointerId: e.pointerId,
+      mode: resizeEl ? 'resize' : 'move',
+      started: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      grabOffsetY: Math.max(0, e.clientY - blockRect.top),
+      sourceEl: blockEl,
+      origCol,
+      hoverCol: null,
+      ghostEl: null,
+      cols: Array.from(gridBody.querySelectorAll('.cal-day-col[data-cal-date]')),
+      apptId,
+      origDate: blockEl.dataset.apptDate || origCol.dataset.calDate || '',
+      origStartMin,
+      origEndMin,
+      origUserId: blockEl.dataset.userId || '',
+      clientName: blockEl.dataset.clientName || 'Appointment',
+      seriesId: blockEl.dataset.seriesId || '',
+      curDate: blockEl.dataset.apptDate || origCol.dataset.calDate || '',
+      curStartMin: origStartMin,
+      curEndMin: origEndMin,
+      curStaffId: origCol.dataset.calStaffId || '',
+      curStaffName: origCol.dataset.calStaffName || '',
+      curColView: origCol.dataset.calView || ''
+    };
+  });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!active || e.pointerId !== active.pointerId) return;
+    const dist = Math.hypot(e.clientX - active.startX, e.clientY - active.startY);
+    if (!active.started) {
+      if (dist < 6) return;
+      active.started = true;
+      active.sourceEl.classList.add('is-dragging-source');
+      document.body.classList.add('cal-is-dragging');
+      if (active.mode === 'resize') document.body.classList.add('cal-is-resizing');
+    }
+    e.preventDefault();
+    updateGhost(e.clientX, e.clientY);
+  }, { passive: false });
+
+  const finishPointer = (e) => {
+    if (!active || e.pointerId !== active.pointerId) return;
+    const snap = active;
+    const didDrag = snap.started;
+    cleanupVisuals();
+    active = null;
+    if (didDrag) {
+      calSuppressClickUntil = Date.now() + 260;
+      commitDrop(snap);
+    }
+  };
+
+  document.addEventListener('pointerup', finishPointer);
+  document.addEventListener('pointercancel', cancelDrag);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && active && active.started) {
+      e.preventDefault();
+      cancelDrag();
+      calSuppressClickUntil = Date.now() + 200;
+      calShowScheduleToast('Move cancelled');
+    }
+  });
+}
+
+initCalendarDragAndDrop();
 window.addEventListener('hashchange', render);
 render();
 }
