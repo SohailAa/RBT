@@ -4383,9 +4383,51 @@ html, body, #app, .layout {
 }
 
 .cal-event-block.is-draggable {
-  cursor: grab;
+  cursor: grab !important;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+}
+
+.cal-event-block.is-draggable * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cal-month-chip.is-draggable {
+  cursor: grab !important;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cal-month-chip.is-dragging-source {
+  opacity: 0.35;
+  border-style: dashed !important;
+}
+
+.cal-month-cell.is-drop-target {
+  background: #ecfdf5 !important;
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.cal-month-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1250;
+  pointer-events: none;
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: #06150f;
+  color: #ecfdf5;
+  border: 1px solid #34d399;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 12px 28px rgba(4, 12, 8, 0.28);
+  white-space: nowrap;
 }
 
 .cal-event-block.is-dragging-source {

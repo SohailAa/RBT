@@ -2185,7 +2185,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_16';
+const EBA_CLIENT_BUILD = '20261227_20';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -2509,6 +2509,12 @@ function pingServerSessionKeepalive(force = false) {
     method: 'GET',
     headers: { 'X-EBA-Build': EBA_CLIENT_BUILD }
   }).then(async (res) => {
+    const srvBuild = res && res.headers && res.headers.get('x-eba-build');
+    if (srvBuild && srvBuild !== EBA_CLIENT_BUILD && typeof sessionStorage !== 'undefined' && sessionStorage.getItem('eba_reloaded_build') !== srvBuild) {
+      sessionStorage.setItem('eba_reloaded_build', srvBuild);
+      window.location.reload();
+      return;
+    }
     if (res && res.ok) {
       lastServerTouchMs = Date.now();
       const j = await res.json().catch(() => null);
@@ -6592,7 +6598,7 @@ function calRenderTimeColumn({ dateStr, events, staffAvail = null, holidays = []
     const bcbaTag = (!isNarrow && ev.bcba_attending) ? `<span class="cal-bcba-badge" title="BCBA attending overlap: ${esc(ev.bcba_name || 'BCBA')} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})">BCBA</span>` : '';
     const isSigned = Boolean(ev.session && ev.session.note_status === 'signed');
     const canDel = canBook && !isSigned && !isNarrow;
-    const canDrag = Boolean(canBook && me && ['BCBA', 'OWNER', 'ADMIN'].includes(me.role) && !isSigned && !['completed', 'active', 'cancelled'].includes(derivedSt));
+    const canDrag = Boolean(canBook && me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && !isSigned && !['completed', 'active', 'cancelled'].includes(derivedSt));
     const dragAttrs = canDrag
       ? `data-appt-id="${Number(ev.id)}" data-appt-date="${esc(dateStr)}" data-start-min="${sMin}" data-end-min="${eMin}" data-user-id="${Number(ev.user_id) || ''}" data-client-name="${esc(ev.client || '')}" data-series-id="${esc(ev.series_id || '')}"`
       : '';
@@ -7141,19 +7147,30 @@ async function scheduleView() {
             const hols = calGetHolidaysFor(cfg.holidays, d, null);
             return `
               <div class="cal-month-cell ${!inMonth ? 'is-outside' : ''} ${d === todayIso ? 'is-today' : ''} ${d === focusDate ? 'is-selected' : ''}"
+                   data-cal-date="${esc(d)}"
                    onclick="act.setCalDate('${d}')">
                 <div class="cal-month-cell-top">
                   <span class="cal-month-daynum">${Number(d.slice(8, 10))}</span>
                   ${canBook ? `<button type="button" class="sec" style="padding:1px 6px;font-size:0.7rem;min-height:22px;line-height:1" title="Schedule on ${d}" onclick="event.stopPropagation();act.openSlotQuickBook('${d}','09:00','12:00',null)">+</button>` : ''}
                 </div>
                 ${hols.length ? `<div style="font-size:0.67rem;font-weight:700;color:#b91c1c;background:#fef2f2;padding:2px 4px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(hols[0].label)}</div>` : ''}
-                ${dayEvents.slice(0, 3).map((ev) => `
-                  <div class="cal-month-chip st-${ev.derived_status || ev.status || 'scheduled'} ${ev.role === 'RBT' ? 'cal-role-rbt' : (ev.role === 'BCBA' ? 'cal-role-bcba' : '')}"
+                ${dayEvents.slice(0, 3).map((ev) => {
+                  const evSt = ev.derived_status || ev.status || 'scheduled';
+                  const evSigned = Boolean(ev.session && ev.session.note_status === 'signed');
+                  const evCanDrag = Boolean(canBook && !evSigned && !['completed', 'active', 'cancelled'].includes(evSt));
+                  const evSMin = calParseMin(String(ev.start || '').slice(11, 16) || '09:00');
+                  const evEMin = calParseMin(String(ev.end || '').slice(11, 16) || '12:00');
+                  const evDragAttrs = evCanDrag
+                    ? `data-appt-id="${Number(ev.id)}" data-appt-date="${esc(d)}" data-start-min="${evSMin}" data-end-min="${evEMin}" data-user-id="${Number(ev.user_id) || ''}" data-client-name="${esc(ev.client || '')}" data-series-id="${esc(ev.series_id || '')}"`
+                    : '';
+                  return `
+                  <div class="cal-month-chip st-${evSt} ${ev.role === 'RBT' ? 'cal-role-rbt' : (ev.role === 'BCBA' ? 'cal-role-bcba' : '')} ${evCanDrag ? 'is-draggable' : ''}"
+                       ${evDragAttrs}
                        onclick="event.stopPropagation();act.openAppointmentDetailModal(${ev.id})"
-                       title="${esc(ev.client)} · ${calFmtShortTime(String(ev.start).slice(11, 16))} · ${esc(ev.staff)} (${esc(ev.role)})${ev.bcba_attending ? ` · BCBA Overlap: ${esc(ev.bcba_name)} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})` : ''}">
+                       title="${esc(ev.client)} · ${calFmtShortTime(String(ev.start).slice(11, 16))} · ${esc(ev.staff)} (${esc(ev.role)})${ev.bcba_attending ? ` · BCBA Overlap: ${esc(ev.bcba_name)} (${esc(ev.bcba_attend_start)}–${esc(ev.bcba_attend_end)})` : ''}${evCanDrag ? ' · Drag to another day or click for details' : ''}">
                     ${ev.bcba_attending ? ' ' : ''}${ev.series_id ? ' ' : ''}${calFmtShortTime(String(ev.start).slice(11, 16))} ${esc(ev.client)}
-                  </div>
-                `).join('')}
+                  </div>`;
+                }).join('')}
                 ${dayEvents.length > 3 ? `<div style="font-size:0.7rem;font-weight:700;color:var(--primary);padding-left:4px">+${dayEvents.length - 3} more</div>` : ''}
                 <div class="cal-month-dots">
                   ${dayEvents.slice(0, 5).map(() => '<span class="cal-month-dot"></span>').join('')}
@@ -15408,6 +15425,7 @@ const act = {
     render();
   },
   setCalDate: (isoDate, switchMode = null) => {
+    if (Date.now() < calSuppressClickUntil) return;
     if (isoDate) scheduleSelectedDate = String(isoDate).slice(0, 10);
     if (switchMode) scheduleViewMode = switchMode;
     render();
@@ -20645,6 +20663,40 @@ function initCalendarDragAndDrop() {
 
   const updateGhost = (clientX, clientY) => {
     if (!active) return;
+
+    if (active.mode === 'month') {
+      let targetCell = active.origCol;
+      for (const cell of active.cols) {
+        const r = cell.getBoundingClientRect();
+        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+          targetCell = cell;
+          break;
+        }
+      }
+      if (!targetCell) return;
+      active.curDate = targetCell.dataset.calDate || active.origDate;
+      active.curStartMin = active.origStartMin;
+      active.curEndMin = active.origEndMin;
+
+      if (active.hoverCol !== targetCell) {
+        if (active.hoverCol) active.hoverCol.classList.remove('is-drop-target');
+        targetCell.classList.add('is-drop-target');
+        active.hoverCol = targetCell;
+      }
+
+      if (!active.ghostEl) {
+        const ghost = document.createElement('div');
+        ghost.className = 'cal-month-drag-ghost';
+        document.body.appendChild(ghost);
+        active.ghostEl = ghost;
+      }
+      active.ghostEl.style.transform = `translate3d(${Math.round(clientX + 12)}px, ${Math.round(clientY - 14)}px, 0)`;
+      const sTxt = calFmtShortTime(calFormatHHMM(active.origStartMin));
+      const eTxt = calFmtShortTime(calFormatHHMM(active.origEndMin));
+      active.ghostEl.textContent = `${active.clientName} · ${sTxt}–${eTxt} → ${formatTargetDay(active.curDate)}`;
+      return;
+    }
+
     const targetCol = findTargetCol(clientX);
     if (!targetCol) return;
     const colRect = targetCol.getBoundingClientRect();
@@ -20760,6 +20812,12 @@ function initCalendarDragAndDrop() {
     }
   };
 
+  document.addEventListener('dragstart', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.cal-event-block.is-draggable, .cal-month-chip.is-draggable')) {
+      e.preventDefault();
+    }
+  });
+
   document.addEventListener('pointerdown', (e) => {
     if (active) return;
     if (e.button !== undefined && e.button !== 0) return;
@@ -20767,7 +20825,48 @@ function initCalendarDragAndDrop() {
 
     const resizeEl = e.target.closest('.cal-ev-resize-handle');
     const blockEl = e.target.closest('.cal-event-block.is-draggable');
-    if (!blockEl) return;
+    const monthChipEl = !blockEl ? e.target.closest('.cal-month-chip.is-draggable') : null;
+    const srcEl = blockEl || monthChipEl;
+    if (!srcEl) return;
+
+    if (e.pointerType === 'mouse') e.preventDefault();
+
+    if (monthChipEl) {
+      const origCell = monthChipEl.closest('.cal-month-cell[data-cal-date]');
+      const monthGrid = monthChipEl.closest('.cal-month-grid');
+      if (!origCell || !monthGrid) return;
+      const apptId = Number(monthChipEl.dataset.apptId);
+      const origStartMin = Number(monthChipEl.dataset.startMin);
+      const origEndMin = Number(monthChipEl.dataset.endMin);
+      if (!apptId || !Number.isFinite(origStartMin) || !Number.isFinite(origEndMin)) return;
+      active = {
+        pointerId: e.pointerId,
+        mode: 'month',
+        started: false,
+        startX: e.clientX,
+        startY: e.clientY,
+        grabOffsetY: 0,
+        sourceEl: monthChipEl,
+        origCol: origCell,
+        hoverCol: null,
+        ghostEl: null,
+        cols: Array.from(monthGrid.querySelectorAll('.cal-month-cell[data-cal-date]')),
+        apptId,
+        origDate: monthChipEl.dataset.apptDate || origCell.dataset.calDate || '',
+        origStartMin,
+        origEndMin,
+        origUserId: monthChipEl.dataset.userId || '',
+        clientName: monthChipEl.dataset.clientName || 'Appointment',
+        seriesId: monthChipEl.dataset.seriesId || '',
+        curDate: monthChipEl.dataset.apptDate || origCell.dataset.calDate || '',
+        curStartMin: origStartMin,
+        curEndMin: origEndMin,
+        curStaffId: '',
+        curStaffName: '',
+        curColView: 'month'
+      };
+      return;
+    }
 
     const origCol = blockEl.closest('.cal-day-col');
     const gridBody = blockEl.closest('.cal-grid-body');
@@ -20811,11 +20910,16 @@ function initCalendarDragAndDrop() {
     if (!active || e.pointerId !== active.pointerId) return;
     const dist = Math.hypot(e.clientX - active.startX, e.clientY - active.startY);
     if (!active.started) {
-      if (dist < 6) return;
+      if (dist < 4) return;
       active.started = true;
       active.sourceEl.classList.add('is-dragging-source');
       document.body.classList.add('cal-is-dragging');
       if (active.mode === 'resize') document.body.classList.add('cal-is-resizing');
+      try {
+        if (active.sourceEl && typeof active.sourceEl.setPointerCapture === 'function') {
+          active.sourceEl.setPointerCapture(e.pointerId);
+        }
+      } catch {}
     }
     e.preventDefault();
     updateGhost(e.clientX, e.clientY);
@@ -20825,6 +20929,11 @@ function initCalendarDragAndDrop() {
     if (!active || e.pointerId !== active.pointerId) return;
     const snap = active;
     const didDrag = snap.started;
+    try {
+      if (snap.sourceEl && typeof snap.sourceEl.releasePointerCapture === 'function') {
+        snap.sourceEl.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
     cleanupVisuals();
     active = null;
     if (didDrag) {
