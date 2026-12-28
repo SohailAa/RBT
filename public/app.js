@@ -51,6 +51,8 @@ let smartGoalType = 'skill_acquisition';
 let smartGoalDomain = '';
 let smartGoalFindingId = null;
 let smartGoalFindingText = '';
+let smartGoalEditingDraftId = null;
+let smartGoalLoadedNotice = '';
 let assessmentPlannerSubTab = 'report_templates';
 let selectedAssessmentInstrumentId = 'vbmapp';
 let activeReportTemplateId = 'all';
@@ -798,10 +800,19 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
   ${assessmentPlannerSubTab === 'report_templates' ? renderAutoPopulatedReportTemplateSection(c, data, false) : ''}
 
   ${assessmentPlannerSubTab === 'smart_builder' ? `
-    <div class="card">
+    <div class="card" id="sgb_editor_card" ${smartGoalEditingDraftId ? 'style="border-color:var(--primary);box-shadow:0 0 0 2px rgba(4,120,87,0.12)"' : ''}>
+      ${smartGoalLoadedNotice ? `
+        <div style="background:var(--ok-light);border:1px solid var(--ok-border);border-radius:var(--radius-md);padding:9px 12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.81rem;color:#065f46">
+          <span><b>Editor Ready:</b> ${esc(smartGoalLoadedNotice)}</span>
+          <div style="display:flex;gap:6px">
+            ${smartGoalEditingDraftId ? `<button type="button" class="sec" style="padding:3px 9px;font-size:0.74rem" onclick="act.clearSmartGoalEditingDraft()">Start Fresh Draft</button>` : ''}
+            <button type="button" class="sec" style="padding:3px 8px;font-size:0.74rem" onclick="smartGoalLoadedNotice='';render()">Dismiss</button>
+          </div>
+        </div>
+      ` : ''}
       <div class="assess-section-head">
         <div>
-          <h3>Goal &amp; Measurement Builder</h3>
+          <h3>Goal &amp; Measurement Builder ${smartGoalEditingDraftId ? `<span class="badge p" style="margin-left:6px;vertical-align:middle">Editing Draft #${smartGoalEditingDraftId}</span>` : ''}</h3>
           <p>Draft an observable operational definition and primary/secondary measurement plan.</p>
         </div>
         ${smartGoalFindingId ? `
@@ -1055,12 +1066,21 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
              <b>Clinical Guardrail:</b> All AI-recommended definitions and measurement plans are saved as <code>draft</code> until reviewed and approved by a supervising BCBA.
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="sec" onclick="act.saveSmartGoalDraft(${c.id}, false)">
-               Save as Clinical Draft
-            </button>
+            ${smartGoalEditingDraftId ? `
+              <button type="button" class="ok" onclick="act.saveSmartGoalDraft(${c.id}, false, false)">
+                Save Changes to Draft #${smartGoalEditingDraftId}
+              </button>
+              <button type="button" class="sec" onclick="act.saveSmartGoalDraft(${c.id}, false, true)">
+                Save as New Copy
+              </button>
+            ` : `
+              <button type="button" class="sec" onclick="act.saveSmartGoalDraft(${c.id}, false, true)">
+                Save as Clinical Draft
+              </button>
+            `}
             ${canApprove ? `
-              <button type="button" class="ok" onclick="act.saveSmartGoalDraft(${c.id}, true)">
-                ✓ BCBA Approve & Activate in Client Record
+              <button type="button" class="ok" onclick="act.saveSmartGoalDraft(${c.id}, true, false)">
+                ✓ BCBA Approve &amp; Activate in Client Record
               </button>
             ` : ''}
           </div>
@@ -1076,10 +1096,13 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
           <p style="margin:2px 0 0;font-size:0.83rem;color:var(--slate-500)">Drafts awaiting BCBA sign-off and approved plans linked to ${esc(c.name)}'s clinical record.</p>
         </div>
       </div>
-      ${smartGoalDrafts.length ? smartGoalDrafts.map(d => `
-        <div style="background:#ffffff;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:14px 16px;margin-bottom:10px">
+      ${smartGoalDrafts.length ? smartGoalDrafts.map(d => {
+        const isEditingThis = Number(smartGoalEditingDraftId) === Number(d.id);
+        return `
+        <div style="background:${isEditingThis ? 'var(--ok-light)' : '#ffffff'};border:1px solid ${isEditingThis ? 'var(--primary)' : '#e4e7ec'};border-radius:var(--radius-md);padding:14px 16px;margin-bottom:10px">
           <div class="flex-between" style="flex-wrap:wrap;gap:8px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              ${isEditingThis ? '<span class="tag approved">Loaded in Editor</span>' : ''}
               <span class="tag ${d.status === 'approved' ? 'approved' : 'draft'}">${d.status === 'approved' ? `✓ Approved by ${esc(d.approved_by || 'BCBA')}` : ' Draft (Awaiting BCBA Approval)'}</span>
               <span class="badge p">${d.goal_type === 'behavior_reduction' ? ' Behavior Reduction' : ' Skill Acquisition'}</span>
               <span class="badge">${esc(d.domain || 'Clinical Goal')}</span>
@@ -1087,7 +1110,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
               ${d.secondary_measurement ? `<span class="badge">Secondary: ${esc(d.secondary_measurement)}</span>` : ''}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button type="button" class="sec" style="padding:5px 10px;font-size:0.76rem" onclick="act.loadDraftIntoSmartBuilder(${d.id}, ${c.id})">Load into Editor</button>
+              <button type="button" class="${isEditingThis ? 'ok' : 'sec'}" style="padding:5px 10px;font-size:0.76rem" onclick="act.loadDraftIntoSmartBuilder(${d.id}, ${c.id})">${isEditingThis ? 'Jump to Editor ↑' : 'Load into Editor'}</button>
               ${canApprove && d.status !== 'approved' ? `
                 <button type="button" class="ok" style="padding:5px 12px;font-size:0.76rem" onclick="act.approveSmartGoalDraft(${d.id})">✓ BCBA Approve & Activate</button>
               ` : ''}
@@ -1101,7 +1124,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
             <span><b>Mastery:</b> ${esc(d.mastery_criteria || '—')}</span>
           </div>
         </div>
-      `).join('') : '<p style="color:var(--slate-400)">No smart goal drafts saved yet.</p>'}
+      `; }).join('') : '<p style="color:var(--slate-400)">No smart goal drafts saved yet.</p>'}
     </div>
   ` : ''}
 
@@ -1679,7 +1702,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_9';
+const EBA_CLIENT_BUILD = '20261227_10';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -16747,6 +16770,7 @@ const act = {
     render();
   }),
   loadSmartGoalPreset: safe(async (cid, text, gType, dom) => {
+    smartGoalEditingDraftId = null;
     smartGoalInputText = text;
     smartGoalType = gType || 'skill_acquisition';
     smartGoalDomain = dom || '';
@@ -16757,14 +16781,25 @@ const act = {
       domain: smartGoalDomain,
       assessmentFinding: smartGoalFindingText || ''
     });
-    render();
+    smartGoalLoadedNotice = `Loaded "${String(text || '').slice(0, 72)}" into Goal & Measurement Builder.`;
+    assessmentPlannerSubTab = 'smart_builder';
+    await render();
+    const edCard = document.getElementById('sgb_editor_card');
+    if (edCard && edCard.scrollIntoView) edCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const inp = document.getElementById('sgb_refined_goal') || document.getElementById('sgb_goal_input');
+    if (inp && inp.focus) inp.focus({ preventScroll: true });
   }),
+  clearSmartGoalEditingDraft: () => {
+    smartGoalEditingDraftId = null;
+    smartGoalLoadedNotice = '';
+    render();
+  },
   clearSmartGoalFinding: () => {
     smartGoalFindingId = null;
     smartGoalFindingText = '';
     render();
   },
-  saveSmartGoalDraft: safe(async (cid, approveImmediately = false) => {
+  saveSmartGoalDraft: safe(async (cid, approveImmediately = false, forceNew = false) => {
     const raw_goal_text = val('sgb_goal_input') || smartGoalInputText || 'Clinical Target';
     const refined_goal_text = val('sgb_refined_goal') || raw_goal_text;
     const goal_type = val('sgb_goal_type') || smartGoalType || 'skill_acquisition';
@@ -16780,33 +16815,59 @@ const act = {
     const measurement_rationale = val('sgb_rationale') || '';
     const mastery_criteria = val('sgb_mastery') || '80% across 3 consecutive sessions';
     const baseline_data = val('sgb_baseline') || '20% across 3 baseline sessions';
-    const draft = await api('POST', `/api/clients/${cid}/smart-goal-drafts`, {
-      finding_id: smartGoalFindingId,
-      goal_type,
-      domain,
-      raw_goal_text,
-      refined_goal_text,
-      operational_definition,
-      onset_criteria,
-      offset_criteria,
-      episode_rule,
-      examples,
-      non_examples,
-      primary_measurement,
-      secondary_measurement,
-      measurement_rationale,
-      data_fields: (smartGoalAnalysis && smartGoalAnalysis.dataCollectionPlan && smartGoalAnalysis.dataCollectionPlan.dataFields) || [],
-      calculation_formula: (smartGoalAnalysis && smartGoalAnalysis.dataCollectionPlan && smartGoalAnalysis.dataCollectionPlan.calculationFormula) || '',
-      mastery_criteria,
-      baseline_data,
-      sample_table: (smartGoalAnalysis && smartGoalAnalysis.dataCollectionPlan && smartGoalAnalysis.dataCollectionPlan.sampleRows) || [],
-      clarifying_questions: (smartGoalAnalysis && smartGoalAnalysis.qualityCheck && smartGoalAnalysis.qualityCheck.clarifyingQuestions) || []
-    });
-    if (approveImmediately) {
-      await api('POST', `/api/smart-goal-drafts/${draft.id}/approve`, {});
+
+    let draftIdToUse = null;
+    if (smartGoalEditingDraftId && !forceNew) {
+      const updated = await api('PUT', `/api/smart-goal-drafts/${smartGoalEditingDraftId}`, {
+        refined_goal_text,
+        domain,
+        operational_definition,
+        onset_criteria,
+        offset_criteria,
+        episode_rule,
+        examples,
+        non_examples,
+        primary_measurement,
+        secondary_measurement,
+        measurement_rationale,
+        mastery_criteria,
+        baseline_data
+      });
+      draftIdToUse = (updated && updated.id) || smartGoalEditingDraftId;
+    } else {
+      const draft = await api('POST', `/api/clients/${cid}/smart-goal-drafts`, {
+        finding_id: smartGoalFindingId,
+        goal_type,
+        domain,
+        raw_goal_text,
+        refined_goal_text,
+        operational_definition,
+        onset_criteria,
+        offset_criteria,
+        episode_rule,
+        examples,
+        non_examples,
+        primary_measurement,
+        secondary_measurement,
+        measurement_rationale,
+        data_fields: (smartGoalAnalysis && smartGoalAnalysis.dataCollectionPlan && smartGoalAnalysis.dataCollectionPlan.dataFields) || [],
+        calculation_formula: (smartGoalAnalysis && smartGoalAnalysis.dataCollectionPlan && smartGoalAnalysis.dataCollectionPlan.calculationFormula) || '',
+        mastery_criteria,
+        baseline_data,
+        sample_table: (smartGoalAnalysis && smartGoalAnalysis.dataCollectionPlan && smartGoalAnalysis.dataCollectionPlan.sampleRows) || [],
+        clarifying_questions: (smartGoalAnalysis && smartGoalAnalysis.qualityCheck && smartGoalAnalysis.qualityCheck.clarifyingQuestions) || []
+      });
+      draftIdToUse = draft && draft.id;
+      smartGoalEditingDraftId = draftIdToUse || null;
+    }
+
+    if (approveImmediately && draftIdToUse) {
+      await api('POST', `/api/smart-goal-drafts/${draftIdToUse}/approve`, {});
+      smartGoalLoadedNotice = `✓ Approved & activated "${refined_goal_text}" in client record.`;
       alert(`✓ BCBA Approved & Activated "${refined_goal_text}" in Client Record!`);
     } else {
-      alert(` Saved "${refined_goal_text}" as a Clinical Draft (awaiting BCBA approval).`);
+      smartGoalLoadedNotice = `✓ Saved Draft #${draftIdToUse}: "${refined_goal_text}".`;
+      alert(`✓ Saved "${refined_goal_text}" (Draft #${draftIdToUse}).`);
     }
     render();
   }),
@@ -16816,10 +16877,21 @@ const act = {
     render();
   }),
   loadDraftIntoSmartBuilder: safe(async (draftId, cid) => {
-    const cData = await api('GET', `/api/clients/${cid}`);
-    const d = (cData.smartGoalDrafts || []).find(x => Number(x.id) === Number(draftId));
-    if (!d) return;
-    smartGoalInputText = d.raw_goal_text || d.refined_goal_text;
+    let d = null;
+    try {
+      const cData = await api('GET', `/api/clients/${cid}`);
+      d = (cData.smartGoalDrafts || []).find((x) => Number(x.id) === Number(draftId));
+    } catch {}
+    if (!d) {
+      const aData = await api('GET', `/api/clients/${cid}/assessments`);
+      d = (aData.smartGoalDrafts || []).find((x) => Number(x.id) === Number(draftId));
+    }
+    if (!d) {
+      alert('Could not locate that saved draft. Please refresh and try again.');
+      return;
+    }
+    smartGoalEditingDraftId = Number(d.id);
+    smartGoalInputText = d.raw_goal_text || d.refined_goal_text || '';
     smartGoalType = d.goal_type || 'skill_acquisition';
     smartGoalDomain = d.domain || '';
     smartGoalFindingId = d.finding_id || null;
@@ -16835,6 +16907,12 @@ const act = {
       smartGoalAnalysis.operationalDefinition.onsetCriteria = d.onset_criteria || smartGoalAnalysis.operationalDefinition.onsetCriteria;
       smartGoalAnalysis.operationalDefinition.offsetCriteria = d.offset_criteria || smartGoalAnalysis.operationalDefinition.offsetCriteria;
       smartGoalAnalysis.operationalDefinition.episodeRule = d.episode_rule || smartGoalAnalysis.operationalDefinition.episodeRule;
+      if (d.examples) {
+        smartGoalAnalysis.operationalDefinition.examples = String(d.examples).split(';').map((s) => s.trim()).filter(Boolean);
+      }
+      if (d.non_examples) {
+        smartGoalAnalysis.operationalDefinition.nonExamples = String(d.non_examples).split(';').map((s) => s.trim()).filter(Boolean);
+      }
     }
     if (smartGoalAnalysis.measurementPlan) {
       smartGoalAnalysis.measurementPlan.primaryKey = d.primary_measurement || smartGoalAnalysis.measurementPlan.primaryKey;
@@ -16845,8 +16923,13 @@ const act = {
       smartGoalAnalysis.masteryRecommendation.suggestedCriterion = d.mastery_criteria || smartGoalAnalysis.masteryRecommendation.suggestedCriterion;
       smartGoalAnalysis.masteryRecommendation.suggestedBaseline = d.baseline_data || smartGoalAnalysis.masteryRecommendation.suggestedBaseline;
     }
+    smartGoalLoadedNotice = `Loaded Draft #${d.id} ("${String(d.refined_goal_text || d.raw_goal_text || '').slice(0, 72)}") into the editor below.`;
     assessmentPlannerSubTab = 'smart_builder';
-    render();
+    await render();
+    const edCard = document.getElementById('sgb_editor_card');
+    if (edCard && edCard.scrollIntoView) edCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const inp = document.getElementById('sgb_refined_goal') || document.getElementById('sgb_goal_input');
+    if (inp && inp.focus) inp.focus({ preventScroll: true });
   }),
   selectFindingInstrument: (instId) => {
     selectedAssessmentInstrumentId = instId;
@@ -18152,6 +18235,10 @@ const act = {
   }),
   selectAssessmentCenterClient: (cid) => {
     assessmentCenterClientId = Number(cid) || 1;
+    smartGoalEditingDraftId = null;
+    smartGoalAnalysis = null;
+    smartGoalInputText = '';
+    smartGoalLoadedNotice = '';
     render();
   },
   copyReport: () => {
