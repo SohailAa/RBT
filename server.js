@@ -2427,13 +2427,27 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261227_14';
+const EBA_SERVER_BUILD = '20261227_15';
+const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
   if (!u || u.role === 'PARENT') return [];
-  const openRows = all('SELECT * FROM sessions ORDER BY id DESC').filter((s) => !s.end && canSeeClient(u, s.client_id));
+  const nowMs = Date.now();
+  const openRows = all('SELECT * FROM sessions ORDER BY id DESC').filter((s) => {
+    if (!s || s.end) return false;
+    if (!canSeeClient(u, s.client_id)) return false;
+    // RBTs only see their own active therapy sessions (never another clinician's open session)
+    if (u.role === 'RBT' && Number(s.user_id) !== Number(u.id)) return false;
+    // Exclude abandoned/stale sessions older than 18 hours from the live-session resume banner
+    if (s.start) {
+      const startMs = new Date(s.start).getTime();
+      if (Number.isFinite(startMs) && (nowMs - startMs) > MAX_ACTIVE_SESSION_BANNER_AGE_MS) return false;
+    }
+    return true;
+  });
   const mapped = openRows.map((s) => {
     const cl = get('SELECT id,name FROM clients WHERE id=?', s.client_id);
+    if (!cl) return null;
     const stf = get('SELECT id,name FROM users WHERE id=?', s.user_id);
     const ap = s.appointment_id ? get('SELECT id,setting FROM appointments WHERE id=?', s.appointment_id) : null;
     const ownedByMe = Number(s.user_id) === Number(u.id);
@@ -2441,7 +2455,7 @@ function listOpenSessionsForUser(u) {
       id: Number(s.id),
       appointment_id: Number(s.appointment_id) || 0,
       client_id: Number(s.client_id),
-      client_name: cl ? cl.name : 'Client',
+      client_name: cl.name,
       user_id: Number(s.user_id) || 0,
       staff_name: stf ? stf.name : '',
       setting: (ap && ap.setting) || 'Clinic',
@@ -2451,12 +2465,19 @@ function listOpenSessionsForUser(u) {
       total_pause_sec: Number(s.total_pause_sec) || 0,
       owned_by_me: ownedByMe
     };
-  });
+  }).filter(Boolean);
   mapped.sort((a, b) => {
     if (a.owned_by_me !== b.owned_by_me) return a.owned_by_me ? -1 : 1;
     return String(b.start || '').localeCompare(String(a.start || ''));
   });
   return mapped;
+}
+
+function listSidebarClientsForUser(u) {
+  if (!u) return [];
+  return all('SELECT id,name FROM clients ORDER BY id')
+    .filter((c) => c && canSeeClient(u, c.id))
+    .map((c) => ({ id: Number(c.id), name: String(c.name || 'Client') }));
 }
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
@@ -3242,6 +3263,7 @@ route('GET', '/api/me', (u) => {
     demoMode: DEMO_MODE,
     firebase_uid: u.firebase_uid || '',
     active_sessions: listOpenSessionsForUser(u),
+    sidebar_clients: listSidebarClientsForUser(u),
     firebase: FB.getFirebaseStatus(db)
   };
 });
@@ -6048,6 +6070,64 @@ route('POST', '/api/clients/:id/progress-report-template/populate', (u, b, p) =>
     })
   };
 });
+route('DELETE', '/api/clients/:id', (u, _b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cid = +p.id;
+  if (!cid) bad(400, 'Invalid client ID');
+  const c = get('SELECT * FROM clients WHERE id=?', cid);
+  if (!c) bad(404, 'Client not found');
+  clientOr403(u, cid);
+
+  // Cascade delete all client-linked clinical, scheduling & billing records (recording tombstones in MemoryDB for Firestore sync)
+  const clientSessions = all('SELECT id FROM sessions WHERE client_id=?', cid);
+  clientSessions.forEach((s) => run('DELETE FROM trials WHERE session_id=?', s.id));
+  const clientGoals = all('SELECT id FROM goals WHERE client_id=?', cid);
+  clientGoals.forEach((g) => run('DELETE FROM trials WHERE goal_id=?', g.id));
+
+  const childTables = [
+    'assignments',
+    'goals',
+    'plans',
+    'stories',
+    'authorizations',
+    'appointments',
+    'sessions',
+    'abc_logs',
+    'supervision_logs',
+    'behavior_programs',
+    'behavior_events',
+    'session_events',
+    'task_analyses',
+    'fidelity_ioa_logs',
+    'client_assessments',
+    'assessment_findings',
+    'smart_goal_drafts',
+    'reauth_reports'
+  ];
+  childTables.forEach((tbl) => {
+    run(`DELETE FROM ${tbl} WHERE client_id=?`, cid);
+  });
+  run('DELETE FROM clients WHERE id=?', cid);
+
+  // Strip schedule update notifications tied to the removed client
+  const uClinic = getUserClinicId(u);
+  const cfg = getScheduleConfig(uClinic);
+  if (Array.isArray(cfg.notifications)) {
+    const before = cfg.notifications.length;
+    cfg.notifications = cfg.notifications.filter((n) => Number(n && n.client_id) !== cid);
+    if (cfg.notifications.length !== before) saveScheduleConfig(cfg, uClinic);
+  }
+
+  logAudit(u, {
+    client_id: cid,
+    entity_type: 'client',
+    entity_id: cid,
+    action: 'DELETE_CLIENT',
+    details: `Deleted client #${cid} (${c.name}) and cascaded linked records`
+  });
+  return { deleted: true, id: cid, name: c.name };
+});
+
 route('PUT', '/api/clients/:id', (u, b, p) => {
   need(u, 'BCBA');
   clientOr403(u, +p.id);

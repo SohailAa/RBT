@@ -3436,6 +3436,74 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Schedule Instant Auto-Filtering, Enter-Key Support & Zero Block-Scoped Inline Handlers: Verified across all 20k lines of public/app.js');
   }
 
+  // M. Safe Client Deletion with Cascade Tombstones & Active Session Banner Ownership/Staleness Guard
+  {
+    const tempClientRes = await b('POST', '/api/clients', {
+      name: 'Temp Synthetic Client',
+      dob: '2020-04-10',
+      diagnosis: 'Autism Spectrum Disorder',
+      guardian: 'Synthetic Guardian'
+    });
+    const tempCid = tempClientRes.j && tempClientRes.j.id;
+    const tempGoal = await b('POST', `/api/clients/${tempCid}/goals`, {
+      title: 'Temp Synthetic Target',
+      domain: 'Communication / Manding',
+      baseline: 20,
+      target: 80
+    });
+    const tempAppt = await b('POST', '/api/appointments', {
+      client_id: tempCid,
+      user_id: 2,
+      date: '2027-11-05',
+      start_time: '09:00',
+      end_time: '10:00',
+      setting: 'Clinic'
+    });
+    // Start a BCBA-owned session on Temp Client -> RBT should NOT see another clinician's open session in /api/sessions/active
+    const bcbaOpenSess = await b('POST', `/api/appointments/${tempAppt.j.id}/start`, { client_id: tempCid, setting: 'Clinic' });
+    const rActiveWithBcba = await r('GET', '/api/sessions/active');
+    const rbtHidesBcbaSess = !((rActiveWithBcba.j && rActiveWithBcba.j.sessions) || []).some((s) => Number(s.id) === Number(bcbaOpenSess.j.id));
+
+    // RBAC on DELETE /api/clients/:id: RBT (403), Parent (403), Clinic #2 BCBA (403), Clinic #1 BCBA (200)
+    const rDelClient = await r('DELETE', `/api/clients/${tempCid}`);
+    const pDelClient = await p('DELETE', `/api/clients/${tempCid}`);
+    const c2DelClient = await bcba2('DELETE', `/api/clients/${tempCid}`);
+    const bDelClient = await b('DELETE', `/api/clients/${tempCid}`);
+    const afterClients = await b('GET', '/api/clients');
+    const afterClient404 = await b('GET', `/api/clients/${tempCid}`);
+    const afterActive = await b('GET', '/api/sessions/active');
+    const removedCleanly = !((afterClients.j || []).some((c) => Number(c.id) === Number(tempCid))) &&
+      afterClient404.s === 404 &&
+      !((afterActive.j && afterActive.j.sessions) || []).some((s) => Number(s.client_id) === Number(tempCid));
+
+    // Verify MemoryDB tombstone cascade permanently suppresses deleted client & child rows across cold-start merges
+    const { MemoryDB } = require('./lib/db');
+    const mdb = new MemoryDB();
+    mdb.prepare('INSERT INTO clients(name) VALUES(?)').run('Seeded Demo');
+    mdb.prepare('INSERT INTO goals(client_id,title) VALUES(?,?)').run(1, 'Demo Goal');
+    mdb.prepare('INSERT INTO assignments(client_id,user_id) VALUES(?,?)').run(1, 2);
+    mdb.prepare('DELETE FROM clients WHERE id=?').run(1);
+    const tombSnap = mdb.exportSnapshot();
+    const coldMdb = new MemoryDB();
+    coldMdb.prepare('INSERT INTO clients(name) VALUES(?)').run('Seeded Demo');
+    coldMdb.prepare('INSERT INTO goals(client_id,title) VALUES(?,?)').run(1, 'Demo Goal');
+    coldMdb.prepare('INSERT INTO assignments(client_id,user_id) VALUES(?,?)').run(1, 2);
+    coldMdb.mergeSnapshot(tombSnap);
+    const coldZeroZombies = coldMdb.prepare('SELECT * FROM clients').all().length === 0 &&
+      coldMdb.prepare('SELECT * FROM goals').all().length === 0 &&
+      coldMdb.prepare('SELECT * FROM assignments').all().length === 0;
+
+    const appTxt7 = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    ok(tempClientRes.s === 200 && tempGoal.s === 200 && tempAppt.s === 200 &&
+       rbtHidesBcbaSess &&
+       rDelClient.s === 403 && pDelClient.s === 403 && c2DelClient.s === 403 &&
+       bDelClient.s === 200 && bDelClient.j && bDelClient.j.deleted === true &&
+       removedCleanly && coldZeroZombies &&
+       appTxt7.includes('let knownSidebarClients = [];') &&
+       appTxt7.includes('deleteClient: safe'),
+       'Client Deletion with Cold-Start Tombstone Cascade & RBT Own-Session Banner Scope: Verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

@@ -2168,12 +2168,9 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_14';
+const EBA_CLIENT_BUILD = '20261227_15';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
-let knownSidebarClients = [
-  { id: 1, name: 'Eleanor Carter' },
-  { id: 2, name: 'Leon Patel' }
-];
+let knownSidebarClients = [];
 
 function isClientVaultAllowed() {
   return Boolean(publicAppConfig && publicAppConfig.allowClientVault !== false && !publicAppConfig.productionMode);
@@ -2186,13 +2183,13 @@ function clearClientPhiStorage() {
   }
 }
 
-function updateSidebarClientsFromList(clientsList) {
-  if (!Array.isArray(clientsList) || !clientsList.length) return;
+function updateSidebarClientsFromList(clientsList, replaceAll = true) {
+  if (!Array.isArray(clientsList)) return;
   const map = new Map();
   clientsList.forEach((c) => {
     if (c && c.id && c.name) map.set(Number(c.id), { id: Number(c.id), name: String(c.name) });
   });
-  if (map.size > 0) {
+  if (replaceAll || map.size > 0) {
     knownSidebarClients = Array.from(map.values()).sort((a, b) => a.id - b.id);
   }
 }
@@ -2400,6 +2397,9 @@ function syncActiveRunningSessionsFromMe(userObj) {
     activeRunningSessions = userObj.active_sessions.filter((s) => s && s.id);
   } else if (!userObj) {
     activeRunningSessions = [];
+  }
+  if (userObj && Array.isArray(userObj.sidebar_clients)) {
+    updateSidebarClientsFromList(userObj.sidebar_clients, true);
   }
 }
 function upsertActiveRunningSession(sessObj) {
@@ -4212,6 +4212,9 @@ async function clientsView() {
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openClientBillingModal(${c.id})">Billing Snapshot</button>
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-Auth Report</button>
           <button class="ok" style="padding:7px 14px;font-size:0.82rem" onclick="go('client', ${c.id})">Open Full 360 Record →</button>
+          ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
+            <button class="sec" style="padding:7px 11px;font-size:0.78rem;color:#991b1b;border-color:#fecaca" onclick="act.deleteClient(${c.id}, ${escJsonAttr(c.name)})" title="Permanently delete client record">Delete</button>
+          ` : ''}
         </div>
       </div>
 
@@ -19442,6 +19445,18 @@ const act = {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   },
+  deleteClient: safe(async (cid, name = 'this client') => {
+    if (!me || !['BCBA', 'OWNER', 'ADMIN'].includes(me.role)) return;
+    if (!confirm(`Permanently delete "${name}" and all linked goals, sessions, schedules, and reports?\n\nThis action cannot be undone.`)) return;
+    await api('DELETE', `/api/clients/${cid}`);
+    knownSidebarClients = knownSidebarClients.filter((cl) => Number(cl.id) !== Number(cid));
+    activeRunningSessions = activeRunningSessions.filter((s) => Number(s.client_id) !== Number(cid));
+    if (Number(assessmentCenterClientId) === Number(cid)) {
+      assessmentCenterClientId = knownSidebarClients[0] ? knownSidebarClients[0].id : 0;
+    }
+    if (location.hash === `#client/${cid}`) go('clients');
+    else render();
+  }),
   setScheduleStaffFilter: (staffVal) => {
     scheduleStaffFilter = staffVal || 'ALL';
     render();
@@ -20173,7 +20188,12 @@ window.addEventListener('keydown', (e) => {
 
 async function assessmentCenterView(id) {
   const clients = await api('GET', '/api/clients');
-  const cid = Number(id) || assessmentCenterClientId || (clients[0] && clients[0].id) || 1;
+  if (!Array.isArray(clients) || !clients.length) {
+    return `<div class="card"><h3>No Active Clients</h3><p style="color:var(--slate-500)">Add a client in the Clients Directory to begin assessments and goal planning.</p><button class="ok" onclick="go('clients')">Go to Clients →</button></div>`;
+  }
+  const reqId = Number(id) || Number(assessmentCenterClientId);
+  const validClient = clients.find((cl) => Number(cl.id) === reqId) || clients[0];
+  const cid = validClient.id;
   assessmentCenterClientId = cid;
   const data = await api('GET', `/api/clients/${cid}`);
   const c = data.client;
