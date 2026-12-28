@@ -2427,7 +2427,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261227_13';
+const EBA_SERVER_BUILD = '20261227_14';
 
 function listOpenSessionsForUser(u) {
   if (!u || u.role === 'PARENT') return [];
@@ -8619,7 +8619,8 @@ route('GET', '/api/appointments/:id/details', (u, b, p) => {
 });
 
 route('POST', '/api/appointments', (u, b) => {
-  need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
+  // RBTs have read-only schedule access; only BCBAs, Practice Owners, and Administrators may book or modify schedules
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
   const today = new Date().toISOString().slice(0, 10);
   const rawDate = (b.date && String(b.date).slice(0, 10)) || (b.start && String(b.start).slice(0, 10)) || today;
   const rawStartTime = (b.start_time && String(b.start_time).slice(0, 5)) || (b.start && String(b.start).includes('T') ? String(b.start).split('T')[1].slice(0, 5) : '09:00');
@@ -8889,7 +8890,8 @@ route('POST', '/api/schedule/recurring', (u, b) => {
 });
 
 route('PUT', '/api/appointments/:id', (u, b, p) => {
-  need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
+  // RBTs cannot modify or reschedule appointments; only BCBAs, Practice Owners, and Administrators may edit schedules
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
   const ex = get('SELECT * FROM appointments WHERE id=?', +p.id);
   if (!ex) bad(404, 'Appointment not found');
   clientOr403(u, ex.client_id);
@@ -9057,7 +9059,8 @@ route('POST', '/api/appointments/:id/extend', (u, b, p) => {
 });
 
 route('DELETE', '/api/appointments/:id', (u, b, p, ctx) => {
-  need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
+  // RBTs cannot remove or cancel appointments; only BCBAs, Practice Owners, and Administrators may delete scheduled items
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
   const ex = get('SELECT * FROM appointments WHERE id=?', +p.id);
   if (!ex) return { deleted: true, deleted_count: 0 };
   clientOr403(u, ex.client_id);
@@ -9480,6 +9483,8 @@ route('DELETE', '/api/schedule/holidays/:id', (u, b, p) => {
 });
 
 route('POST', '/api/schedule/notifications/read', (u, b) => {
+  // RBTs cannot dismiss or clear schedule update notices; only BCBAs, Practice Owners, and Administrators may dismiss them
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
   const uClinic = getUserClinicId(u);
   const cfg = getScheduleConfig(uClinic);
   const targetId = b && b.id ? String(b.id) : null;

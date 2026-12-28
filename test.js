@@ -1384,9 +1384,17 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      atomicProxyGetSession.j.data.behaviorPrograms.some((bp) => bp.name === 'Elopement from Tabletop'),
      'Cold-Start Persistence: Atomic merge + proxyUrl GET restores session, client (Leon Shinavier), and target behaviors on a cold instance in a single request');
 
-  // Verify RBT can schedule a calendar session with date/start_time/end_time and start_now: true
-  const rbtCalSched = await r('POST', '/api/appointments', {
+  // Verify BCBA can schedule a calendar session with date/start_time/end_time and start_now: true (and RBT is blocked 403)
+  const rbtCalSchedBlocked = await r('POST', '/api/appointments', {
     client_id: shinavierCid,
+    date: '2026-11-25',
+    start_time: '09:00',
+    end_time: '12:00',
+    setting: 'Clinic'
+  });
+  const rbtCalSched = await b('POST', '/api/appointments', {
+    client_id: shinavierCid,
+    user_id: 2,
     client_name: 'Leon Shinavier',
     date: '2026-11-25',
     start_time: '09:00',
@@ -1394,11 +1402,12 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     setting: 'Clinic',
     start_now: true
   });
-  ok(rbtCalSched.s === 200 &&
+  ok(rbtCalSchedBlocked.s === 403 &&
+     rbtCalSched.s === 200 &&
      rbtCalSched.j.start === '2026-11-25T09:00' &&
      rbtCalSched.j.end === '2026-11-25T12:00' &&
      rbtCalSched.j.session_id > 0,
-     'Calendar Session Creation: RBT/BCBA can schedule a client session for a calendar date and optionally start the live session immediately');
+     'Calendar Session Creation: BCBA can schedule a client session for a calendar date and optionally start it immediately, while RBT is blocked (403)');
 
   // Verify self-healing fallback when POST /api/appointments/:id/start is called on a cold instance without vault
   const selfHealStart = await r('POST', '/api/appointments/999/start', {
@@ -1790,8 +1799,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      'HIPAA Caregiver Share Hardening: Shared story links expire automatically, enforce optional PIN lock, and set no-referrer + noindex headers');
 
   // 8. Session Dashboard KPI Spec, Reliable End Session, Pause Active-Time Exclusion, Token Audit & Mobile-First UI
-  const kpiAppt = await r('POST', '/api/appointments', {
+  const kpiAppt = await b('POST', '/api/appointments', {
     client_id: 2,
+    user_id: 2,
     date: '2026-12-02',
     start_time: '10:00',
     end_time: '11:30',
@@ -1887,8 +1897,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      'End Session Reliability, Completed Summary KPIs & Mobile-First Spec: Ending closes active pauses, returns inline session_view, carries KPIs into /api/notes, and enforces mobile-first palette & safe-area layout');
 
   // 9. App-Wide Phone + Web Responsive Tables & Accurate Missing Session Notes Filter
-  const unendedAppt = await r('POST', '/api/appointments', {
+  const unendedAppt = await b('POST', '/api/appointments', {
     client_id: 1,
+    user_id: 2,
     date: '2026-12-02',
     start_time: '13:00',
     end_time: '14:00',
@@ -1993,16 +2004,22 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     skip_conflicts: true
   });
   const rbtBundleNotif = await r('GET', '/api/schedule/bundle');
-  const markReadRes = await r('POST', '/api/schedule/notifications/read', {});
-  const rbtBundleAfterRead = await r('GET', '/api/schedule/bundle');
+  // RBTs cannot dismiss schedule updates (403); unread notifications remain visible to RBT
+  const rbtDismissBlocked = await r('POST', '/api/schedule/notifications/read', {});
+  const rbtBundleStillHasNotif = await r('GET', '/api/schedule/bundle');
+  // BCBA/Admin CAN dismiss their own schedule update notices
+  const bcbaMarkReadRes = await b('POST', '/api/schedule/notifications/read', {});
+  const bcbaBundleAfterRead = await b('GET', '/api/schedule/bundle');
   ok(pubRes.s === 200 &&
      pubRes.j.created_count === 4 &&
      pubRes.j.skipped_count === 5 &&
      Boolean(pubRes.j.series_id) &&
      (rbtBundleNotif.j.notifications || []).some((n) => n.series_id === pubRes.j.series_id) &&
-     markReadRes.s === 200 &&
-     (rbtBundleAfterRead.j.notifications || []).length === 0,
-     'Recurring Series Publish & Notifications: Publishes 4 clean sessions, skips 5 exceptions, notifies RBT, and supports read dismissal');
+     rbtDismissBlocked.s === 403 &&
+     (rbtBundleStillHasNotif.j.notifications || []).some((n) => n.series_id === pubRes.j.series_id) &&
+     bcbaMarkReadRes.s === 200 &&
+     (bcbaBundleAfterRead.j.notifications || []).length === 0,
+     'Recurring Series Publish & Notifications: Publishes 4 clean sessions, notifies RBT, blocks RBT from dismissing schedule updates (403), and lets BCBA mark read');
 
   // Clickable Appointment Details modal payload (Client profile, goals, BIP, auth, series summary)
   const firstSeriesApptId = pubRes.j.created[0].id;
@@ -2156,22 +2173,30 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      rbtAppts.some((a) => a.address && a.address.length > 5 && a.meeting_point && a.meeting_point.length > 5),
      'RBT Schedule Bundle returns client name, setting, address, location_detail, and meeting_point for assigned appointments');
 
-  // Appointment creation inherits client defaults when address/meeting_point are omitted
-  const inheritedAppt = await r('POST', '/api/appointments', {
+  // Appointment creation by BCBA inherits client defaults when address/meeting_point are omitted (RBT blocked 403)
+  const rbtCreateBlocked = await r('POST', '/api/appointments', {
     client_id: 1,
     user_id: 2,
     start: '2027-08-10T09:00',
     end: '2027-08-10T11:00',
     setting: 'Home'
   });
-  ok(inheritedAppt.s === 200 &&
+  const inheritedAppt = await b('POST', '/api/appointments', {
+    client_id: 1,
+    user_id: 2,
+    start: '2027-08-10T09:00',
+    end: '2027-08-10T11:00',
+    setting: 'Home'
+  });
+  ok(rbtCreateBlocked.s === 403 &&
+     inheritedAppt.s === 200 &&
      inheritedAppt.j.client === 'Eleanor' &&
      inheritedAppt.j.address.includes('Maple Grove') &&
      inheritedAppt.j.meeting_point.length > 5,
-     'POST /api/appointments inherits client default address and meeting_point when omitted');
+     'POST /api/appointments blocks RBTs (403) and inherits client default address and meeting_point when BCBA books');
 
-  // Appointment creation with custom address, location_detail & meeting_point + RBT update + RBT deletion
-  const customAppt = await r('POST', '/api/appointments', {
+  // Appointment creation with custom address, location_detail & meeting_point; RBT can view details (200) but CANNOT edit (403) or delete (403)
+  const customAppt = await b('POST', '/api/appointments', {
     client_id: 1,
     user_id: 2,
     start: '2027-08-11T13:00',
@@ -2188,46 +2213,56 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      customDet.j.appointment.location_detail === 'Springfield Public Library — Children Wing' &&
      customDet.j.appointment.address === '326 S 7th St, Springfield, IL 62701' &&
      customDet.j.appointment.meeting_point === 'Meet caregiver by the west entrance benches',
-     'Custom appointment location_detail, address, and meeting_point persist and return in GET /api/appointments/:id/details');
+     'Custom appointment location_detail, address, and meeting_point persist and return read-only in GET /api/appointments/:id/details for RBT');
 
-  const rbtLocPut = await r('PUT', `/api/appointments/${customAppt.j.id}`, {
+  const rbtLocPutBlocked = await r('PUT', `/api/appointments/${customAppt.j.id}`, {
     setting: 'Community',
     location_detail: 'Springfield Public Library — Study Room B',
     address: '326 S 7th St, Springfield, IL 62701',
     meeting_point: 'Check in at 2nd floor youth desk'
   });
-  ok(rbtLocPut.s === 200 &&
-     rbtLocPut.j.location_detail === 'Springfield Public Library — Study Room B' &&
-     rbtLocPut.j.meeting_point === 'Check in at 2nd floor youth desk',
-     'RBT can update appointment location_detail, address, and meeting_point via PUT /api/appointments/:id');
+  const bcbaLocPut = await b('PUT', `/api/appointments/${customAppt.j.id}`, {
+    setting: 'Community',
+    location_detail: 'Springfield Public Library — Study Room B',
+    address: '326 S 7th St, Springfield, IL 62701',
+    meeting_point: 'Check in at 2nd floor youth desk'
+  });
+  ok(rbtLocPutBlocked.s === 403 &&
+     bcbaLocPut.s === 200 &&
+     bcbaLocPut.j.location_detail === 'Springfield Public Library — Study Room B' &&
+     bcbaLocPut.j.meeting_point === 'Check in at 2nd floor youth desk',
+     'PUT /api/appointments/:id blocks RBT schedule edits (403) while allowing BCBA/Admin updates');
 
-  // RBT can delete appointments directly from schedule
-  const rbtDelCustom = await r('DELETE', `/api/appointments/${customAppt.j.id}?scope=single`);
-  const rbtDelInherited = await r('DELETE', `/api/appointments/${inheritedAppt.j.id}?scope=single`);
+  // RBT cannot delete appointments (403); BCBA/Admin can delete unlocked appointments (200)
+  const rbtDelBlocked = await r('DELETE', `/api/appointments/${customAppt.j.id}?scope=single`);
+  const bcbaDelCustom = await b('DELETE', `/api/appointments/${customAppt.j.id}?scope=single`);
+  const bcbaDelInherited = await b('DELETE', `/api/appointments/${inheritedAppt.j.id}?scope=single`);
   const schedAfterDel = await r('GET', '/api/schedule');
-  ok(rbtDelCustom.s === 200 &&
-     rbtDelCustom.j.deleted === true &&
-     rbtDelCustom.j.deleted_count === 1 &&
-     rbtDelInherited.s === 200 &&
+  ok(rbtDelBlocked.s === 403 &&
+     bcbaDelCustom.s === 200 &&
+     bcbaDelCustom.j.deleted === true &&
+     bcbaDelCustom.j.deleted_count === 1 &&
+     bcbaDelInherited.s === 200 &&
      !(schedAfterDel.j || []).some((a) => Number(a.id) === Number(customAppt.j.id) || Number(a.id) === Number(inheritedAppt.j.id)),
-     'RBT can delete appointments on the schedule via DELETE /api/appointments/:id and deleted appointments are removed');
+     'DELETE /api/appointments/:id blocks RBTs (403) while allowing BCBA/Admin to remove unlocked appointments');
 
-  // Signed-session safeguard: deleting an appointment linked to a BCBA-signed billable session is blocked (HTTP 400)
-  const signedDelAttempt = await r('DELETE', `/api/appointments/${apptRes.j.id}?scope=single`);
+  // Signed-session safeguard: even BCBA cannot delete an appointment linked to a BCBA-signed billable session (HTTP 400)
+  const signedDelAttempt = await b('DELETE', `/api/appointments/${apptRes.j.id}?scope=single`);
   ok(signedDelAttempt.s === 400,
      'DELETE /api/appointments/:id protects BCBA-signed billable sessions from accidental deletion (HTTP 400)');
 
-  // Frontend checks: RBT default route is schedule, My Schedule is first in NAV.RBT, and schedule UI includes location/address/meeting point + delete controls
+  // Frontend checks: RBT default route is schedule, My Schedule is first in NAV.RBT, schedule UI is read-only for RBTs (no dismiss/edit/book/delete)
   const rbtNavMatch = latestAppJsText.match(/RBT:\s*\[\s*\['([^']+)'/);
   ok(latestAppJsText.includes("if (role === 'RBT') return 'schedule';") &&
      rbtNavMatch && rbtNavMatch[1] === 'schedule' &&
-     latestAppJsText.includes('quickDeleteAppointment') &&
-     latestAppJsText.includes('saveRbtAppointmentDetails') &&
+     latestAppJsText.includes("const canBook = ['BCBA', 'OWNER', 'ADMIN'].includes(me.role);") &&
+     latestAppJsText.includes('Read-Only · Managed by BCBA / Admin') &&
+     latestAppJsText.includes('Read-Only Schedule Access:') &&
      latestAppJsText.includes('Meeting Point:') &&
      latestAppJsText.includes('Directions') &&
      latestStyleCssText.includes('.cal-ev-del') &&
      latestStyleCssText.includes('.cal-agenda-loc'),
-     'Frontend defaults RBT login to #schedule, puts My Schedule first in NAV.RBT, displays client/location/address/meeting point, and exposes schedule delete buttons');
+     'Frontend defaults RBT login to #schedule, puts My Schedule first in NAV.RBT, displays client/location/address/meeting point, and keeps schedule + updates strictly read-only for RBTs');
 
   // 13. Sequential Inter-Client Drive-Time Compensation (Strict <=60m Rule, Role Scoping, RBT Read-Only Self-View, Overrides & Multi-Tenant Isolation)
   const oDt = await login('owner@eba.test');

@@ -2168,7 +2168,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_13';
+const EBA_CLIENT_BUILD = '20261227_14';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3717,6 +3717,7 @@ function renderRbtKpi(d) {
   const completedCount = tasks.filter((t) => t.status === 'Completed').length;
   const inProgressCount = tasks.filter((t) => t.status === 'In Session').length;
   const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`;
+  const canManageRbtSched = Boolean(me && ['BCBA', 'OWNER', 'ADMIN'].includes(me.role));
 
   return `
   <!-- Editorial Agenda Sheet -->
@@ -3728,7 +3729,7 @@ function renderRbtKpi(d) {
       </div>
       <div class="rbt-sched-actions">
         ${canViewDriveTime ? `<button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.openDriveTimeModal()">${canManageDriveTime ? 'Drive Comp' : 'My Drive Comp'}${driveSummary && driveSummary.totalCompensation > 0 ? ` · $${Number(driveSummary.totalCompensation).toFixed(2)}` : ''}</button>` : ''}
-        <button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.openSlotQuickBook('${escJs(activeDay)}','09:00','12:00',${targetRbtId || 'null'})">+ Book</button>
+        ${canManageRbtSched ? `<button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.openSlotQuickBook('${escJs(activeDay)}','09:00','12:00',${targetRbtId || 'null'})">+ Book</button>` : ''}
         <button type="button" class="sec" style="padding:5px 11px;font-size:0.76rem;min-height:32px" onclick="act.setCalDate('${escJs(activeDay)}','day');go('schedule')">Full calendar →</button>
       </div>
     </div>
@@ -3766,7 +3767,7 @@ function renderRbtKpi(d) {
         const settingTxt = t.setting || 'Clinic';
         const locDetail = t.location_detail || '';
         const mapHref = t.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.address)}` : '';
-        const canDel = t.note_status !== 'signed';
+        const canDel = canManageRbtSched && t.note_status !== 'signed';
         const statusDotCls = t.status === 'Completed' ? 'is-ok' : (t.status === 'In Session' ? 'is-pri' : '');
         return `${connectorHtml}
           <div class="rbt-mini-sched-row" onclick="act.openAppointmentDetailModal(${t.appointmentId})">
@@ -3798,13 +3799,13 @@ function renderRbtKpi(d) {
               <button type="button" class="${t.status === 'Completed' ? 'sec' : 'ok'}" style="padding:5px 11px;font-size:0.76rem;min-height:30px" onclick="act.start(${t.appointmentId}, ${t.clientId || 'null'}, '${escJs(t.clientName || '')}', '${escJs(t.setting || 'Clinic')}', '${escJs(t.start || '')}', '${escJs(t.end || '')}', ${t.userId || targetRbtId || 'null'})">
                 ${t.status === 'In Session' ? 'Resume' : t.status === 'Completed' ? 'Open Note' : 'Start Session'}
               </button>
-              <button type="button" class="sec" style="padding:5px 9px;font-size:0.76rem;min-height:30px" title="Appointment Details & Edit" onclick="act.openAppointmentDetailModal(${t.appointmentId})">Details</button>
+              <button type="button" class="sec" style="padding:5px 9px;font-size:0.76rem;min-height:30px" title="${canManageRbtSched ? 'Appointment Details & Edit' : 'View Appointment Details'}" onclick="act.openAppointmentDetailModal(${t.appointmentId})">Details</button>
               ${canDel ? `<button type="button" class="rbt-sched-del" title="Remove appointment" aria-label="Remove appointment for ${esc(t.clientName || 'client')}" onclick="act.quickDeleteAppointment(${t.appointmentId}, '${escJs(t.clientName || 'Client')}', '${escJs(t.start || '')}', '${escJs(t.series_id || '')}')">${trashSvg}</button>` : ''}
             </div>
           </div>`;
       }).join('') : `
         <div style="text-align:center;padding:24px 16px;color:#667085;font-size:0.82rem">
-          No sessions scheduled for ${esc(activeDayLabel)}. Select another day above or tap <b>+ Book</b>.
+          No sessions scheduled for ${esc(activeDayLabel)}. ${canManageRbtSched ? 'Select another day above or tap <b>+ Book</b>.' : 'Select another day above or contact your BCBA/Scheduler for updates.'}
         </div>`}
     </div>
   </div>
@@ -6652,8 +6653,9 @@ function calRenderAgendaCard(x) {
   const isCancelled = st === 'cancelled';
   const isPaused = st === 'paused';
   const isSigned = Boolean(x.session && x.session.note_status === 'signed');
-  const canDelete = me && ['BCBA', 'RBT', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && !isSigned;
-  const canSupervise = me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && x.role === 'RBT' && !isCancelled;
+  const canManageCard = Boolean(me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
+  const canDelete = canManageCard && !isSigned;
+  const canSupervise = canManageCard && x.role === 'RBT' && !isCancelled;
   const roleClass = x.role === 'RBT' ? 'cal-role-rbt' : (x.role === 'BCBA' ? 'cal-role-bcba' : '');
   const rolePill = x.role === 'RBT'
     ? '<span class="cal-role-pill-rbt">RBT</span>'
@@ -6699,7 +6701,7 @@ function calRenderAgendaCard(x) {
             <a class="cal-map-link" href="${mapHref}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Open address in Google Maps">Directions</a>
           </div>` : `
           <div class="cal-agenda-loc-row" style="color:var(--slate-500)">
-            <span><b>Address:</b> <i>Not set — click Details to add</i></span>
+            <span><b>Address:</b> <i>${canManageCard ? 'Not set — click Details to add' : 'Not set — contact supervisor'}</i></span>
           </div>`}
         ${x.meeting_point ? `
           <div class="cal-agenda-loc-row">
@@ -6717,7 +6719,7 @@ function calRenderAgendaCard(x) {
              <button class="sec" style="padding:5px 9px;font-size:0.74rem;min-height:34px;color:#7c3aed" onclick="act.saveBcbaAttendance(${x.id}, false)">✕ Cancel Overlap</button>`
           : `<button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px;border-color:#7c3aed;color:#5b21b6;background:#f5f3ff;font-weight:700" onclick="act.openAppointmentDetailModal(${x.id})">Attend / Overlap</button>`)
         : ''}
-        <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.openAppointmentDetailModal(${x.id})">Details & Edit</button>
+        <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="act.openAppointmentDetailModal(${x.id})">${canManageCard ? 'Details &amp; Edit' : 'View Details'}</button>
         <button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px" onclick="go('client', ${x.client_id})">Profile →</button>
         ${canDelete ? `<button class="sec" style="padding:5px 10px;font-size:0.76rem;min-height:34px;color:#8c2d2d;border-color:#e8d3d3" onclick="act.quickDeleteAppointment(${x.id}, '${escJs(x.client)}', '${escJs(x.start)}', '${escJs(x.series_id || '')}')">Delete</button>` : ''}
       </div>
@@ -6739,7 +6741,7 @@ async function scheduleView() {
   const driveCfg = bundle.driveTimeConfig || null;
   const activeDriveSegments = driveSegments.filter((s) => s.status !== 'excluded');
   const activeDriveTotalPay = activeDriveSegments.reduce((sum, s) => sum + (Number(s.total_pay) || 0), 0);
-  const canBook = ['BCBA', 'RBT', 'OWNER', 'ADMIN'].includes(me.role);
+  const canBook = ['BCBA', 'OWNER', 'ADMIN'].includes(me.role);
   const todayIso = calTodayIso();
 
   if (!scheduleSelectedDate) scheduleSelectedDate = todayIso;
@@ -6785,12 +6787,14 @@ async function scheduleView() {
   }
   const timeGutter = `<div class="cal-time-gutter">${gutterHtml.join('')}</div>`;
 
-  // Schedule-change notification bar
+  // Schedule-change notification bar (RBTs may view updates but cannot dismiss or alter them)
   const notifBarHtml = notifications.length ? `
     <div class="cal-notif-bar">
-      <div class="flex-between" style="gap:8px">
+      <div class="flex-between" style="gap:8px;flex-wrap:wrap">
         <strong style="font-size:0.86rem;color:#0f3d47">Schedule Updates (${notifications.length} unread)</strong>
-        <button type="button" class="sec" style="padding:4px 10px;font-size:0.74rem;min-height:30px" onclick="act.markScheduleNotificationsRead()">✓ Mark All Read</button>
+        ${canManage
+          ? `<button type="button" class="sec" style="padding:4px 10px;font-size:0.74rem;min-height:30px" onclick="act.markScheduleNotificationsRead()">✓ Mark All Read</button>`
+          : `<span class="badge" style="font-size:0.7rem">Read-Only · Managed by BCBA / Admin</span>`}
       </div>
       ${notifications.slice(0, 3).map((n) => `
         <div class="cal-notif-item">
@@ -6800,7 +6804,7 @@ async function scheduleView() {
           </div>
           <div style="display:flex;gap:6px;flex-shrink:0">
             ${n.appointment_id ? `<button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.openAppointmentDetailModal(${n.appointment_id})">View</button>` : ''}
-            <button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.markScheduleNotificationsRead('${escJs(n.id)}')">Dismiss</button>
+            ${canManage ? `<button type="button" class="sec" style="padding:3px 8px;font-size:0.72rem;min-height:28px" onclick="act.markScheduleNotificationsRead('${escJs(n.id)}')">Dismiss</button>` : ''}
           </div>
         </div>
       `).join('')}
@@ -6903,7 +6907,7 @@ async function scheduleView() {
             <div class="cal-col-hd ${focusDate === todayIso ? 'is-today' : ''}">
               <div class="cal-col-dow">${CAL_DOW_FULL[calWeekday(focusDate)]}</div>
               <div class="cal-col-date-num">${Number(focusDate.slice(8, 10))}</div>
-              <div class="cal-col-meta">${dayAppts.length} session${dayAppts.length === 1 ? '' : 's'} · ${bookedHrs}h booked · Tap any open slot to schedule</div>
+              <div class="cal-col-meta">${dayAppts.length} session${dayAppts.length === 1 ? '' : 's'} · ${bookedHrs}h booked${canBook ? ' · Tap any open slot to schedule' : ' · Read-only schedule'}</div>
             </div>
           </div>
           <div class="cal-grid-body" style="grid-template-columns:64px minmax(0,1fr)">
@@ -6940,7 +6944,7 @@ async function scheduleView() {
             : `<div style="text-align:center;padding:24px 12px;color:var(--slate-500);font-size:0.88rem">
                 
                 <b>Open Day — No appointments booked</b>
-                <p style="margin:4px 0 12px;font-size:0.8rem">Click any open hour on the calendar grid or tap <b>+ Book</b> to add a session.</p>
+                <p style="margin:4px 0 12px;font-size:0.8rem">${canBook ? 'Click any open hour on the calendar grid or tap <b>+ Book</b> to add a session.' : 'Contact your BCBA or Scheduler if you need schedule changes.'}</p>
                 ${canManage ? `<button type="button" class="ok" style="padding:7px 12px;font-size:0.8rem" onclick="act.openRecurringScheduleModal()">Build Recurring Schedule</button>` : ''}
               </div>`}
         </div>`;
@@ -7023,7 +7027,7 @@ async function scheduleView() {
           </div>
           ${selectedDayAppts.length
             ? selectedDayAppts.map((x, idx) => `${idx > 0 && canViewDriveTime ? renderSequentialDriveConnector(selectedDayAppts[idx - 1], x, driveSegments, driveCfg, true) : ''}${calRenderAgendaCard(x)}`).join('')
-            : '<div style="padding:18px 8px;text-align:center;color:var(--slate-500);font-size:0.86rem">Open day — tap <b>+ Book</b> or switch to Recurring Schedule.</div>'}
+            : `<div style="padding:18px 8px;text-align:center;color:var(--slate-500);font-size:0.86rem">${canBook ? 'Open day — tap <b>+ Book</b> or switch to Recurring Schedule.' : 'No sessions scheduled for this day.'}</div>`}
         </div>
       </div>`;
   }
@@ -7084,7 +7088,7 @@ async function scheduleView() {
         </div>
         ${selectedDayAppts.length
           ? selectedDayAppts.map((x, idx) => `${idx > 0 && canViewDriveTime ? renderSequentialDriveConnector(selectedDayAppts[idx - 1], x, driveSegments, driveCfg, true) : ''}${calRenderAgendaCard(x)}`).join('')
-          : '<div style="padding:14px 8px;color:var(--slate-500);font-size:0.86rem">No appointments on this date. Click <b>+ Book on Date</b> or <b>Recurring Schedule</b> to plan ahead.</div>'}
+          : `<div style="padding:14px 8px;color:var(--slate-500);font-size:0.86rem">${canBook ? 'No appointments on this date. Click <b>+ Book on Date</b> or <b>Recurring Schedule</b> to plan ahead.' : 'No appointments scheduled on this date.'}</div>`}
       </div>`;
   }
 
@@ -7229,7 +7233,7 @@ async function scheduleView() {
           const quickEndMin = Math.min(wE, wS + 180);
           openStartStr = `${String(Math.floor(wS / 60)).padStart(2, '0')}:${String(wS % 60).padStart(2, '0')}`;
           openEndStr = `${String(Math.floor(quickEndMin / 60)).padStart(2, '0')}:${String(quickEndMin % 60).padStart(2, '0')}`;
-          segs += `<div class="avail-seg avail-seg-open" style="left:${lPct.toFixed(2)}%;width:${wPct.toFixed(2)}%" title="Open working window ${calFmt12(wh.start)} – ${calFmt12(wh.end)} · Click to book" onclick="event.stopPropagation();act.openSlotQuickBook('${dStr}','${openStartStr}','${openEndStr}',${st.id})"></div>`;
+          segs += `<div class="avail-seg avail-seg-open" style="left:${lPct.toFixed(2)}%;width:${wPct.toFixed(2)}%${canBook ? '' : ';cursor:default'}" title="Open working window ${calFmt12(wh.start)} – ${calFmt12(wh.end)}${canBook ? ' · Click to book' : ''}" ${canBook ? `onclick="event.stopPropagation();act.openSlotQuickBook('${dStr}','${openStartStr}','${openEndStr}',${st.id})"` : ''}></div>`;
         } else if (dayHol) {
           segs += `<div class="avail-seg avail-seg-unavail" style="left:0%;width:100%" title="Holiday / Blackout: ${esc(dayHol.label || 'Closed')}"></div>`;
         }
@@ -7319,7 +7323,7 @@ async function scheduleView() {
             </div>
 
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:6px;border-top:1px solid var(--slate-100);font-size:0.74rem;color:var(--slate-500)">
-              <span>Click any dashed open band to book directly, or click a booked bar to inspect appointment details.</span>
+              <span>${canBook ? 'Click any dashed open band to book directly, or click a booked bar to inspect appointment details.' : 'Read-only view of your assigned working hours and booked sessions. Click a booked bar to inspect details.'}</span>
               <span style="display:inline-flex;gap:10px;align-items:center">
                 <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#e8f3f1;border:1px dashed #8bc0ba;vertical-align:middle;margin-right:4px"></span>Open</span>
                 <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--primary);vertical-align:middle;margin-right:4px"></span>Booked</span>
@@ -14190,50 +14194,12 @@ function renderModal() {
             </div>
           </div>
         </div>` : `
-        <div style="border-top:1.5px solid var(--slate-200);padding-top:12px;margin-top:8px">
-          <h4 style="margin:0 0 8px">Update Location, Meeting Point or Remove Appointment</h4>
-          ${series ? `
-            <div class="cal-scope-box">
-              <div style="font-size:0.76rem;font-weight:800;text-transform:uppercase;color:#0f766e">Recurring Appointment Scope:</div>
-              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="single" ${editScope === 'single' ? 'checked' : ''} onchange="act.setModalField('editScope','single')"> This appointment only (${esc(apDate)})</label>
-              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="following" ${editScope === 'following' ? 'checked' : ''} onchange="act.setModalField('editScope','following')"> This and following appointments (${esc(apDate)} → ${esc(series.last_date)})</label>
-            </div>
-          ` : ''}
-          <div class="row">
-            <div>
-              <label>Setting</label>
-              <select id="m_rbt_setting">
-                ${['Clinic', 'Home', 'School', 'Telehealth', 'Community'].map((loc) => `<option value="${loc}" ${ap.setting === loc ? 'selected' : ''}>${loc}</option>`).join('')}
-              </select>
-            </div>
-            <div>
-              <label>Location / Site / Room</label>
-              <input id="m_rbt_loc_detail" type="text" value="${esc(ap.location_detail || '')}" placeholder="e.g., Room 104, Clinic Pod B">
-            </div>
+        <div style="border-top:1.5px solid var(--slate-200);padding-top:12px;margin-top:10px">
+          <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:var(--radius-md);padding:10px 12px;font-size:0.81rem;color:var(--slate-600);margin-bottom:10px">
+            <b>Read-Only Schedule Access:</b> Only a supervising BCBA, Practice Owner, or Administrator can change, reschedule, or remove scheduled appointments. Contact your supervisor if a schedule update is needed.
           </div>
-          <div class="row">
-            <div>
-              <label>Street Address</label>
-              <input id="m_rbt_address" type="text" value="${esc(ap.address || '')}" placeholder="e.g., 412 Maple Grove Ave">
-            </div>
-            <div>
-              <label>Meeting Point / Arrival Instructions</label>
-              <input id="m_rbt_meeting_point" type="text" value="${esc(ap.meeting_point || '')}" placeholder="e.g., Check in at main office or ring doorbell">
-            </div>
-          </div>
-          <label>Session Prep Notes</label>
-          <input id="m_rbt_notes" type="text" value="${esc(ap.notes || '')}" placeholder="Prep notes or arrival details">
-
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--slate-200)">
-            <div>
-              ${!(sess && sess.note_status === 'signed')
-                ? `<button type="button" class="bad" style="padding:7px 12px;font-size:0.8rem" onclick="act.deleteAppointmentScoped(${ap.id})">Delete Appointment${series ? ` (${editScope})` : ''}</button>`
-                : `<span class="badge" title="Signed billable sessions cannot be deleted">Signed Session (Locked)</span>`}
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="sec" onclick="act.closeModal()">Close</button>
-              <button type="button" class="ok" onclick="act.saveRbtAppointmentDetails(${ap.id})">Save Location & Notes</button>
-            </div>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="button" class="sec" onclick="act.closeModal()">Close</button>
           </div>
         </div>`}
       </div>
@@ -15407,6 +15373,7 @@ const act = {
     }
   },
   openSlotQuickBook: safe(async (dateStr, startTime = '09:00', endTime = '12:00', staffId = null) => {
+    if (!me || !['BCBA', 'OWNER', 'ADMIN'].includes(me.role)) return;
     const [staffList, clientList] = await Promise.all([api('GET', '/api/staff'), api('GET', '/api/clients')]);
     activeModal = {
       type: 'schedule_rbt',
@@ -15490,6 +15457,7 @@ const act = {
     render();
   }),
   quickDeleteAppointment: safe(async (apptId, clientName = 'Client', startIso = '', seriesId = '') => {
+    if (!me || !['BCBA', 'OWNER', 'ADMIN'].includes(me.role)) return;
     const whenTxt = startIso ? ` (${String(startIso).replace('T', ' ')})` : '';
     const extraTxt = seriesId
       ? '\n\nNote: This appointment is part of a recurring series. This will delete only this single occurrence (open Details & Edit to delete the full series).'
@@ -15896,6 +15864,7 @@ const act = {
     render();
   }),
   markScheduleNotificationsRead: safe(async (id = null) => {
+    if (!me || !['BCBA', 'OWNER', 'ADMIN'].includes(me.role)) return;
     await api('POST', '/api/schedule/notifications/read', id ? { id } : {});
     render();
   }),
