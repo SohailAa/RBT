@@ -1761,6 +1761,394 @@ function getDomainSelectOptions(selectedDomain = '') {
   }
   return list.map((d) => `<option value="${esc(d)}" ${cleanSel && d.toLowerCase() === cleanSel.toLowerCase() ? 'selected' : ''}>${esc(d)}</option>`).join('');
 }
+
+const BEHAVIOR_DEFINITION_TEMPLATES = {
+  sib: {
+    key: 'sib',
+    shortLabel: 'SIB (Self-Injury)',
+    defaultName: 'Self-Injurious Behavior (SIB)',
+    defaultFunction: 'Escape',
+    matchRe: /\b(sib|self[- ]?injur\w*|head[- ]?bang\w*|self[- ]?bit\w*|skin[- ]?pick\w*|eye[- ]?pok\w*|hair[- ]?pull\w*|hand[- ]?to[- ]?head|self[- ]?hit\w*|self[- ]?slap\w*)\b/i,
+    introNoun: 'self-injurious behavior (SIB)',
+    topographies: [
+      'Head-banging against hard surfaces (wall, floor, table, or furniture)',
+      'Hand-to-head hitting or slapping (open palm or closed fist)',
+      'Self-biting (hands, wrists, forearms, or fingers)',
+      'Scratching, pinching, or picking own skin with fingernails',
+      'Hair-pulling (grasping and pulling own hair)',
+      'Eye-poking, eye-gouging, or pressing fingers into eye area',
+      'Knee-to-head strikes or forcefully dropping knees/body onto floor',
+      'Hitting own torso, legs, or limbs with fist or hard object'
+    ],
+    defaultTopographies: [0, 1],
+    forceOptions: [
+      'any observable contact (including light contact or blocked attempts within 6 inches)',
+      'audible contact or visible redness/indentation on skin',
+      'forceful contact with tissue-injury risk requiring immediate safety blocking'
+    ],
+    defaultForce: 1,
+    onsetText: 'Begins immediately upon contact (or blocked attempt within 6 inches requiring safety intervention) during any selected SIB topography.',
+    offsetOptions: [
+      'Each discrete strike/contact separated by ≥ 1 second of non-contact counts as 1 occurrence',
+      'Episode ends after 3 consecutive seconds without self-directed contact',
+      'Episode ends after 5 consecutive seconds without self-directed contact'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Accidental bumps during play, running, or loss of balance',
+      'Scratching an itch or routine grooming without force or distress',
+      'Gently resting head on hands, desk, or pillow',
+      'Hand flapping or motor stereotypy without self-directed body contact'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['frequency', 'intensity'],
+    intensityCriteria: 'Mild: Light contact, no redness/mark; Moderate: Audible contact or brief redness; Severe: Forceful strike requiring blocking or leaving bruise/mark',
+    replacementGoal: 'Independent request for a break or help ("Break please" / Break card / AAC) without SIB',
+    reductionGoal: 'Decrease SIB frequency to ≤ 0.5/hr with 0 severe tissue-risk episodes across 3 consecutive sessions'
+  },
+  aggression: {
+    key: 'aggression',
+    shortLabel: 'Physical Aggression',
+    defaultName: 'Physical Aggression',
+    defaultFunction: 'Escape',
+    matchRe: /\b(aggression|aggressive|hit|hitting|strike|striking|kick|kicking|bite|biting|scratch|push|pinch|headbutt)\b/i,
+    introNoun: 'physical aggression directed toward another person',
+    topographies: [
+      'Hitting or slapping another person (open palm or closed fist)',
+      'Kicking another person\'s body or legs',
+      'Biting or attempting to bite another person\'s skin or clothing',
+      'Scratching or pinching another person with fingers or nails',
+      'Pulling another person\'s hair or grabbing clothing/lanyards',
+      'Throwing hard objects directly toward another person',
+      'Pushing, shoving, or forcefully body-checking another person',
+      'Headbutting another person'
+    ],
+    defaultTopographies: [0, 1],
+    forceOptions: [
+      'any forceful physical contact or blocked strike within 6 inches',
+      'audible impact, forceful shove, or mark/redness left on skin',
+      'any physical contact directed toward another person regardless of force'
+    ],
+    defaultForce: 0,
+    onsetText: 'Begins immediately upon forceful contact (or blocked strike within 6 inches) directed toward a clinician, peer, or caregiver.',
+    offsetOptions: [
+      'Each discrete strike separated by ≥ 1 second of non-contact counts as 1 occurrence',
+      'Episode ends after 3 consecutive seconds without physical contact',
+      'Episode ends after 5 consecutive seconds with calm hands to self'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Socially appropriate high-fives, fist bumps, or gentle hugs',
+      'Accidental brushing or bumping past peers during play or transitions',
+      'Lightly tapping an adult\'s arm or shoulder to gain attention',
+      'Rough-and-tumble play with explicit adult supervision and consent'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['frequency', 'intensity'],
+    intensityCriteria: 'Mild: Light contact/blocked attempt; Moderate: Audible strike or shove; Severe: Leaves mark/redness or causes physical injury',
+    replacementGoal: 'Independent functional communication request ("Stop please" / "Break please" / Break card) with safe hands',
+    reductionGoal: 'Decrease physical aggression to ≤ 0.5/hr with 0 severe incidents across 3 consecutive sessions'
+  },
+  tantrum: {
+    key: 'tantrum',
+    shortLabel: 'Tantrum / Meltdown',
+    defaultName: 'Tantrum / Emotional Meltdown',
+    defaultFunction: 'Escape',
+    matchRe: /\b(tantrum\w*|meltdown\w*|outburst\w*|crying\s+episode\w*)\b/i,
+    introNoun: 'a tantrum / emotional meltdown episode',
+    topographies: [
+      'Crying or sobbing continuously for ≥ 5 seconds',
+      'Screaming or yelling above normal conversational volume',
+      'Dropping or flopping to the floor / sliding out of chair',
+      'Stomping feet, flailing limbs, or kicking floor/furniture',
+      'Sweeping or pushing nearby materials away while crying or screaming',
+      'Arching back or refusing to stand/move during transition'
+    ],
+    defaultTopographies: [0, 1, 2],
+    forceOptions: [
+      'any 2 or more selected topographies occurring together for ≥ 5 seconds',
+      'any 1 or more selected topographies lasting ≥ 10 seconds',
+      'sustained vocal/motor escalation disrupting instruction or requiring de-escalation'
+    ],
+    defaultForce: 0,
+    onsetText: 'Timer starts when selected tantrum topographies begin and persist for at least 5 consecutive seconds.',
+    offsetOptions: [
+      'Episode ends after 30 consecutive seconds of calm vocal tone and body posture',
+      'Episode ends after 15 consecutive seconds of calm voice and body',
+      'Episode ends after 60 consecutive seconds without target behaviors'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Brief whimpering or sighing (< 5s) while complying with instructions',
+      'Crying caused by verifiable physical injury, pain, or illness',
+      'Saying "No thank you" or requesting a break in a calm conversational voice'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['duration', 'frequency', 'intensity'],
+    intensityCriteria: 'Mild: Crying/whining < 1 min; Moderate: Screaming + floor drop 1–5 min; Severe: > 5 min or accompanied by property destruction/SIB',
+    replacementGoal: 'Use calm voice, AAC, or Break card to request a break or wait with visual timer',
+    reductionGoal: 'Decrease average tantrum duration by ≥ 70% (to ≤ 1 min) and ≤ 1 episode/session across 3 consecutive sessions'
+  },
+  elopement: {
+    key: 'elopement',
+    shortLabel: 'Elopement / Bolting',
+    defaultName: 'Elopement / Bolting',
+    defaultFunction: 'Escape',
+    matchRe: /\b(elopement|elop\w*|bolt\w*|run(?:ning)?\s+away|dart\w*|wandering)\b/i,
+    introNoun: 'elopement / bolting away from the supervision zone',
+    topographies: [
+      'Leaving designated instructional or play area (> 3 ft) without permission',
+      'Running or darting out of the room doorway into the hallway',
+      'Moving out of clinician\'s line of sight or hiding behind furniture',
+      'Bolting toward exterior doors, parking lot, or street',
+      'Climbing over gates, barriers, or playground boundaries'
+    ],
+    defaultTopographies: [0, 1],
+    forceOptions: [
+      'both feet crossing the designated boundary line or moving > 3 feet away without permission',
+      'crossing any room doorway threshold without staff approval',
+      'rapid running away requiring immediate staff pursuit or safety blocking'
+    ],
+    defaultForce: 0,
+    onsetText: 'Begins the moment both feet cross the designated boundary line, doorway threshold, or move > 3 ft from staff without permission.',
+    offsetOptions: [
+      'Ends upon safe return to designated area and remaining calmly for ≥ 5 seconds',
+      'Ends when learner stops and remains safely within arm\'s reach of staff',
+      'Each unauthorized departure past the boundary counts as 1 discrete occurrence'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Walking to restroom or calm corner after requesting and receiving permission',
+      'Moving freely within the designated gym, recess, or play rug',
+      'Scheduled transitions or movement breaks guided by staff'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['frequency', 'duration'],
+    intensityCriteria: 'Mild: Leaves area > 3 ft inside room; Moderate: Exits room into hallway; Severe: Bolts toward exterior exit or unsafe zone',
+    replacementGoal: 'Request a movement break or walk with staff using "Walk please" / Break card',
+    reductionGoal: 'Reduce elopement to 0 unsafe exits and ≤ 0.5 occurrences/hr across 3 consecutive sessions'
+  },
+  property: {
+    key: 'property',
+    shortLabel: 'Property Destruction',
+    defaultName: 'Property Destruction',
+    defaultFunction: 'Escape',
+    matchRe: /\b(property\s+destruction|throw\w*|rip\w*|tear\w*|break(?:ing)?\s+(?:objects?|toys?|items?|materials?|furniture)|sweep\w*|swip\w*|knocking\s+over)\b/i,
+    introNoun: 'property destruction',
+    topographies: [
+      'Throwing toys, work materials, or objects (> 1 ft)',
+      'Sweeping or swiping materials off a table or desk',
+      'Ripping, tearing, or crumpling worksheets, books, or visuals',
+      'Kicking, punching, or slamming walls, doors, or furniture',
+      'Tipping over chairs, bins, or desks',
+      'Intentionally snapping, bending, or breaking pencils or objects'
+    ],
+    defaultTopographies: [0, 1, 2],
+    forceOptions: [
+      'forceful displacement (> 1 ft) or visible damage/safety risk',
+      'any intentional forceful contact with materials, walls, or furniture',
+      'damage requiring item replacement, repair, or room clearing'
+    ],
+    defaultForce: 0,
+    onsetText: 'Begins when an object is forcefully thrown/swept, paper begins tearing, or hand/foot forcefully strikes furniture or walls.',
+    offsetOptions: [
+      'Each discrete throw, sweep, rip, or strike separated by ≥ 3 seconds counts as 1 occurrence',
+      'Episode ends after 5 consecutive seconds with calm hands',
+      'Each discrete act separated by ≥ 1 second counts as 1 occurrence'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Accidentally dropping pencils or knocking over blocks during typical play',
+      'Appropriately tossing a ball or beanbag during structured catch/play',
+      'Placing toys into a clean-up bin with normal force'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['frequency', 'intensity'],
+    intensityCriteria: 'Mild: Sweeps paper/small items, no damage; Moderate: Throws bin/rips worksheet; Severe: Breaks item or tips heavy furniture',
+    replacementGoal: 'Request help or a break ("All done" / "Break please") and hand materials calmly to staff',
+    reductionGoal: 'Decrease property destruction to ≤ 0.5 occurrences/hr across 3 consecutive sessions'
+  },
+  vocal: {
+    key: 'vocal',
+    shortLabel: 'Screaming / Vocal',
+    defaultName: 'Screaming / Vocal Protest',
+    defaultFunction: 'Escape',
+    matchRe: /\b(scream\w*|yell\w*|shriek\w*|vocal\s+protest|vocal\s+disruption|profanity|cursing)\b/i,
+    introNoun: 'vocal disruption / screaming',
+    topographies: [
+      'High-pitched screaming or shrieking above conversational volume',
+      'Loud yelling or shouting audible from > 10 feet away',
+      'Sustained loud crying or whining disrupting 1:1 or group instruction',
+      'Yelling profanity, threats, or aggressive verbalizations',
+      'Repetitive loud vocal stereotypy interfering with instruction (> 3s)'
+    ],
+    defaultTopographies: [0, 1],
+    forceOptions: [
+      'volume clearly above normal conversational speech lasting ≥ 3 consecutive seconds',
+      'volume audible outside the therapy room or interrupting group instruction',
+      'any loud vocal outburst above conversational level regardless of length'
+    ],
+    defaultForce: 0,
+    onsetText: 'Timer starts when loud screaming/yelling exceeds conversational volume and persists for ≥ 3 seconds.',
+    offsetOptions: [
+      'Episode ends after 5 consecutive seconds of calm vocal tone or silence',
+      'Episode ends after 15 consecutive seconds of calm voice',
+      'Each discrete yell/scream separated by ≥ 3 seconds of silence counts as 1'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Laughing, cheering, or excited play sounds during recess or gym',
+      'Singing during music/circle time or appropriate calling across playground',
+      'Brief involuntary startle sound (< 3s) or speaking firmly in a normal voice'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['duration', 'frequency'],
+    intensityCriteria: 'Mild: Whining/protest < 15s; Moderate: Loud screaming 15s–2m; Severe: High-decibel screaming > 2m',
+    replacementGoal: 'Use indoor conversational voice, AAC, or Break card to communicate frustration',
+    reductionGoal: 'Decrease vocal disruption duration to ≤ 30s/episode and ≤ 1 episode/hr across 3 consecutive sessions'
+  },
+  refusal: {
+    key: 'refusal',
+    shortLabel: 'Task Refusal / Dropping',
+    defaultName: 'Task Refusal / Non-Compliance',
+    defaultFunction: 'Escape',
+    matchRe: /\b(refusal|non[- ]?compliance|flopping|dropping|work\s+refusal)\b/i,
+    introNoun: 'task refusal / non-compliance',
+    topographies: [
+      'Pushing or sliding instructional materials away from workspace',
+      'Verbally refusing ("No!", "I won\'t do it!") following a clear demand',
+      'Sliding out of chair or dropping/flopping to floor on demand',
+      'Turning body/head away or placing head down on desk (> 5s)',
+      'Failing to initiate a known instructional task within 5 seconds of SD'
+    ],
+    defaultTopographies: [0, 1, 2],
+    forceOptions: [
+      'occurring within 5 seconds of a clear instructional demand or transition cue',
+      'persisting after 1 neutral verbal or visual re-presentation of the demand',
+      'requiring pause of instruction or physical redirection'
+    ],
+    defaultForce: 0,
+    onsetText: 'Begins immediately when learner pushes materials away, drops to floor, or 5 seconds elapse after a clear demand with zero initiation.',
+    offsetOptions: [
+      'Ends when learner returns to task posture and initiates compliance or uses FCT',
+      'Each refused demand opportunity counts as 1 discrete occurrence',
+      'Episode ends after 10 consecutive seconds of calm on-task posture'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Appropriately requesting a break or help (vocal, AAC, or Break card)',
+      'Pausing < 5 seconds to process a multi-step instruction',
+      'Asking a clarifying question about the task'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['frequency', 'latency'],
+    intensityCriteria: 'Mild: Brief vocal refusal/head down; Moderate: Pushes materials/slides off chair; Severe: Floor flop > 2 min refusing all redirection',
+    replacementGoal: 'Independently initiate tasks within 5s or request help/break via FCT',
+    reductionGoal: 'Decrease task refusal to ≤ 10% of demands across 3 consecutive sessions'
+  },
+  spitting_pica: {
+    key: 'spitting_pica',
+    shortLabel: 'Spitting / Pica',
+    defaultName: 'Spitting / Non-Food Mouthing',
+    defaultFunction: 'Sensory',
+    matchRe: /\b(spit\w*|pica|mouthing|inedible)\b/i,
+    introNoun: 'spitting or non-food mouthing/pica',
+    topographies: [
+      'Projecting saliva past the plane of the lips toward another person',
+      'Spitting saliva onto tables, toys, floor, or surfaces',
+      'Placing non-food items (toys, paper, crayons, string) past the plane of lips',
+      'Chewing or attempting to swallow inedible objects (pica)',
+      'Smearing saliva on self, surfaces, or others'
+    ],
+    defaultTopographies: [0, 1],
+    forceOptions: [
+      'any observable projection of saliva or non-food object passing the plane of the lips',
+      'blocked attempt requiring immediate safety removal of inedible item',
+      'saliva contact with another person or swallowing/choking risk'
+    ],
+    defaultForce: 0,
+    onsetText: 'Begins immediately when saliva leaves the lips toward a person/surface or an inedible object passes the plane of the lips.',
+    offsetOptions: [
+      'Each discrete spit or mouthing attempt separated by ≥ 3 seconds counts as 1 occurrence',
+      'Episode ends when inedible item is removed and mouth remains clear for ≥ 5 seconds',
+      'Each discrete occurrence separated by ≥ 1 second counts as 1 occurrence'
+    ],
+    defaultOffset: 0,
+    exclusions: [
+      'Accidental drooling during speech, eating, or teething',
+      'Chewing on an approved sensory chewy tube provided per BIP',
+      'Spitting toothpaste or rinse water into a sink during toothbrushing'
+    ],
+    defaultExclusions: [0, 1, 2],
+    recommendedMethods: ['frequency', 'abc'],
+    intensityCriteria: 'Mild: Spits on floor/brief lip touch; Moderate: Spits on materials/mouths non-food item; Severe: Spits on person or attempts to swallow inedible item',
+    replacementGoal: 'Use approved sensory chewy tube or request break/drink appropriately',
+    reductionGoal: 'Decrease spitting/pica occurrences to 0 ingestion risks and ≤ 0.5/hr across 3 consecutive sessions'
+  }
+};
+
+function matchBehaviorTemplateKey(text = '') {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  for (const key of ['sib', 'elopement', 'property', 'tantrum', 'aggression', 'vocal', 'refusal', 'spitting_pica']) {
+    if (BEHAVIOR_DEFINITION_TEMPLATES[key].matchRe.test(s)) return key;
+  }
+  return null;
+}
+
+function buildDefaultBehaviorBuilderState(tplKey) {
+  const tpl = BEHAVIOR_DEFINITION_TEMPLATES[tplKey];
+  if (!tpl) return null;
+  return {
+    templateKey: tpl.key,
+    selectedTopographies: tpl.defaultTopographies.map((idx) => tpl.topographies[idx]).filter(Boolean),
+    customTopographies: [],
+    forceChoice: tpl.forceOptions[tpl.defaultForce] || tpl.forceOptions[0],
+    offsetChoice: tpl.offsetOptions[tpl.defaultOffset] || tpl.offsetOptions[0],
+    selectedExclusions: tpl.defaultExclusions.map((idx) => tpl.exclusions[idx]).filter(Boolean),
+    open: true
+  };
+}
+
+function joinNaturalList(items = [], conj = 'or') {
+  const arr = (items || []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!arr.length) return '';
+  if (arr.length === 1) return arr[0];
+  if (arr.length === 2) return `${arr[0]} ${conj} ${arr[1]}`;
+  return `${arr.slice(0, -1).join(', ')}, ${conj} ${arr[arr.length - 1]}`;
+}
+
+function compileBehaviorTemplateDefinition(builderState, behName = '') {
+  if (!builderState || !builderState.templateKey) return null;
+  const tpl = BEHAVIOR_DEFINITION_TEMPLATES[builderState.templateKey];
+  if (!tpl) return null;
+  const topos = (builderState.selectedTopographies || []).filter(Boolean);
+  const excls = (builderState.selectedExclusions || []).filter(Boolean);
+  const force = builderState.forceChoice || tpl.forceOptions[0];
+  const offset = builderState.offsetChoice || tpl.offsetOptions[0];
+  const label = String(behName || tpl.defaultName).trim() || tpl.defaultName;
+  const topoPhrase = topos.length
+    ? joinNaturalList(topos.map((t) => t.charAt(0).toLowerCase() + t.slice(1)), 'or')
+    : `observable forms of ${tpl.introNoun}`;
+  const exclSentence = excls.length
+    ? ` Excludes ${joinNaturalList(excls.map((e) => e.charAt(0).toLowerCase() + e.slice(1)), 'and')}.`
+    : '';
+  const operational_definition = `Any observable occurrence of ${label} in which the learner engages in ${topoPhrase}, characterized by ${force}. ${offset}.${exclSentence}`;
+  return {
+    name: label,
+    function_hypothesis: tpl.defaultFunction,
+    operational_definition,
+    onset_criteria: tpl.onsetText,
+    offset_criteria: offset,
+    examples: topos.join('; '),
+    non_examples: excls.join('; '),
+    intensity_criteria: tpl.intensityCriteria,
+    replacement_skill_goal: tpl.replacementGoal,
+    reduction_goal: tpl.reductionGoal,
+    recommendedMethods: tpl.recommendedMethods
+  };
+}
+
 const PROMPT_STRATEGIES = [
   'Least-to-Most (LTM)',
   'Most-to-Least (MTL)',
@@ -1780,7 +2168,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_11';
+const EBA_CLIENT_BUILD = '20261227_12';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -11680,18 +12068,22 @@ function renderModal() {
     }
     const methods = activeModal.methods;
     const draft = activeModal.draftFields || {
-      name: bp ? bp.name : 'Screaming / Vocal Protest',
+      name: bp ? bp.name : '',
       operational_definition: bp ? (bp.operational_definition || bp.definition || '') : '',
       onset_criteria: bp ? (bp.onset_criteria || '') : '',
       offset_criteria: bp ? (bp.offset_criteria || '') : '',
       examples: bp ? (bp.examples || '') : '',
       non_examples: bp ? (bp.non_examples || '') : '',
-      intensity_criteria: bp ? (bp.intensity_criteria || '') : 'Mild: Whining <15s; Moderate: Loud vocal protest 15s–2m; Severe: High-decibel screaming >2m',
+      intensity_criteria: bp ? (bp.intensity_criteria || '') : 'Mild: Light/brief (<15s); Moderate: Audible or disruptive (15s–2m); Severe: Safety/tissue risk or >2m',
       reduction_goal: bp ? (bp.reduction_goal || '') : '',
       replacement_skill_goal: bp ? (bp.replacement_skill_goal || '') : '',
       status: bp ? (bp.status || 'active') : 'active',
       change_summary: ''
     };
+    const bState = activeModal.builderState || { templateKey: '', selectedTopographies: [], customTopographies: [], forceChoice: '', offsetChoice: '', selectedExclusions: [], open: !isEdit };
+    const activeTpl = bState.templateKey ? BEHAVIOR_DEFINITION_TEMPLATES[bState.templateKey] : null;
+    const suggestedTplKey = !activeTpl ? matchBehaviorTemplateKey(draft.name) : null;
+    const suggestedTpl = suggestedTplKey ? BEHAVIOR_DEFINITION_TEMPLATES[suggestedTplKey] : null;
     const primaryM = methods[0] || normalizeModalBehaviorMethods(null)[0];
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
@@ -11730,17 +12122,23 @@ function renderModal() {
         <div style="margin-top:12px;padding:12px;border-radius:10px;border:1.5px solid ${focus === 'behavior' ? 'var(--primary)' : 'var(--slate-200)'};background:${focus === 'behavior' ? '#f0fdfa' : '#ffffff'}">
           <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
             <div style="font-size:0.76rem;font-weight:800;color:var(--primary);text-transform:uppercase;letter-spacing:0.04em;font-family:var(--font-mono)">
-              1. Behavior Name, Function, Operational Definition, Onset/Offset & Examples
+              1. Behavior Name, Function, Operational Definition, Onset/Offset &amp; Examples
             </div>
-            <button type="button" class="ok" style="padding:5px 10px;font-size:0.75rem;background:#0f766e" onclick="act.aiRecommendInBehaviorModal(${cid})">
-               AI Recommend Operational Definition & Measurement
-            </button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="sec" style="padding:5px 10px;font-size:0.74rem" onclick="act.toggleBehaviorBuilderOpen()">
+                ${bState.open ? 'Hide Multiple-Choice Builder' : 'Open Multiple-Choice Builder'}
+              </button>
+              <button type="button" class="ok" style="padding:5px 10px;font-size:0.75rem;background:#0f766e" onclick="act.aiRecommendInBehaviorModal(${cid})">
+                AI Recommend Operational Definition &amp; Measurement
+              </button>
+            </div>
           </div>
           <div id="bp_ai_banner" style="display:none;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:0.78rem;color:#065f46"></div>
+
           <div class="row">
             <div style="flex:2">
               <label>Behavior Name</label>
-              <input id="bp_name" placeholder="e.g. Screaming / Vocal Protest" value="${esc(draft.name)}">
+              <input id="bp_name" placeholder="e.g. SIB, Physical Aggression, Tantrum, Elopement" value="${esc(draft.name)}" oninput="act.onBehaviorNameInput(this.value)">
             </div>
             <div style="flex:1">
               <label>Behavioral Function</label>
@@ -11753,8 +12151,108 @@ function renderModal() {
             </div>
           </div>
 
-          <label>Operational Definition (Objective, Observable & Measurable)</label>
-          <textarea id="bp_def" rows="2" placeholder="Any vocalization above conversational volume lasting ≥ 3 seconds...">${esc(draft.operational_definition)}</textarea>
+          <div id="bp_tpl_match_hint" style="${suggestedTpl ? '' : 'display:none;'}margin:-2px 0 10px">
+            ${suggestedTpl ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--ok-light);border:1px solid var(--ok-border);border-radius:var(--radius-sm);padding:7px 10px;font-size:0.78rem;color:#065f46">
+                <span>Matched clinical template: <b>${esc(suggestedTpl.defaultName)}</b> — select observable forms via multiple-choice instead of writing from scratch.</span>
+                <button type="button" class="ok" style="padding:4px 10px;font-size:0.74rem" onclick="act.selectBehaviorTemplate('${suggestedTpl.key}', true)">Use ${esc(suggestedTpl.shortLabel)} Checklist</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Multiple-Choice Operational Definition Template Builder -->
+          ${bState.open ? `
+            <div class="beh-tpl-panel">
+              <div class="flex-between" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
+                <div>
+                  <div class="beh-tpl-eyebrow">GUIDED MULTIPLE-CHOICE DEFINITION BUILDER</div>
+                  <div style="font-size:0.76rem;color:var(--slate-600)">Pick a behavior category and check what it looks like — the Operational Definition, Onset/Offset, Examples &amp; Non-Examples fill in automatically.</div>
+                </div>
+              </div>
+
+              <div class="beh-tpl-pills" role="tablist" aria-label="Choose target behavior template">
+                ${Object.values(BEHAVIOR_DEFINITION_TEMPLATES).map((tpl) => `
+                  <button type="button" class="beh-tpl-pill ${bState.templateKey === tpl.key ? 'is-on' : ''}" onclick="act.selectBehaviorTemplate('${tpl.key}', false)">
+                    ${esc(tpl.shortLabel)}
+                  </button>
+                `).join('')}
+              </div>
+
+              ${activeTpl ? `
+                <div class="beh-mc-q">
+                  <div class="beh-mc-q-title">1. What does ${esc(draft.name || activeTpl.shortLabel)} look like? <span class="beh-mc-hint">(Check all that apply)</span></div>
+                  <div class="beh-mc-grid">
+                    ${[...activeTpl.topographies, ...(bState.customTopographies || [])].map((opt) => {
+                      const checked = (bState.selectedTopographies || []).includes(opt);
+                      return `
+                      <label class="beh-mc-opt ${checked ? 'is-on' : ''}">
+                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="act.toggleBehaviorTopography(${escJsonAttr(opt)})">
+                        <span>${esc(opt)}</span>
+                      </label>
+                      `;
+                    }).join('')}
+                  </div>
+                  <div class="beh-mc-custom-row">
+                    <input id="bp_custom_topo" placeholder="Add another client-specific topography (e.g. chin-to-shoulder hitting)..." onkeydown="if(event.key==='Enter'){event.preventDefault();act.addCustomBehaviorTopography();}">
+                    <button type="button" class="sec" style="padding:5px 11px;font-size:0.75rem;white-space:nowrap" onclick="act.addCustomBehaviorTopography()">+ Add Option</button>
+                  </div>
+                </div>
+
+                <div class="beh-mc-q">
+                  <div class="beh-mc-q-title">2. Force / Observable Threshold <span class="beh-mc-hint">(Choose one)</span></div>
+                  <div class="beh-mc-radio-row">
+                    ${activeTpl.forceOptions.map((fOpt) => `
+                      <button type="button" class="beh-mc-radio ${bState.forceChoice === fOpt ? 'is-on' : ''}" onclick="act.setBehaviorBuilderForce(${escJsonAttr(fOpt)})">
+                        ${esc(fOpt.charAt(0).toUpperCase() + fOpt.slice(1))}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div class="beh-mc-q">
+                  <div class="beh-mc-q-title">3. Episode Separation / Offset Rule <span class="beh-mc-hint">(Choose one)</span></div>
+                  <div class="beh-mc-radio-row">
+                    ${activeTpl.offsetOptions.map((oOpt) => `
+                      <button type="button" class="beh-mc-radio ${bState.offsetChoice === oOpt ? 'is-on' : ''}" onclick="act.setBehaviorBuilderOffset(${escJsonAttr(oOpt)})">
+                        ${esc(oOpt)}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div class="beh-mc-q">
+                  <div class="beh-mc-q-title">4. Non-Examples / Do NOT Count <span class="beh-mc-hint">(Check all exclusions that apply)</span></div>
+                  <div class="beh-mc-grid">
+                    ${activeTpl.exclusions.map((exOpt) => {
+                      const checked = (bState.selectedExclusions || []).includes(exOpt);
+                      return `
+                      <label class="beh-mc-opt ${checked ? 'is-on' : ''}">
+                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="act.toggleBehaviorExclusion(${escJsonAttr(exOpt)})">
+                        <span>${esc(exOpt)}</span>
+                      </label>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+
+                <div class="beh-mc-footer">
+                  <span style="font-family:var(--font-mono);font-size:0.72rem;color:#065f46">
+                    ✓ ${(bState.selectedTopographies || []).length} topograph${(bState.selectedTopographies || []).length === 1 ? 'y' : 'ies'} · ${(bState.selectedExclusions || []).length} exclusion${(bState.selectedExclusions || []).length === 1 ? '' : 's'} auto-compiled below (editable)
+                  </span>
+                  <button type="button" class="sec" style="padding:4px 10px;font-size:0.73rem;border-color:var(--primary);color:var(--primary)" onclick="act.applyBehaviorTemplateMethods('${activeTpl.key}')">
+                    Apply Recommended Measurements (${esc(activeTpl.recommendedMethods.map((m) => (CLIENT_MEASUREMENT_METHODS_SPEC[m] && CLIENT_MEASUREMENT_METHODS_SPEC[m].label.split(' ')[0]) || m).join(' + '))})
+                  </button>
+                </div>
+              ` : `
+                <div style="font-size:0.77rem;color:var(--slate-500);padding:6px 2px 2px">
+                  Tap any behavior type above (e.g. <b>SIB (Self-Injury)</b> or <b>Physical Aggression</b>) to answer a quick multiple-choice checklist that writes the operational definition for you.
+                </div>
+              `}
+            </div>
+          ` : ''}
+
+          <label>Operational Definition (Objective, Observable &amp; Measurable — Auto-Filled &amp; Editable)</label>
+          <textarea id="bp_def" rows="3" placeholder="Select a multiple-choice template above or enter an observable, measurable definition...">${esc(draft.operational_definition)}</textarea>
 
           <div class="row">
             <div>
@@ -16143,23 +16641,171 @@ const act = {
       behavior: null,
       focusSection: 'all',
       methods: normalizeModalBehaviorMethods(null),
-      draftFields: null
+      draftFields: null,
+      builderState: { templateKey: '', selectedTopographies: [], customTopographies: [], forceChoice: '', offsetChoice: '', selectedExclusions: [], open: true }
     };
     render();
   },
   openEditBehaviorModal: safe(async (bpId, focusSection = 'all') => {
     openBehMenuId = null;
     const bp = await api('GET', `/api/behaviors/${bpId}`);
+    const matchedKey = matchBehaviorTemplateKey(bp && bp.name);
     activeModal = {
       type: 'behavior_program',
       clientId: bp.client_id,
       behavior: bp,
       focusSection,
       methods: normalizeModalBehaviorMethods(bp),
-      draftFields: null
+      draftFields: null,
+      builderState: matchedKey
+        ? { ...buildDefaultBehaviorBuilderState(matchedKey), open: false }
+        : { templateKey: '', selectedTopographies: [], customTopographies: [], forceChoice: '', offsetChoice: '', selectedExclusions: [], open: false }
     };
     render();
   }),
+  applyCompiledBehaviorBuilder: () => {
+    if (!activeModal || activeModal.type !== 'behavior_program' || !activeModal.builderState) return;
+    const curName = (activeModal.draftFields && activeModal.draftFields.name) || val('bp_name') || '';
+    const compiled = compileBehaviorTemplateDefinition(activeModal.builderState, curName);
+    if (!compiled) return;
+    const prev = activeModal.draftFields || {};
+    activeModal.draftFields = {
+      ...prev,
+      name: curName.trim() || compiled.name,
+      function_hypothesis: prev.function_hypothesis || compiled.function_hypothesis,
+      operational_definition: compiled.operational_definition,
+      onset_criteria: compiled.onset_criteria,
+      offset_criteria: compiled.offset_criteria,
+      examples: compiled.examples,
+      non_examples: compiled.non_examples,
+      intensity_criteria: compiled.intensity_criteria,
+      replacement_skill_goal: prev.replacement_skill_goal || compiled.replacement_skill_goal,
+      reduction_goal: compiled.reduction_goal,
+      status: prev.status || 'active',
+      change_summary: prev.change_summary || ''
+    };
+  },
+  toggleBehaviorBuilderOpen: () => {
+    if (!activeModal || activeModal.type !== 'behavior_program') return;
+    act.syncBehaviorModalInputsFromDom();
+    activeModal.builderState = activeModal.builderState || { templateKey: '', selectedTopographies: [], customTopographies: [], forceChoice: '', offsetChoice: '', selectedExclusions: [], open: true };
+    activeModal.builderState.open = !activeModal.builderState.open;
+    render();
+  },
+  selectBehaviorTemplate: (tplKey, preserveTypedName = false) => {
+    if (!activeModal || activeModal.type !== 'behavior_program') return;
+    const tpl = BEHAVIOR_DEFINITION_TEMPLATES[tplKey];
+    if (!tpl) return;
+    act.syncBehaviorModalInputsFromDom();
+    const prevName = String((activeModal.draftFields && activeModal.draftFields.name) || '').trim();
+    const isPrevDefaultName = !prevName || Object.values(BEHAVIOR_DEFINITION_TEMPLATES).some((t) => t.defaultName.toLowerCase() === prevName.toLowerCase()) || prevName === 'Screaming / Vocal Protest';
+    const nextName = (preserveTypedName && prevName) ? prevName : (isPrevDefaultName ? tpl.defaultName : tpl.defaultName);
+    activeModal.builderState = buildDefaultBehaviorBuilderState(tplKey);
+    activeModal.draftFields = {
+      ...(activeModal.draftFields || {}),
+      name: nextName,
+      function_hypothesis: tpl.defaultFunction,
+      replacement_skill_goal: tpl.replacementGoal,
+      reduction_goal: tpl.reductionGoal
+    };
+    act.applyCompiledBehaviorBuilder();
+    render();
+  },
+  toggleBehaviorTopography: (optText) => {
+    if (!activeModal || activeModal.type !== 'behavior_program' || !activeModal.builderState) return;
+    act.syncBehaviorModalInputsFromDom();
+    const list = activeModal.builderState.selectedTopographies || [];
+    const idx = list.indexOf(optText);
+    if (idx >= 0) list.splice(idx, 1);
+    else list.push(optText);
+    activeModal.builderState.selectedTopographies = list;
+    act.applyCompiledBehaviorBuilder();
+    render();
+  },
+  addCustomBehaviorTopography: () => {
+    if (!activeModal || activeModal.type !== 'behavior_program' || !activeModal.builderState) return;
+    const inp = document.getElementById('bp_custom_topo');
+    const txt = inp ? inp.value.trim() : '';
+    if (!txt) return;
+    act.syncBehaviorModalInputsFromDom();
+    activeModal.builderState.customTopographies = activeModal.builderState.customTopographies || [];
+    if (!activeModal.builderState.customTopographies.includes(txt)) {
+      activeModal.builderState.customTopographies.push(txt);
+    }
+    activeModal.builderState.selectedTopographies = activeModal.builderState.selectedTopographies || [];
+    if (!activeModal.builderState.selectedTopographies.includes(txt)) {
+      activeModal.builderState.selectedTopographies.push(txt);
+    }
+    act.applyCompiledBehaviorBuilder();
+    render();
+  },
+  setBehaviorBuilderForce: (fOpt) => {
+    if (!activeModal || activeModal.type !== 'behavior_program' || !activeModal.builderState) return;
+    act.syncBehaviorModalInputsFromDom();
+    activeModal.builderState.forceChoice = fOpt;
+    act.applyCompiledBehaviorBuilder();
+    render();
+  },
+  setBehaviorBuilderOffset: (oOpt) => {
+    if (!activeModal || activeModal.type !== 'behavior_program' || !activeModal.builderState) return;
+    act.syncBehaviorModalInputsFromDom();
+    activeModal.builderState.offsetChoice = oOpt;
+    act.applyCompiledBehaviorBuilder();
+    render();
+  },
+  toggleBehaviorExclusion: (exOpt) => {
+    if (!activeModal || activeModal.type !== 'behavior_program' || !activeModal.builderState) return;
+    act.syncBehaviorModalInputsFromDom();
+    const list = activeModal.builderState.selectedExclusions || [];
+    const idx = list.indexOf(exOpt);
+    if (idx >= 0) list.splice(idx, 1);
+    else list.push(exOpt);
+    activeModal.builderState.selectedExclusions = list;
+    act.applyCompiledBehaviorBuilder();
+    render();
+  },
+  applyBehaviorTemplateMethods: (tplKey) => {
+    if (!activeModal || activeModal.type !== 'behavior_program') return;
+    const tpl = BEHAVIOR_DEFINITION_TEMPLATES[tplKey];
+    if (!tpl || !Array.isArray(tpl.recommendedMethods) || !tpl.recommendedMethods.length) return;
+    act.syncBehaviorModalInputsFromDom();
+    activeModal.methods = tpl.recommendedMethods.map((mKey, i) => {
+      const spec = CLIENT_MEASUREMENT_METHODS_SPEC[mKey] || CLIENT_MEASUREMENT_METHODS_SPEC.frequency;
+      const baseVal = mKey === 'duration' ? '5' : (mKey === 'intensity' ? 'Moderate' : (mKey === 'latency' ? '15' : '3.0'));
+      const targVal = mKey === 'duration' ? '1' : (mKey === 'intensity' ? 'Mild or 0 Severe' : (mKey === 'latency' ? '5' : '0.5'));
+      return {
+        id: `m_tpl_${Date.now()}_${i + 1}`,
+        method: spec.key,
+        method_label: spec.label,
+        baseline_value: baseVal,
+        unit: spec.defaultUnit,
+        observation_period: 'Across 3 baseline sessions',
+        target_criterion: targVal,
+        target_unit: spec.defaultUnit,
+        mastery_criterion: mKey === 'intensity' ? '0 Severe episodes & ≤ Mild across 3 consecutive sessions' : `≤ ${targVal} ${spec.defaultUnit} across 3 consecutive sessions`,
+        mastery_timeframe: 'Across 3 consecutive sessions',
+        data_entry_format: spec.defaultDataEntryFormat,
+        graph_type: spec.defaultGraphType,
+        clinical_note: spec.clinicalNote || ''
+      };
+    });
+    render();
+  },
+  onBehaviorNameInput: (typedName) => {
+    if (!activeModal || activeModal.type !== 'behavior_program') return;
+    const hintBox = document.getElementById('bp_tpl_match_hint');
+    if (!hintBox) return;
+    const matchedKey = matchBehaviorTemplateKey(typedName);
+    const curKey = activeModal.builderState && activeModal.builderState.templateKey;
+    if (matchedKey && matchedKey !== curKey) {
+      const tpl = BEHAVIOR_DEFINITION_TEMPLATES[matchedKey];
+      hintBox.style.display = 'block';
+      hintBox.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--ok-light);border:1px solid var(--ok-border);border-radius:var(--radius-sm);padding:7px 10px;font-size:0.78rem;color:#065f46"><span>Matched clinical template: <b>${esc(tpl.defaultName)}</b> — select observable forms via multiple-choice instead of writing from scratch.</span><button type="button" class="ok" style="padding:4px 10px;font-size:0.74rem" onclick="act.selectBehaviorTemplate('${tpl.key}', true)">Use ${esc(tpl.shortLabel)} Checklist</button></div>`;
+    } else {
+      hintBox.style.display = 'none';
+      hintBox.innerHTML = '';
+    }
+  },
   syncBehaviorModalInputsFromDom: () => {
     if (!activeModal || activeModal.type !== 'behavior_program') return;
     if (!document.getElementById('bp_name')) return;
@@ -17290,28 +17936,59 @@ const act = {
   aiRecommendInBehaviorModal: safe(async (cid) => {
     const bName = val('bp_name').trim();
     const rGoal = val('bp_reduction_goal').trim();
-    const query = rGoal || `Decrease ${bName || 'target behavior'}`;
+    // Always prioritize the current Behavior Name so switching from e.g. SIB -> aggression never re-runs stale reduction goal text
+    const query = bName ? `Decrease ${bName}` : (rGoal || 'Decrease target behavior');
     const res = await api('POST', '/api/smart-goal-builder/analyze', {
       client_id: cid,
       goalText: query,
       goalType: 'behavior_reduction',
-      domain: `Behavior Reduction — ${bName}`
+      domain: `Behavior Reduction — ${bName || 'Target Behavior'}`
     });
-    const setIf = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
-    setIf('bp_def', res.operationalDefinition?.summary || '');
-    setIf('bp_onset', res.operationalDefinition?.onsetCriteria || '');
-    setIf('bp_offset', res.operationalDefinition?.offsetCriteria || '');
-    setIf('bp_examples', (res.operationalDefinition?.examples || []).join('; '));
-    setIf('bp_non', (res.operationalDefinition?.nonExamples || []).join('; '));
-    const pKey = res.measurementPlan?.primaryKey || 'frequency';
-    const validBpMethods = ['frequency', 'rate', 'duration', 'latency', 'irt', 'partial_interval', 'whole_interval', 'mts', 'abc'];
-    setIf('bp_method', validBpMethods.includes(pKey) ? pKey : 'frequency');
-    if (!rGoal) setIf('bp_reduction_goal', res.refinedGoalText || query);
-    setIf('bp_mastery', res.masteryRecommendation?.suggestedCriterion || '≤ 0.5 episodes/hr across 3 consecutive sessions');
+    const matchedKey = matchBehaviorTemplateKey(bName);
+    if (activeModal && activeModal.type === 'behavior_program') {
+      act.syncBehaviorModalInputsFromDom();
+      if (matchedKey) {
+        activeModal.builderState = buildDefaultBehaviorBuilderState(matchedKey);
+      }
+      const pKey = res.measurementPlan?.primaryKey || 'frequency';
+      const validBpMethods = ['frequency', 'rate', 'duration', 'latency', 'irt', 'partial_interval', 'whole_interval', 'mts', 'abc'];
+      const chosenPrimary = validBpMethods.includes(pKey) ? pKey : 'frequency';
+      if (Array.isArray(activeModal.methods) && activeModal.methods.length) {
+        const spec = CLIENT_MEASUREMENT_METHODS_SPEC[chosenPrimary] || CLIENT_MEASUREMENT_METHODS_SPEC.frequency;
+        activeModal.methods[0] = {
+          ...activeModal.methods[0],
+          method: spec.key,
+          method_label: spec.label,
+          unit: spec.defaultUnit,
+          target_unit: spec.defaultUnit,
+          data_entry_format: spec.defaultDataEntryFormat,
+          graph_type: spec.defaultGraphType
+        };
+      }
+      activeModal.draftFields = {
+        ...(activeModal.draftFields || {}),
+        name: bName || (matchedKey ? BEHAVIOR_DEFINITION_TEMPLATES[matchedKey].defaultName : 'Target Behavior'),
+        operational_definition: res.operationalDefinition?.summary || '',
+        onset_criteria: res.operationalDefinition?.onsetCriteria || '',
+        offset_criteria: res.operationalDefinition?.offsetCriteria || '',
+        examples: (res.operationalDefinition?.examples || []).join('; '),
+        non_examples: (res.operationalDefinition?.nonExamples || []).join('; '),
+        reduction_goal: res.refinedGoalText || query
+      };
+      await render();
+    } else {
+      const setIf = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
+      setIf('bp_def', res.operationalDefinition?.summary || '');
+      setIf('bp_onset', res.operationalDefinition?.onsetCriteria || '');
+      setIf('bp_offset', res.operationalDefinition?.offsetCriteria || '');
+      setIf('bp_examples', (res.operationalDefinition?.examples || []).join('; '));
+      setIf('bp_non', (res.operationalDefinition?.nonExamples || []).join('; '));
+      setIf('bp_reduction_goal', res.refinedGoalText || query);
+    }
     const banner = document.getElementById('bp_ai_banner');
     if (banner) {
       banner.style.display = 'block';
-      banner.innerHTML = `<b>AI Recommended Behavior Plan:</b> Primary Measurement: <b>${esc(res.measurementPlan?.primaryMethod || '')}</b>${res.measurementPlan?.secondaryMethod ? ` + Secondary: <b>${esc(res.measurementPlan.secondaryMethod)}</b>` : ''}<br><span>${esc(res.measurementPlan?.rationale || '')}</span>`;
+      banner.innerHTML = `<b>AI Recommended Behavior Plan (${esc(bName || 'Behavior')}):</b> Primary Measurement: <b>${esc(res.measurementPlan?.primaryMethod || '')}</b>${res.measurementPlan?.secondaryMethod ? ` + Secondary: <b>${esc(res.measurementPlan.secondaryMethod)}</b>` : ''}<br><span>${esc(res.measurementPlan?.rationale || '')}</span>`;
     }
   }),
   addAuth: safe(async (id) => { await api('POST', `/api/clients/${id}/auths`, { code: val('ac'), authorized: val('au') }); render(); }),

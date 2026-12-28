@@ -3306,6 +3306,70 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Domain-Reported Goal Planning & RBT Visibility: Planned drafts, Client 360, Directory 360 & RBT Live Session grouped and reported by clinical domain verified');
   }
 
+  // K. Multiple-Choice Target Behavior Operational Definition Builder & SIB/Aggression/Custom Reduction Analyzer
+  {
+    const anSib = await b('POST', '/api/smart-goal-builder/analyze', {
+      client_id: 2,
+      goalText: 'Decrease SIB',
+      goalType: 'behavior_reduction',
+      domain: 'Behavior Reduction — SIB'
+    });
+    const anAgg = await b('POST', '/api/smart-goal-builder/analyze', {
+      client_id: 2,
+      goalText: 'Decrease aggression',
+      goalType: 'behavior_reduction',
+      domain: 'Behavior Reduction — aggression'
+    });
+    const anElop = await b('POST', '/api/smart-goal-builder/analyze', {
+      client_id: 2,
+      goalText: 'Decrease Elopement',
+      goalType: 'behavior_reduction'
+    });
+    const anCustom = await b('POST', '/api/smart-goal-builder/analyze', {
+      client_id: 2,
+      goalText: 'Decrease climbing furniture',
+      goalType: 'behavior_reduction'
+    });
+
+    const sibOk = anSib.s === 200 && anSib.j &&
+      anSib.j.goalType === 'behavior_reduction' &&
+      anSib.j.measurementPlan && anSib.j.measurementPlan.primaryKey === 'frequency' &&
+      anSib.j.measurementPlan.secondaryKey === 'intensity' &&
+      /head-banging|self-biting|forceful contact/i.test(anSib.j.operationalDefinition && anSib.j.operationalDefinition.summary || '') &&
+      !/target skill/i.test(anSib.j.operationalDefinition && anSib.j.operationalDefinition.summary || '');
+    const aggOk = anAgg.s === 200 && anAgg.j &&
+      anAgg.j.measurementPlan && anAgg.j.measurementPlan.primaryKey === 'frequency' &&
+      /another person/i.test(anAgg.j.operationalDefinition && anAgg.j.operationalDefinition.summary || '') &&
+      !/Decrease SIB/i.test(anAgg.j.operationalDefinition && anAgg.j.operationalDefinition.summary || '');
+    const elopOk = anElop.s === 200 && anElop.j &&
+      anElop.j.measurementPlan && anElop.j.measurementPlan.primaryKey === 'frequency' &&
+      /3 feet|boundary|doorway/i.test(anElop.j.operationalDefinition && anElop.j.operationalDefinition.summary || '');
+    const customOk = anCustom.s === 200 && anCustom.j &&
+      anCustom.j.measurementPlan && anCustom.j.measurementPlan.primaryKey === 'frequency' &&
+      !/target skill|trial_by_trial/i.test(JSON.stringify(anCustom.j.operationalDefinition || {}));
+
+    const appTxt5 = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const cssTxt5 = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+    const uiHooksOk = [
+      'const BEHAVIOR_DEFINITION_TEMPLATES',
+      'function compileBehaviorTemplateDefinition',
+      'selectBehaviorTemplate:',
+      'toggleBehaviorTopography:',
+      'addCustomBehaviorTopography:',
+      'setBehaviorBuilderForce:',
+      'setBehaviorBuilderOffset:',
+      'toggleBehaviorExclusion:',
+      'applyBehaviorTemplateMethods:',
+      'onBehaviorNameInput:',
+      'GUIDED MULTIPLE-CHOICE DEFINITION BUILDER',
+      'Head-banging against hard surfaces'
+    ].every((tok) => appTxt5.includes(tok)) &&
+      cssTxt5.includes('.beh-tpl-panel') && cssTxt5.includes('.beh-mc-opt');
+
+    ok(sibOk && aggOk && elopOk && customOk && uiHooksOk,
+       'Multiple-Choice Behavior Definition Builder & Reduction AI Analyzer: SIB, Aggression, Elopement & custom behaviors never fall back to Trial-by-Trial and wire full multi-choice checklist');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);
