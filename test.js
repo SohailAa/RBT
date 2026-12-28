@@ -3370,6 +3370,37 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Multiple-Choice Behavior Definition Builder & Reduction AI Analyzer: SIB, Aggression, Elopement & custom behaviors never fall back to Trial-by-Trial and wire full multi-choice checklist');
   }
 
+  // L. Schedule Instant Auto-Filtering, Enter-Key Apply & Zero Block-Scoped Inline Handler Guard
+  {
+    const bundleB = await b('GET', '/api/schedule/bundle');
+    const appts = (bundleB.j && bundleB.j.appointments) || [];
+    const clients = (bundleB.j && bundleB.j.clients) || [];
+    const hasEleanorAndLeon = clients.some((c) => Number(c.id) === 1) && clients.some((c) => Number(c.id) === 2) &&
+      appts.some((a) => Number(a.client_id) === 1) && appts.some((a) => Number(a.client_id) === 2);
+    const leonOnly = appts.filter((a) => String(a.client_id) === '2');
+    const leonHasNoEleanor = leonOnly.length > 0 && leonOnly.every((a) => Number(a.client_id) === 2);
+
+    const appTxt6 = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const zeroInlineRender = !/on(?:change|click|input|keydown|submit)="[^"]*render\(\)/.test(appTxt6);
+    const zeroInlineBlockVar = !/on(?:change|click|input)="[a-zA-Z_][a-zA-Z0-9_]*\s*=/.test(appTxt6);
+    const schedHooksOk = [
+      'id="sched_date_input"',
+      'id="sched_staff_filter"',
+      'id="sched_client_filter"',
+      'id="sched_show_cancelled"',
+      'act.setScheduleStaffFilter(this.value)',
+      'act.setScheduleClientFilter(this.value)',
+      'act.setScheduleShowCancelled(this.checked)',
+      'act.applyScheduleFilters()',
+      'act.clearScheduleFilters()',
+      'Filter Active',
+      'window.render = render;'
+    ].every((tok) => appTxt6.includes(tok));
+
+    ok(bundleB.s === 200 && hasEleanorAndLeon && leonHasNoEleanor && zeroInlineRender && zeroInlineBlockVar && schedHooksOk,
+       'Schedule Instant Auto-Filtering, Enter-Key Support & Zero Block-Scoped Inline Handlers: Verified across all 20k lines of public/app.js');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

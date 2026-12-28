@@ -2427,7 +2427,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261227_12';
+const EBA_SERVER_BUILD = '20261227_13';
 
 function listOpenSessionsForUser(u) {
   if (!u || u.role === 'PARENT') return [];

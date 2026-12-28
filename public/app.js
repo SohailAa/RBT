@@ -472,7 +472,7 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             ${[['all', `All (${filteredByInst.length})`], ['priority', `Priority Gaps ≥45 (${filteredByInst.filter(r => r.gapAnalysis && r.gapAnalysis.assessed && r.gapAnalysis.gapScore >= 45).length})`], ['probes', `Unassessed Probes (${unpopulatedRows.length})`]].map(([fk, flbl]) => `
-              <button type="button" class="${domainMatrixGapFilter === fk ? 'ok' : 'sec'}" style="padding:4px 10px;font-size:0.75rem" onclick="domainMatrixGapFilter='${fk}';render()">${flbl}</button>
+              <button type="button" class="${domainMatrixGapFilter === fk ? 'ok' : 'sec'}" style="padding:4px 10px;font-size:0.75rem" onclick="act.setDomainMatrixGapFilter('${fk}')">${flbl}</button>
             `).join('')}
           </div>
         </div>
@@ -809,7 +809,7 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
           <span><b>Editor Ready:</b> ${esc(smartGoalLoadedNotice)}</span>
           <div style="display:flex;gap:6px">
             ${smartGoalEditingDraftId ? `<button type="button" class="sec" style="padding:3px 9px;font-size:0.74rem" onclick="act.clearSmartGoalEditingDraft()">Start Fresh Draft</button>` : ''}
-            <button type="button" class="sec" style="padding:3px 8px;font-size:0.74rem" onclick="smartGoalLoadedNotice='';render()">Dismiss</button>
+            <button type="button" class="sec" style="padding:3px 8px;font-size:0.74rem" onclick="act.dismissSmartGoalNotice()">Dismiss</button>
           </div>
         </div>
       ` : ''}
@@ -2168,7 +2168,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_12';
+const EBA_CLIENT_BUILD = '20261227_13';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3674,7 +3674,7 @@ function renderBcbaKpi(d) {
         <input
           placeholder="Search client, RBT, or diagnosis..."
           value="${esc(bcbaClientSearchQuery)}"
-          oninput="bcbaClientSearchQuery=this.value;const g=document.getElementById('bcba_client_cards_grid');if(g)g.innerHTML=window.renderBcbaClientCardsHtml(lastBcbaClientProfiles);"
+          oninput="act.setBcbaClientSearch(this.value)"
           style="margin:0;padding:6px 11px;font-size:0.82rem;width:235px;background:#ffffff"
         >
       </div>
@@ -4132,7 +4132,7 @@ async function clientsView() {
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <div style="width:280px">
-        <input style="margin:0" placeholder="Search client, diagnosis, RBT..." value="${esc(clientSearchQuery)}" oninput="clientSearchQuery=this.value;render()">
+        <input id="clients_dir_search" style="margin:0" placeholder="Search client, diagnosis, RBT..." value="${esc(clientSearchQuery)}" oninput="act.setClientSearchQuery(this.value)">
       </div>
       ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
         <button class="sec" onclick="act.openScheduleRbtModal()">Schedule RBT Session</button>
@@ -4272,7 +4272,7 @@ async function clientsView() {
             <span style="font-family:var(--font-mono);font-size:0.71rem;font-weight:700;color:var(--slate-600);text-transform:uppercase;letter-spacing:0.04em">Planned Goals by Clinical Domain:</span>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${domBreakdown.map((db) => `
-                <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.73rem" onclick="skillsDomainFilter=${escJsonAttr(db.domain)};act.quickPillar(${c.id}, 'skills')" title="Open ${esc(db.domain)} goals for ${esc(c.name)}">
+                <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.73rem" onclick="act.openClientSkillsDomain(${c.id}, ${escJsonAttr(db.domain)})" title="Open ${esc(db.domain)} goals for ${esc(c.name)}">
                   ${esc(db.domain)} <span class="domain-chip-cnt">${db.totalGoals} · ${db.avgPct}%</span>
                 </button>
               `).join('')}
@@ -4316,7 +4316,7 @@ async function clientsView() {
                 <b style="color:${g.stalled ? 'var(--warn)' : 'var(--slate-800)'};font-size:0.86rem">${esc(g.title)}</b>
                 <div style="font-size:0.76rem;color:var(--slate-500)">Current: <b>${g.current}%</b> (Started at ${g.baseline}% · Target ${g.target}%)</div>
               </div>
-              <button class="sec" style="padding:5px 10px;font-size:0.76rem;white-space:nowrap" onclick="skillsDomainFilter=${escJsonAttr(g.domain || 'ALL')};act.quickPillar(${c.id}, 'skills')">Open Goal →</button>
+              <button class="sec" style="padding:5px 10px;font-size:0.76rem;white-space:nowrap" onclick="act.openClientSkillsDomain(${c.id}, ${escJsonAttr(g.domain || 'ALL')})">Open Goal →</button>
             </div>
           `).join('') || '<p style="color:var(--slate-500);font-size:0.82rem;padding:8px 0;margin:0">All active goals are progressing well.</p>'}
         </div>
@@ -4679,7 +4679,7 @@ async function clientView(id) {
             return `
               <div class="domain-chip-bar" style="margin-top:8px">
                 ${ovGroups.map((grp) => `
-                  <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.73rem" onclick="skillsDomainFilter=${escJsonAttr(grp.domain)};act.setTab('skills')">
+                  <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.73rem" onclick="act.openClientSkillsDomain(${c.id}, ${escJsonAttr(grp.domain)})">
                     ${esc(grp.domain)} <span class="domain-chip-cnt">${grp.items.length}</span>
                   </button>
                 `).join('')}
@@ -6754,8 +6754,12 @@ async function scheduleView() {
     if (scheduleClientFilter !== 'ALL' && String(x.client_id) !== String(scheduleClientFilter)) return false;
     if (canManage) {
       if (scheduleStaffFilter === 'RBT_ONLY' && x.role !== 'RBT') return false;
-      if (scheduleStaffFilter === 'BCBA_ONLY' && x.role !== 'BCBA') return false;
-      if (!['ALL', 'RBT_ONLY', 'BCBA_ONLY'].includes(scheduleStaffFilter) && String(x.user_id) !== String(scheduleStaffFilter)) return false;
+      if (scheduleStaffFilter === 'BCBA_ONLY' && x.role !== 'BCBA' && !x.bcba_attending) return false;
+      if (!['ALL', 'RBT_ONLY', 'BCBA_ONLY'].includes(scheduleStaffFilter)) {
+        const matchesOwner = String(x.user_id) === String(scheduleStaffFilter);
+        const matchesOverlap = Boolean(x.bcba_attending) && String(x.bcba_id) === String(scheduleStaffFilter);
+        if (!matchesOwner && !matchesOverlap) return false;
+      }
     }
     return true;
   });
@@ -6814,7 +6818,7 @@ async function scheduleView() {
           <h3 style="margin:0">Quick Single Session</h3>
           <p style="margin:2px 0 0;font-size:0.8rem;color:var(--slate-600)">Need a repeating schedule for weeks or months ahead? Use <b>Recurring Schedule</b> above.</p>
         </div>
-        <button type="button" class="sec" style="padding:5px 10px" onclick="scheduleShowQuickForm=false;render()">✕ Hide</button>
+        <button type="button" class="sec" style="padding:5px 10px" onclick="act.toggleScheduleQuickForm(false)">✕ Hide</button>
       </div>
       <div class="row">
         <div>
@@ -7205,6 +7209,7 @@ async function scheduleView() {
         const dayAppts = allAppts.filter((x) => {
           const stStatus = x.derived_status || x.status || 'scheduled';
           if (['cancelled', 'paused'].includes(stStatus)) return false;
+          if (scheduleClientFilter !== 'ALL' && String(x.client_id) !== String(scheduleClientFilter)) return false;
           if (String(x.start || '').slice(0, 10) !== dStr) return false;
           return Number(x.user_id) === Number(st.id) || (st.role === 'BCBA' && x.bcba_attending && Number(x.bcba_id) === Number(st.id));
         });
@@ -7370,7 +7375,7 @@ async function scheduleView() {
           <button type="button" class="ok" onclick="act.openRecurringScheduleModal()">+ Recurring</button>
         ` : ''}
         ${canBook ? `
-          <button type="button" class="sec" onclick="scheduleShowQuickForm=!scheduleShowQuickForm;render()">${scheduleShowQuickForm ? '✕ Close Quick Form' : '+ Single Session'}</button>
+          <button type="button" class="sec" onclick="act.toggleScheduleQuickForm()">${scheduleShowQuickForm ? '✕ Close Quick Form' : '+ Single Session'}</button>
         ` : ''}
       </div>
     </div>
@@ -7395,24 +7400,75 @@ async function scheduleView() {
         </div>
 
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <input type="date" value="${esc(focusDate)}" style="margin:0;width:auto;min-height:34px;padding:5px 8px" onchange="act.setCalDate(this.value)" title="Jump to any date">
+          <input id="sched_date_input" type="date" value="${esc(focusDate)}" style="margin:0;width:auto;min-height:34px;padding:5px 8px" onchange="act.setCalDate(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();act.applyScheduleFilters();}" title="Jump to any date (updates automatically or press Enter)">
           ${canManage ? `
-            <select style="margin:0;width:auto;min-width:170px;min-height:34px;padding:5px 8px;background:#fff" onchange="scheduleStaffFilter=this.value;render()">
+            <select id="sched_staff_filter" style="margin:0;width:auto;min-width:170px;min-height:34px;padding:5px 8px;background:#fff" onchange="act.setScheduleStaffFilter(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();act.applyScheduleFilters();}">
               <option value="ALL" ${scheduleStaffFilter === 'ALL' ? 'selected' : ''}>All Clinicians</option>
               <option value="RBT_ONLY" ${scheduleStaffFilter === 'RBT_ONLY' ? 'selected' : ''}>RBTs Only</option>
               <option value="BCBA_ONLY" ${scheduleStaffFilter === 'BCBA_ONLY' ? 'selected' : ''}>BCBAs Only</option>
               ${staff.map((s) => `<option value="${s.id}" ${String(scheduleStaffFilter) === String(s.id) ? 'selected' : ''}>${esc(s.name)} (${s.role})</option>`).join('')}
             </select>
           ` : ''}
-          <select style="margin:0;width:auto;min-width:150px;min-height:34px;padding:5px 8px;background:#fff" onchange="scheduleClientFilter=this.value;render()">
+          <select id="sched_client_filter" style="margin:0;width:auto;min-width:150px;min-height:34px;padding:5px 8px;background:#fff" onchange="act.setScheduleClientFilter(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();act.applyScheduleFilters();}">
             <option value="ALL" ${scheduleClientFilter === 'ALL' ? 'selected' : ''}>All Clients</option>
             ${clients.map((c) => `<option value="${c.id}" ${String(scheduleClientFilter) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
           </select>
           <label style="display:inline-flex;align-items:center;gap:5px;margin:0;font-size:0.78rem;color:var(--slate-600);cursor:pointer;white-space:nowrap">
-            <input type="checkbox" style="width:auto;margin:0" ${scheduleShowCancelled ? 'checked' : ''} onchange="scheduleShowCancelled=this.checked;render()"> Show Cancelled
+            <input id="sched_show_cancelled" type="checkbox" style="width:auto;margin:0" ${scheduleShowCancelled ? 'checked' : ''} onchange="act.setScheduleShowCancelled(this.checked)" onkeydown="if(event.key==='Enter'){event.preventDefault();act.applyScheduleFilters();}"> Show Cancelled
           </label>
         </div>
       </div>
+
+      ${(() => {
+        const hasFilter = scheduleClientFilter !== 'ALL' || (canManage && scheduleStaffFilter !== 'ALL') || scheduleShowCancelled;
+        if (!hasFilter) return '';
+        const filterParts = [];
+        if (scheduleClientFilter !== 'ALL') {
+          const cl = clients.find((c) => String(c.id) === String(scheduleClientFilter));
+          filterParts.push(`Client: ${cl ? cl.name : `#${scheduleClientFilter}`}`);
+        }
+        if (canManage && scheduleStaffFilter !== 'ALL') {
+          if (scheduleStaffFilter === 'RBT_ONLY') filterParts.push('Clinicians: RBTs Only');
+          else if (scheduleStaffFilter === 'BCBA_ONLY') filterParts.push('Clinicians: BCBAs Only');
+          else {
+            const stf = staff.find((s) => String(s.id) === String(scheduleStaffFilter));
+            filterParts.push(`Clinician: ${stf ? stf.name : `#${scheduleStaffFilter}`}`);
+          }
+        }
+        if (scheduleShowCancelled) filterParts.push('Including Cancelled');
+
+        let periodStartIso = focusDate;
+        let periodEndIso = focusDate;
+        if (scheduleViewMode === 'week' || scheduleViewMode === 'availability') {
+          periodStartIso = calStartOfWeek(focusDate);
+          periodEndIso = calAddDays(periodStartIso, 6);
+        } else if (scheduleViewMode === 'month') {
+          const [yr, mo] = focusDate.split('-').map(Number);
+          periodStartIso = `${yr}-${String(mo).padStart(2, '0')}-01`;
+          periodEndIso = `${yr}-${String(mo).padStart(2, '0')}-31`;
+        }
+        const inPeriodCount = filteredAppts.filter((x) => {
+          const d = String(x.start || '').slice(0, 10);
+          return d >= periodStartIso && d <= periodEndIso;
+        }).length;
+        const otherMatch = inPeriodCount === 0
+          ? (filteredAppts.find((x) => String(x.start || '').slice(0, 10) >= todayIso) || filteredAppts[0] || null)
+          : null;
+        const nextMatchDate = otherMatch ? String(otherMatch.start || '').slice(0, 10) : '';
+        return `
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:7px 10px;border-radius:var(--radius-sm);background:var(--ok-light);border:1px solid var(--ok-border);font-size:0.78rem;color:#065f46">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="domain-pill">Filter Active</span>
+            <b>${esc(filterParts.join(' · '))}</b>
+            <span style="font-family:var(--font-mono);font-size:0.73rem">${inPeriodCount} in view · ${filteredAppts.length} total matching</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            ${nextMatchDate ? `<button type="button" class="ok" style="padding:3px 9px;font-size:0.73rem;min-height:28px" onclick="act.setCalDate('${nextMatchDate}')">Jump to ${esc(new Date(nextMatchDate + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))} →</button>` : ''}
+            <button type="button" class="sec" style="padding:3px 9px;font-size:0.73rem;min-height:28px" onclick="act.clearScheduleFilters()">Reset Filters</button>
+          </div>
+        </div>
+        `;
+      })()}
 
       <div class="cal-legend-row">
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#16a34a"></span>RBT Session</span>
@@ -8051,7 +8107,7 @@ async function sessionView(id) {
             ${!ended && activeFeedback.canUndoSid ? `
               <button type="button" class="sess-undo-inline" style="background:#ffffff;border-color:#0f7d75;color:#071710" onclick="act.undoLastSessionAction(${activeFeedback.canUndoSid})">↩ Undo</button>
             ` : ''}
-            <button type="button" class="sess-undo-inline" style="background:#ffffff" onclick="sessionSaveFeedback=null;lastUndoFeedbackMsg='';render()">✕</button>
+            <button type="button" class="sess-undo-inline" style="background:#ffffff" onclick="act.dismissSessionFeedback()">✕</button>
           </div>
         </div>
       ` : ''}
@@ -8574,7 +8630,7 @@ async function sessionView(id) {
           <button type="button" class="sess-undo-inline" onclick="go('client', ${client.id})">Open Client Profile</button>
           <button type="button" class="sess-undo-inline" onclick="act.toggleKidMode()">★ ${showKidMode ? 'Collapse Token Settings' : 'Expand Token Settings'}</button>
           ${isClinicalSupervisor ? `
-            <button type="button" class="sess-undo-inline" style="background:#071710;color:#fff;border-color:#071710" onclick="rbtFullClinicalView=true;render()">
+            <button type="button" class="sess-undo-inline" style="background:#071710;color:#fff;border-color:#071710" onclick="act.setRbtFullClinicalView(true)">
                BCBA Full Clinical Controls
             </button>
           ` : ''}
@@ -8669,7 +8725,7 @@ async function sessionView(id) {
       <p class="page-sub">Client: <b>${esc(client.name)}</b> · Full 9-Method Behavior Suite & 10-Level Prompt Hierarchy</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="ok" style="background:#0f4c5c" onclick="rbtFullClinicalView=false;render()">Switch to Simplified RBT View</button>
+      <button class="ok" style="background:#0f4c5c" onclick="act.setRbtFullClinicalView(false)">Switch to Simplified RBT View</button>
       <button class="ok" onclick="act.openCreateGoalModal(${client.id})">+ Create New Goal</button>
       <button class="sec" onclick="go('client', ${client.id})">Client 360 Record</button>
     </div>
@@ -8751,7 +8807,7 @@ async function sessionView(id) {
         ${kidPraiseMsg ? `
           <div class="kid-praise-pop">
             <span>${esc(kidPraiseMsg)}</span>
-            <button style="background:transparent;border:none;color:#fff;font-size:0.85rem;padding:2px 8px;box-shadow:none" onclick="kidPraiseMsg='';render()">✕</button>
+            <button style="background:transparent;border:none;color:#fff;font-size:0.85rem;padding:2px 8px;box-shadow:none" onclick="act.dismissKidPraise()">✕</button>
           </div>
         ` : ''}
 
@@ -9683,8 +9739,8 @@ async function licensingView() {
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <span class="badge ${dbEngine === 'postgres' ? 'ok' : ''}">${dbEngine === 'postgres' ? 'PostgreSQL Cloud' : dbEngine === 'sqlite' ? 'SQLite' : 'Sandbox DB'}</span>
       <span class="badge p">${hipaa.idleTimeoutMinutes || 15}m Auto-Lock</span>
-      ${isVendorAdmin ? `<button class="ok" onclick="licensingSubTab='workspace';showProvisionClinicForm=!showProvisionClinicForm;render()">+ Provision Clinic</button>` : ''}
-      ${isVendorAdmin ? `<button class="sec" onclick="licensingSubTab='portfolio';showIssueLicenseForm=true;render()">Issue License</button>` : ''}
+      ${isVendorAdmin ? `<button class="ok" onclick="act.setLicensingUiState({subTab:'workspace',toggleProvision:true})">+ Provision Clinic</button>` : ''}
+      ${isVendorAdmin ? `<button class="sec" onclick="act.setLicensingUiState({subTab:'portfolio',showIssue:true})">Issue License</button>` : ''}
       <a href="/website.html" target="_blank" class="btn sec" style="text-decoration:none">Product Site</a>
     </div>
   </div>
@@ -9756,7 +9812,7 @@ async function licensingView() {
       <div class="card" style="background:#f0fdfa;border:2px solid #0d9488;margin-bottom:16px">
         <div class="flex-between" style="margin-bottom:10px">
           <h3 style="margin:0;color:#0f766e">White-Glove Pilot Clinic Onboarding (No Payment System Required)</h3>
-          <button class="sec" style="padding:4px 10px" onclick="showProvisionClinicForm=false;render()">✕</button>
+          <button class="sec" style="padding:4px 10px" onclick="act.setLicensingUiState({showProvision:false})">✕</button>
         </div>
         <p style="margin:0 0 12px;font-size:0.83rem;color:var(--slate-600)">Creates an isolated multi-tenant clinic workspace, issues a unique HMAC-SHA256 license key, and generates a private 7-day <b>Clinic Owner Invite Link</b> so the Owner sets their own HIPAA password and 2FA.</p>
         <div class="row">
@@ -10168,7 +10224,7 @@ async function licensingView() {
           <h3 style="margin:0 0 2px">Commercial B2B Clinic License Portfolio (${list.length} Licensed Clinics)</h3>
           <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Provision new ABA clinics with cryptographically signed keys, track hybrid seat/client caps, and verify executed MSA & HIPAA BAA contracts.</p>
         </div>
-        ${canEdit ? `<button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="showIssueLicenseForm=!showIssueLicenseForm;render()">${showIssueLicenseForm ? '✕ Close Form' : '+ Issue New Clinic License Key'}</button>` : ''}
+        ${canEdit ? `<button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="act.setLicensingUiState({toggleIssue:true})">${showIssueLicenseForm ? '✕ Close Form' : '+ Issue New Clinic License Key'}</button>` : ''}
       </div>
 
       ${showIssueLicenseForm && canEdit ? `
@@ -10259,7 +10315,7 @@ async function licensingView() {
                   </td>
                   <td style="text-align:right;white-space:nowrap">
                     <div style="font-family:var(--font-mono);font-weight:700;color:var(--primary);margin-bottom:4px">$${(q.netMonthlyTotal || 0).toLocaleString()}/mo</div>
-                    <button class="sec" style="padding:4px 8px;font-size:0.75rem" onclick="selectedAgreementLicId=${l.id};licensingSubTab='agreements';render()">Contracts</button>
+                    <button class="sec" style="padding:4px 8px;font-size:0.75rem" onclick="act.setLicensingUiState({agreementLicId:${l.id},subTab:'agreements'})">Contracts</button>
                     ${canEdit ? (l.isLockedOut
                       ? `<button class="ok" style="padding:4px 8px;font-size:0.75rem" onclick="act.renewClinicLicenseKey(${l.id})">Renew</button>`
                       : `<button class="sec" style="padding:4px 8px;font-size:0.75rem" onclick="act.simulateHardLockout(${l.id})">Lock</button>`
@@ -11414,14 +11470,14 @@ async function facilityModelView() {
           <h3 style="margin:0 0 2px">Clients Signing Up for Physical Clinic & Sensory Gym Therapy (${signups.length} Children)</h3>
           <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Live intake & waitlist cohort feeding the clinic and sensory/gross-motor gym enrollment ramp (Synthetic Zero-PHI Demo Roster).</p>
         </div>
-        <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="showAddSignupForm=!showAddSignupForm;render()">+ Add Client Therapy Signup</button>
+        <button class="ok" style="padding:8px 14px;font-size:0.82rem" onclick="act.setFacilityUiState({toggleSignup:true})">+ Add Client Therapy Signup</button>
       </div>
 
       ${showAddSignupForm ? `
         <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:8px;padding:14px;margin-bottom:14px">
           <div class="flex-between" style="margin-bottom:8px">
             <h4 style="margin:0;color:#065f46">Add New Client Therapy Signup to Clinic & Gym Cohort</h4>
-            <button class="sec" style="padding:3px 8px;font-size:0.75rem" onclick="showAddSignupForm=false;render()">✕ Cancel</button>
+            <button class="sec" style="padding:3px 8px;font-size:0.75rem" onclick="act.setFacilityUiState({showSignup:false})">✕ Cancel</button>
           </div>
           <div class="row">
             <div><label>Child Name / Synthetic ID</label><input id="sig_name" placeholder="e.g. Oliver Chen"></div>
@@ -11742,8 +11798,8 @@ async function facilityModelView() {
           <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Month-by-month client ramp, RBT/BCBA hiring, CPT revenue, facility OpEx, EBITDA, SBA loan payment, and cumulative cash position.</p>
         </div>
         <div style="display:flex;gap:8px">
-          <button class="${facilityPnlViewMode === 'annual' ? 'ok' : 'sec'}" style="padding:6px 12px;font-size:0.78rem" onclick="facilityPnlViewMode='annual';render()">Quarterly / Milestone View (M1–M36)</button>
-          <button class="${facilityPnlViewMode === 'monthly' ? 'ok' : 'sec'}" style="padding:6px 12px;font-size:0.78rem" onclick="facilityPnlViewMode='monthly';render()">All 36 Months View</button>
+          <button class="${facilityPnlViewMode === 'annual' ? 'ok' : 'sec'}" style="padding:6px 12px;font-size:0.78rem" onclick="act.setFacilityUiState({pnlView:'annual'})">Quarterly / Milestone View (M1–M36)</button>
+          <button class="${facilityPnlViewMode === 'monthly' ? 'ok' : 'sec'}" style="padding:6px 12px;font-size:0.78rem" onclick="act.setFacilityUiState({pnlView:'monthly'})">All 36 Months View</button>
           <button class="sec" style="padding:6px 12px;font-size:0.78rem" onclick="act.exportFacilityCsv()">Download CSV</button>
         </div>
       </div>
@@ -12989,19 +13045,19 @@ function renderModal() {
           <button type="button" class="${reauthModalTab === 'goal_summary' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="act.switchReauthTab(${cid}, 'goal_summary')">
             Goal Summary &amp; Expectations
           </button>
-          <button type="button" class="${reauthModalTab === 'formal' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='formal';render()">
+          <button type="button" class="${reauthModalTab === 'formal' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="act.setReauthModalTab('formal')">
             Progress &amp; Reassessment Document
           </button>
-          <button type="button" class="${reauthModalTab === 'history' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='history';render()">
+          <button type="button" class="${reauthModalTab === 'history' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="act.setReauthModalTab('history')">
             Documented History (${savedReports.length})
           </button>
           ${canManage && selectedRep ? `
-            <button type="button" class="${reauthModalTab === 'edit' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='edit';render()">
+            <button type="button" class="${reauthModalTab === 'edit' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="act.setReauthModalTab('edit')">
               ${selectedRep.status === 'draft' ? 'Edit Draft' : 'Revision / Clone'}
             </button>
           ` : ''}
           ${report.reportTemplate || report.text ? `
-            <button type="button" class="${reauthModalTab === 'structured_template' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="reauthModalTab='structured_template';render()">
+            <button type="button" class="${reauthModalTab === 'structured_template' ? 'ok' : 'sec'}" style="padding:6px 13px;font-size:0.79rem" onclick="act.setReauthModalTab('structured_template')">
               Quick Domain Matrix &amp; Narrative
             </button>
           ` : ''}
@@ -13018,7 +13074,7 @@ function renderModal() {
               <span class="tag ${selectedRep.status === 'draft' ? 'draft' : 'approved'}">${esc(String(selectedRep.status || 'draft').toUpperCase())}</span>
             </div>
             <div style="display:flex;gap:7px;flex-wrap:wrap">
-              ${canManage && selectedRep.status === 'draft' && reauthModalTab === 'formal' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="reauthModalTab='edit';render()">Edit Draft Before Print</button>` : ''}
+              ${canManage && selectedRep.status === 'draft' && reauthModalTab === 'formal' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.setReauthModalTab('edit')">Edit Draft Before Print</button>` : ''}
               ${canManage && selectedRep.status !== 'draft' ? `<button type="button" class="sec" style="padding:6px 11px;font-size:0.78rem" onclick="act.cloneReauthReport(${cid}, ${selectedRep.id})">Clone as Editable Draft</button>` : ''}
               ${canSign && selectedRep.status === 'draft' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.signSavedReauthReport(${selectedRep.id})">BCBA Sign &amp; Lock</button>` : ''}
               ${canManage && selectedRep.status === 'signed' ? `<button type="button" class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.submitSavedReauthReport(${selectedRep.id})">Mark Submitted to Payer</button>` : ''}
@@ -13715,7 +13771,7 @@ function renderModal() {
                   <div style="margin-bottom:3px"><span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span></div>
                   <span><b>${esc(g.title)}</b> (${g.current ?? g.baseline ?? 20}% / ${g.target ?? 80}%)</span>
                 </div>
-                <button class="sec" style="padding:4px 8px;font-size:0.74rem;flex-shrink:0" onclick="act.closeModal();skillsDomainFilter=${escJsonAttr(g.domain || 'ALL')};act.quickPillar(${c.id}, 'skills')">View →</button>
+                <button class="sec" style="padding:4px 8px;font-size:0.74rem;flex-shrink:0" onclick="act.closeModal();act.openClientSkillsDomain(${c.id}, ${escJsonAttr(g.domain || 'ALL')})">View →</button>
               </div>
             `).join('') || '<div style="font-size:0.8rem;color:var(--slate-500)">All active goals progressing well.</div>'}
           </div>
@@ -13926,11 +13982,11 @@ function renderModal() {
         <!-- Primary Clinical Workflow Bar -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;padding:12px;background:linear-gradient(135deg,#f0fdfa,#ecfeff);border:1.5px solid #5eead4;border-radius:12px">
           ${st !== 'cancelled' && st !== 'paused' ? `
-            <button type="button" class="ok" style="font-weight:700" onclick="activeModal=null;act.start(${ap.id}, ${ap.client_id}, '${escJs(c.name || ap.client)}', '${escJs(ap.setting)}', '${escJs(ap.start)}', '${escJs(ap.end)}', ${ap.user_id})">
+            <button type="button" class="ok" style="font-weight:700" onclick="act.closeModal();act.start(${ap.id}, ${ap.client_id}, '${escJs(c.name || ap.client)}', '${escJs(ap.setting)}', '${escJs(ap.start)}', '${escJs(ap.end)}', ${ap.user_id})">
               ${sess ? (sess.end ? ' Open Completed Session & SOAP Note' : ' Resume Live Session Cockpit') : '▶ Start Live Session Now'}
             </button>
           ` : ''}
-          <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="activeModal=null;go('client', ${ap.client_id})">
+          <button type="button" class="sec" style="border-color:var(--primary);color:var(--primary);font-weight:700" onclick="act.closeModal();go('client', ${ap.client_id})">
              Open Full Client Profile →
           </button>
           ${sess ? `<span class="badge" style="align-self:center">Session #${sess.id} · Note: <b>${esc(sess.note_status || 'none')}</b></span>` : ''}
@@ -14045,9 +14101,9 @@ function renderModal() {
           ${series ? `
             <div class="cal-scope-box">
               <div style="font-size:0.76rem;font-weight:800;text-transform:uppercase;color:#0f766e">Recurring Edit Scope — Apply changes to:</div>
-              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="single" ${editScope === 'single' ? 'checked' : ''} onchange="activeModal.editScope='single';render()"> This appointment only (${esc(apDate)})</label>
-              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="following" ${editScope === 'following' ? 'checked' : ''} onchange="activeModal.editScope='following';render()"> This and following appointments (${esc(apDate)} → ${esc(series.last_date)})</label>
-              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="all" ${editScope === 'all' ? 'checked' : ''} onchange="activeModal.editScope='all';render()"> Entire recurring series (${series.total_occurrences} occurrences)</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="single" ${editScope === 'single' ? 'checked' : ''} onchange="act.setModalField('editScope','single')"> This appointment only (${esc(apDate)})</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="following" ${editScope === 'following' ? 'checked' : ''} onchange="act.setModalField('editScope','following')"> This and following appointments (${esc(apDate)} → ${esc(series.last_date)})</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="all" ${editScope === 'all' ? 'checked' : ''} onchange="act.setModalField('editScope','all')"> Entire recurring series (${series.total_occurrences} occurrences)</label>
             </div>
           ` : ''}
 
@@ -14139,8 +14195,8 @@ function renderModal() {
           ${series ? `
             <div class="cal-scope-box">
               <div style="font-size:0.76rem;font-weight:800;text-transform:uppercase;color:#0f766e">Recurring Appointment Scope:</div>
-              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="single" ${editScope === 'single' ? 'checked' : ''} onchange="activeModal.editScope='single';render()"> This appointment only (${esc(apDate)})</label>
-              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="following" ${editScope === 'following' ? 'checked' : ''} onchange="activeModal.editScope='following';render()"> This and following appointments (${esc(apDate)} → ${esc(series.last_date)})</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="single" ${editScope === 'single' ? 'checked' : ''} onchange="act.setModalField('editScope','single')"> This appointment only (${esc(apDate)})</label>
+              <label class="cal-scope-opt"><input type="radio" name="m_det_scope" value="following" ${editScope === 'following' ? 'checked' : ''} onchange="act.setModalField('editScope','following')"> This and following appointments (${esc(apDate)} → ${esc(series.last_date)})</label>
             </div>
           ` : ''}
           <div class="row">
@@ -14263,7 +14319,7 @@ function renderModal() {
         </div>
 
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--primary-dark);cursor:pointer;margin:4px 0 8px">
-          <input type="checkbox" style="width:auto;margin:0" ${dr.use_per_day_times ? 'checked' : ''} onchange="act.syncRecurringDraft();activeModal.draft.use_per_day_times=this.checked;activeModal.preview=null;render()">
+          <input type="checkbox" style="width:auto;margin:0" ${dr.use_per_day_times ? 'checked' : ''} onchange="act.toggleRecurringPerDayTimes(this.checked)">
           Customize different start/end times per weekday (e.g., Mon/Wed afternoon, Tue/Thu morning)
         </label>
 
@@ -14713,15 +14769,15 @@ function renderModal() {
         </div>
 
         <div class="tabs" style="margin-bottom:12px">
-          <button type="button" class="${subTab === 'hours' ? 'on' : ''}" onclick="activeModal.subTab='hours';render()">Clinician Hours & PTO</button>
-          <button type="button" class="${subTab === 'holidays' ? 'on' : ''}" onclick="activeModal.subTab='holidays';render()">Holidays & Blackouts (${holidays.length})</button>
+          <button type="button" class="${subTab === 'hours' ? 'on' : ''}" onclick="act.setModalField('subTab','hours')">Clinician Hours & PTO</button>
+          <button type="button" class="${subTab === 'holidays' ? 'on' : ''}" onclick="act.setModalField('subTab','holidays')">Holidays & Blackouts (${holidays.length})</button>
         </div>
 
         ${subTab === 'hours' ? `
           <div class="flex-between" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">
             <div style="flex:1;min-width:220px">
               <label style="margin-top:0">Select Clinician</label>
-              <select id="m_av_staff" onchange="activeModal.selectedStaffId=Number(this.value);render()">
+              <select id="m_av_staff" onchange="act.setModalField('selectedStaffId', Number(this.value))">
                 ${staffList.map((s) => `<option value="${s.id}" ${Number(s.id) === selStaffId ? 'selected' : ''}>${esc(s.name)} (${esc(s.role)})</option>`).join('')}
               </select>
             </div>
@@ -14796,7 +14852,7 @@ function renderModal() {
               <div><label>Date</label><input id="m_hol_date" type="date" value="${calTodayIso()}"></div>
               <div>
                 <label>Scope</label>
-                <select id="m_hol_scope" onchange="activeModal.holScope=this.value;render()">
+                <select id="m_hol_scope" onchange="act.setModalField('holScope', this.value)">
                   <option value="agency" ${(activeModal.holScope || 'agency') === 'agency' ? 'selected' : ''}>Agency Holiday (All Staff)</option>
                   <option value="clinician" ${activeModal.holScope === 'clinician' ? 'selected' : ''}>Clinician Leave / PTO</option>
                   <option value="client" ${activeModal.holScope === 'client' ? 'selected' : ''}>Client Absence / Vacation</option>
@@ -19417,8 +19473,114 @@ const act = {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   },
+  setScheduleStaffFilter: (staffVal) => {
+    scheduleStaffFilter = staffVal || 'ALL';
+    render();
+  },
+  setScheduleClientFilter: (clientVal) => {
+    scheduleClientFilter = clientVal || 'ALL';
+    render();
+  },
+  setScheduleShowCancelled: (checked) => {
+    scheduleShowCancelled = Boolean(checked);
+    render();
+  },
+  toggleScheduleQuickForm: (forceVal) => {
+    scheduleShowQuickForm = (typeof forceVal === 'boolean') ? forceVal : !scheduleShowQuickForm;
+    render();
+  },
+  applyScheduleFilters: () => {
+    const dEl = document.getElementById('sched_date_input');
+    const sEl = document.getElementById('sched_staff_filter');
+    const cEl = document.getElementById('sched_client_filter');
+    const xEl = document.getElementById('sched_show_cancelled');
+    if (dEl && dEl.value && /^\d{4}-\d{2}-\d{2}$/.test(dEl.value)) scheduleSelectedDate = dEl.value;
+    if (sEl) scheduleStaffFilter = sEl.value || 'ALL';
+    if (cEl) scheduleClientFilter = cEl.value || 'ALL';
+    if (xEl) scheduleShowCancelled = Boolean(xEl.checked);
+    render();
+  },
+  clearScheduleFilters: () => {
+    scheduleStaffFilter = 'ALL';
+    scheduleClientFilter = 'ALL';
+    scheduleShowCancelled = false;
+    render();
+  },
+  setDomainMatrixGapFilter: (fk) => {
+    domainMatrixGapFilter = fk || 'all';
+    render();
+  },
+  dismissSmartGoalNotice: () => {
+    smartGoalLoadedNotice = '';
+    render();
+  },
+  setBcbaClientSearch: (q) => {
+    bcbaClientSearchQuery = q || '';
+    const g = document.getElementById('bcba_client_cards_grid');
+    if (g && window.renderBcbaClientCardsHtml) g.innerHTML = window.renderBcbaClientCardsHtml(lastBcbaClientProfiles);
+  },
+  setClientSearchQuery: (q) => {
+    clientSearchQuery = q || '';
+    render().then(() => {
+      const el = document.getElementById('clients_dir_search');
+      if (el) {
+        el.focus({ preventScroll: true });
+        try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
+      }
+    });
+  },
+  openClientSkillsDomain: (cid, dom) => {
+    skillsDomainFilter = dom || 'ALL';
+    act.quickPillar(cid, 'skills');
+  },
+  dismissSessionFeedback: () => {
+    sessionSaveFeedback = null;
+    lastUndoFeedbackMsg = '';
+    render();
+  },
+  setRbtFullClinicalView: (flag) => {
+    rbtFullClinicalView = Boolean(flag);
+    render();
+  },
+  dismissKidPraise: () => {
+    kidPraiseMsg = '';
+    render();
+  },
+  setLicensingUiState: (opts = {}) => {
+    if (opts.subTab) licensingSubTab = opts.subTab;
+    if (opts.agreementLicId !== undefined) selectedAgreementLicId = opts.agreementLicId;
+    if (opts.toggleProvision) showProvisionClinicForm = !showProvisionClinicForm;
+    if (typeof opts.showProvision === 'boolean') showProvisionClinicForm = opts.showProvision;
+    if (opts.toggleIssue) showIssueLicenseForm = !showIssueLicenseForm;
+    if (typeof opts.showIssue === 'boolean') showIssueLicenseForm = opts.showIssue;
+    render();
+  },
+  setFacilityUiState: (opts = {}) => {
+    if (opts.toggleSignup) showAddSignupForm = !showAddSignupForm;
+    if (typeof opts.showSignup === 'boolean') showAddSignupForm = opts.showSignup;
+    if (opts.pnlView) facilityPnlViewMode = opts.pnlView;
+    render();
+  },
+  setReauthModalTab: (tabKey) => {
+    reauthModalTab = tabKey || 'formal';
+    render();
+  },
+  setModalField: (key, val) => {
+    if (!activeModal || !key) return;
+    activeModal[key] = val;
+    render();
+  },
+  toggleRecurringPerDayTimes: (checked) => {
+    act.syncRecurringDraft();
+    if (activeModal && activeModal.draft) {
+      activeModal.draft.use_per_day_times = Boolean(checked);
+      activeModal.preview = null;
+    }
+    render();
+  },
 };
 window.act = act;
+window.render = render;
 
 function presentationView() {
   const slideTitles = [
