@@ -1439,54 +1439,73 @@
         </div>
       </div>
 
-      <!-- Individual Goal Summary Cards (Objective + Period Avg Dashed Chart + Expectations Adjustment) -->
-      ${filteredItems.length ? filteredItems.map((it) => {
-        const m = it.metrics || {};
-        const adj = it.adjustmentPlan || {};
-        return `
-        <div class="card gs-goal-card ${adj.needsAdjustment ? 'is-flagged' : ''}">
-          <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
-            <div>
-              <span class="badge">${escHtml(it.domainGroup)}</span>
-              <h4 style="margin:4px 0 0;font-size:1rem">${escHtml(it.targetSkill)}</h4>
-            </div>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-              ${verdictBadge(it.statusVerdict)}
-              <span class="badge mono">${escHtml(m.trendDirection || '')} (${m.trendSlope >= 0 ? `+${m.trendSlope}` : m.trendSlope}/sess)</span>
-            </div>
+      <!-- Individual Goal Summary Cards Grouped by Clinical Domain (Objective + Period Avg Dashed Chart + Expectations Adjustment) -->
+      ${(() => {
+        if (!filteredItems.length) {
+          return '<div class="card" style="text-align:center;color:var(--slate-500)">No goals match this filter for the selected time period.</div>';
+        }
+        const byDom = new Map();
+        filteredItems.forEach((it) => {
+          const dom = String(it.domainGroup || 'CLINICAL GOALS').trim();
+          if (!byDom.has(dom)) byDom.set(dom, []);
+          byDom.get(dom).push(it);
+        });
+        return Array.from(byDom.entries()).map(([domName, domItems]) => `
+        <div class="domain-group-section">
+          <div class="domain-group-head">
+            <div class="domain-group-title">${escHtml(domName)}</div>
+            <div class="domain-group-meta">${domItems.length} goal${domItems.length === 1 ? '' : 's'}</div>
           </div>
+          ${domItems.map((it) => {
+            const m = it.metrics || {};
+            const adj = it.adjustmentPlan || {};
+            return `
+            <div class="card gs-goal-card ${adj.needsAdjustment ? 'is-flagged' : ''}">
+              <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+                <div>
+                  <span class="domain-pill">${escHtml(it.domainGroup)}</span>
+                  <h4 style="margin:4px 0 0;font-size:1rem">${escHtml(it.targetSkill)}</h4>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  ${verdictBadge(it.statusVerdict)}
+                  <span class="badge mono">${escHtml(m.trendDirection || '')} (${m.trendSlope >= 0 ? `+${m.trendSlope}` : m.trendSlope}/sess)</span>
+                </div>
+              </div>
 
-          <p class="reauth-field"><b>Objective:</b> ${escHtml(it.objective)}</p>
-          <p class="reauth-field"><b>Parent Engagement:</b> ${escHtml(it.parentEngagement)}</p>
-          <p class="reauth-field"><b>Period Goal Summary:</b> ${escHtml(it.summaryNarrative)}</p>
+              <p class="reauth-field"><b>Objective:</b> ${escHtml(it.objective)}</p>
+              <p class="reauth-field"><b>Parent Engagement:</b> ${escHtml(it.parentEngagement)}</p>
+              <p class="reauth-field"><b>Period Goal Summary:</b> ${escHtml(it.summaryNarrative)}</p>
 
-          <div class="gs-metric-strip">
-            <div><span>Baseline</span><b class="mono">${escHtml(m.baselineValue)}${escHtml(it.unitShort)}</b></div>
-            <div><span>Period Avg</span><b class="mono" style="color:var(--primary)">${escHtml(m.periodAverage)}${escHtml(it.unitShort)}</b></div>
-            <div><span>Target</span><b class="mono">${it.kind === 'behavior' ? '≤ ' : ''}${escHtml(m.targetValue)}${escHtml(it.unitShort)}</b></div>
-            <div><span>Latest</span><b class="mono">${escHtml(m.latestValue)}${escHtml(it.unitShort)}</b></div>
-            <div><span>Data Points</span><b class="mono">${Number(m.dataPointsCount) || 0}</b></div>
-          </div>
+              <div class="gs-metric-strip">
+                <div><span>Baseline</span><b class="mono">${escHtml(m.baselineValue)}${escHtml(it.unitShort)}</b></div>
+                <div><span>Period Avg</span><b class="mono" style="color:var(--primary)">${escHtml(m.periodAverage)}${escHtml(it.unitShort)}</b></div>
+                <div><span>Target</span><b class="mono">${it.kind === 'behavior' ? '≤ ' : ''}${escHtml(m.targetValue)}${escHtml(it.unitShort)}</b></div>
+                <div><span>Latest</span><b class="mono">${escHtml(m.latestValue)}${escHtml(it.unitShort)}</b></div>
+                <div><span>Data Points</span><b class="mono">${Number(m.dataPointsCount) || 0}</b></div>
+              </div>
 
-          ${it.graph && Array.isArray(it.graph.points) && it.graph.points.length
-            ? renderClinicalTrendGraphSvg(it.graph)
-            : `<div class="gs-no-data">No data points recorded between ${escHtml(period.startDate)} and ${escHtml(period.endDate)}. Widen the date range or log new trials/events in a session.</div>`}
+              ${it.graph && Array.isArray(it.graph.points) && it.graph.points.length
+                ? renderClinicalTrendGraphSvg(it.graph)
+                : `<div class="gs-no-data">No data points recorded between ${escHtml(period.startDate)} and ${escHtml(period.endDate)}. Widen the date range or log new trials/events in a session.</div>`}
 
-          ${renderStatusCheckboxes(it.recommendedPayerCheckbox || 'continue')}
+              ${renderStatusCheckboxes(it.recommendedPayerCheckbox || 'continue')}
 
-          ${adj.needsAdjustment ? `
-            <div class="gs-adj-box ${adj.severity === 'high' ? 'is-high' : ''}">
-              <div class="gs-adj-title">Expectations Adjustment Recommendation · ${escHtml(adj.headline || '')}</div>
-              <div class="gs-adj-line"><b>Diagnostic Finding:</b> ${escHtml(adj.rootCause || '')}</div>
-              <div class="gs-adj-line"><b>Adjusted Expectation:</b> ${escHtml(adj.adjustedExpectation || '')}</div>
-              <div class="gs-adj-line"><b>Revised Timeline:</b> ${escHtml(adj.revisedTimeline || '')}</div>
-              ${Array.isArray(adj.protocolChanges) && adj.protocolChanges.length ? `
-                <ul class="gs-adj-list">${adj.protocolChanges.map((c) => `<li>${escHtml(c)}</li>`).join('')}</ul>
+              ${adj.needsAdjustment ? `
+                <div class="gs-adj-box ${adj.severity === 'high' ? 'is-high' : ''}">
+                  <div class="gs-adj-title">Expectations Adjustment Recommendation · ${escHtml(adj.headline || '')}</div>
+                  <div class="gs-adj-line"><b>Diagnostic Finding:</b> ${escHtml(adj.rootCause || '')}</div>
+                  <div class="gs-adj-line"><b>Adjusted Expectation:</b> ${escHtml(adj.adjustedExpectation || '')}</div>
+                  <div class="gs-adj-line"><b>Revised Timeline:</b> ${escHtml(adj.revisedTimeline || '')}</div>
+                  ${Array.isArray(adj.protocolChanges) && adj.protocolChanges.length ? `
+                    <ul class="gs-adj-list">${adj.protocolChanges.map((c) => `<li>${escHtml(c)}</li>`).join('')}</ul>
+                  ` : ''}
+                </div>
               ` : ''}
-            </div>
-          ` : ''}
-        </div>`;
-      }).join('') : '<div class="card" style="text-align:center;color:var(--slate-500)">No goals match this filter for the selected time period.</div>'}
+            </div>`;
+          }).join('')}
+        </div>
+        `).join('');
+      })()}
     </div>`;
   }
 

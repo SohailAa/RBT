@@ -592,11 +592,11 @@ function seed() {
     'Park in visitor lot B; ring buzzer #204 and meet Mr. Okafor at side entryway'
     ).lastInsertRowid;
   run('INSERT INTO assignments VALUES(?,?)', el, rbt); run('INSERT INTO assignments VALUES(?,?)', le, rbt); run('INSERT INTO assignments VALUES(?,?)', le, rbt2);
-  const g1 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', el, 'Following teacher directions', 32, 80, 'DTT / Skill Acquisition', 'Least-to-Most', 'independent_only', 3).lastInsertRowid;
-  const g2 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', el, 'Waiting for a turn', 20, 80, 'Social & Play Skills', 'Most-to-Least', 'independent_only', 3).lastInsertRowid;
-  const g3 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', el, 'Requesting sensory break ("Break please")', 15, 80, 'Communication & Language (Mand / Tact / Intraverbal / AAC / PECS)', 'Time Delay', 'independent_only', 3).lastInsertRowid;
-  const gLe1 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', le, 'Asking for help', 10, 70, 'Communication & Language (Mand / Tact / Intraverbal / AAC / PECS)', 'Least-to-Most', 'independent_only', 3).lastInsertRowid;
-  run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', le, 'Transitioning from train table with visual timer', 20, 80, 'Emotional Regulation & Coping', 'Least-to-Most', 'independent_only', 3);
+  const g1 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', el, 'Following teacher directions', 32, 80, 'Listener Responding / Receptive', 'Least-to-Most', 'independent_only', 3).lastInsertRowid;
+  const g2 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', el, 'Waiting for a turn', 20, 80, 'Social / Peer Play', 'Most-to-Least', 'independent_only', 3).lastInsertRowid;
+  const g3 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', el, 'Requesting sensory break ("Break please")', 15, 80, 'Replacement Behavior (FCT)', 'Time Delay', 'independent_only', 3).lastInsertRowid;
+  const gLe1 = run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', le, 'Asking for help', 10, 70, 'Communication / Manding', 'Least-to-Most', 'independent_only', 3).lastInsertRowid;
+  run('INSERT INTO goals(client_id,title,baseline,target,domain,prompt_strategy,scoring_rule,mastery_sessions) VALUES(?,?,?,?,?,?,?,?)', le, 'Transitioning from train table with visual timer', 20, 80, 'Executive Functioning / Transitions', 'Least-to-Most', 'independent_only', 3);
 
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,?)', el, '97153', 480, 440);
   run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,?)', el, '97155', 40, 12);
@@ -1422,6 +1422,19 @@ function upgradeExistingData() {
   }
   if (el && le) {
     seedClinicalModules(el.id, le.id, 1, 2);
+    // Normalize legacy generic demo domains in JS so SQLite, MemoryDB, and PostgreSQL behave identically
+    const normGoalDomain = (cid, matcher, newDom, legacyCheck) => {
+      all('SELECT id, title, domain FROM goals WHERE client_id=?', cid).forEach((g) => {
+        if (matcher(String(g.title || '')) && legacyCheck(String(g.domain || ''))) {
+          run('UPDATE goals SET domain=? WHERE id=?', newDom, g.id);
+        }
+      });
+    };
+    normGoalDomain(el.id, (t) => t === 'Following teacher directions', 'Listener Responding / Receptive', (d) => !d || d === 'DTT / Skill Acquisition');
+    normGoalDomain(el.id, (t) => t === 'Waiting for a turn', 'Social / Peer Play', (d) => d === 'Social & Play Skills');
+    normGoalDomain(el.id, (t) => t.startsWith('Requesting sensory break'), 'Replacement Behavior (FCT)', (d) => d.startsWith('Communication & Language'));
+    normGoalDomain(le.id, (t) => t === 'Asking for help', 'Communication / Manding', (d) => d.startsWith('Communication & Language'));
+    normGoalDomain(le.id, (t) => t.startsWith('Transitioning from train table'), 'Executive Functioning / Transitions', (d) => d === 'Emotional Regulation & Coping');
   }
   // Seed documented historical Progress Reports & Reassessment Updates for Eleanor (2 periods) and Leon (1 draft)
   if (el && !get('SELECT COUNT(*) c FROM reauth_reports WHERE client_id=?', el.id).c) {
@@ -2127,7 +2140,7 @@ function goalProgress(goal) {
 
   return {
     ...goal,
-    domain: goal.domain || 'DTT / Skill Acquisition',
+    domain: (goal.domain && String(goal.domain).trim()) || 'Communication / Manding',
     prompt_strategy: goal.prompt_strategy || 'Least-to-Most',
     scoring_rule: scoringRule,
     mastery_sessions: reqSessions,
@@ -2364,7 +2377,57 @@ function buildAuthCookies(tok, refreshToken, ctx = null, userRow = null) {
   return cookiesOut.length === 1 ? cookiesOut[0] : cookiesOut;
 }
 
-const EBA_SERVER_BUILD = '20261227_10';
+function summarizeGoalsByDomain(goalsList = []) {
+  const buckets = new Map();
+  (goalsList || []).forEach((g) => {
+    const dom = String((g && g.domain) || 'Communication / Manding').trim() || 'Communication / Manding';
+    if (!buckets.has(dom)) {
+      buckets.set(dom, {
+        domain: dom,
+        totalGoals: 0,
+        activeCount: 0,
+        masteredCount: 0,
+        readyCount: 0,
+        stalledCount: 0,
+        scoredSum: 0,
+        scoredCount: 0,
+        completedTrials: 0,
+        plannedTrials: 0,
+        goalIds: []
+      });
+    }
+    const b = buckets.get(dom);
+    b.totalGoals += 1;
+    b.goalIds.push(g.id);
+    if (g.status === 'mastered') b.masteredCount += 1;
+    else b.activeCount += 1;
+    if (g.mastery_met && g.status !== 'mastered') b.readyCount += 1;
+    if (g.stalled && g.status !== 'mastered') b.stalledCount += 1;
+    const score = typeof g.current === 'number' ? g.current : (typeof g.baseline === 'number' ? g.baseline : null);
+    if (score !== null && g.status !== 'mastered') {
+      b.scoredSum += score;
+      b.scoredCount += 1;
+    }
+    if (g.summary) {
+      b.completedTrials += Number(g.summary.total ?? g.summary.rawTotal ?? 0);
+    }
+    b.plannedTrials += Number(g.planned_trials) || 10;
+  });
+  return Array.from(buckets.values()).map((b) => ({
+    domain: b.domain,
+    totalGoals: b.totalGoals,
+    activeCount: b.activeCount,
+    masteredCount: b.masteredCount,
+    readyCount: b.readyCount,
+    stalledCount: b.stalledCount,
+    avgPct: b.scoredCount ? Math.round(b.scoredSum / b.scoredCount) : 0,
+    completedTrials: b.completedTrials,
+    plannedTrials: b.plannedTrials,
+    goalIds: b.goalIds
+  }));
+}
+
+const EBA_SERVER_BUILD = '20261227_11';
 
 function listOpenSessionsForUser(u) {
   if (!u || u.role === 'PARENT') return [];
@@ -4596,6 +4659,7 @@ route('GET', '/api/dashboard', (u) => {
       topGoals: cActiveGoals.slice(0, 3).map(g => ({
         id: g.id,
         title: g.title,
+        domain: g.domain || 'Communication / Manding',
         current: g.current ?? g.baseline ?? 0,
         target: g.target ?? 80,
         masteryMet: !!g.mastery_met,
@@ -4976,10 +5040,11 @@ route('GET', '/api/clients', (u) => {
           criteriaMetCount: criteriaMet.length,
           stalledCount: stalled.length,
           avgSkillPct,
+          domainsBreakdown: summarizeGoalsByDomain(cGoals),
           goals: cGoals.map(g => ({
             id: g.id,
             title: g.title,
-            domain: g.domain || 'DTT / Skill Acquisition',
+            domain: g.domain || 'Communication / Manding',
             baseline: g.baseline ?? 20,
             current: g.current ?? g.baseline ?? 20,
             target: g.target ?? 80,
@@ -5186,6 +5251,7 @@ route('GET', '/api/clients/:id', (u, b, p) => {
   return {
     client: isParent ? { id: c.id, name: c.name } : c,
     goals,
+    goalsByDomain: summarizeGoalsByDomain(goals),
     plans,
     stories,
     storyContext,
@@ -6334,6 +6400,7 @@ route('POST', '/api/smart-goal-drafts/:id/approve', (u, b, p) => {
   const finalSecondaryMeas = String(b.secondary_measurement !== undefined ? b.secondary_measurement : (d.secondary_measurement || '')).trim();
   const finalMastery = String(b.mastery_criteria || d.mastery_criteria || '80% across 3 consecutive sessions').trim();
   const finalBaseline = String(b.baseline_data || d.baseline_data || '0').trim();
+  const finalDomain = String(b.domain || d.domain || 'Communication / Manding').trim();
   const goalType = String(b.goal_type || d.goal_type || 'skill_acquisition').trim();
 
   let activatedEntityType = 'goal';
@@ -6382,7 +6449,7 @@ route('POST', '/api/smart-goal-drafts/:id/approve', (u, b, p) => {
       finalTitle,
       numBase,
       numTarget,
-      b.domain || d.domain || 'DTT / Skill Acquisition',
+      finalDomain,
       'Least-to-Most',
       'independent_only',
       3,
@@ -6402,8 +6469,8 @@ route('POST', '/api/smart-goal-drafts/:id/approve', (u, b, p) => {
   }
 
   run(
-    'UPDATE smart_goal_drafts SET refined_goal_text=?,operational_definition=?,onset_criteria=?,offset_criteria=?,examples=?,non_examples=?,primary_measurement=?,secondary_measurement=?,baseline_data=?,mastery_criteria=?,status=?,approved_by=?,approved_at=?,activated_entity_type=?,activated_entity_id=? WHERE id=?',
-    finalTitle, finalOpDef, finalOnset, finalOffset, finalExamples, finalNonExamples, finalPrimaryMeas, finalSecondaryMeas, finalBaseline, finalMastery, 'approved', approverLabel, nowIso, activatedEntityType, activatedEntityId, d.id
+    'UPDATE smart_goal_drafts SET refined_goal_text=?,domain=?,operational_definition=?,onset_criteria=?,offset_criteria=?,examples=?,non_examples=?,primary_measurement=?,secondary_measurement=?,baseline_data=?,mastery_criteria=?,status=?,approved_by=?,approved_at=?,activated_entity_type=?,activated_entity_id=? WHERE id=?',
+    finalTitle, finalDomain, finalOpDef, finalOnset, finalOffset, finalExamples, finalNonExamples, finalPrimaryMeas, finalSecondaryMeas, finalBaseline, finalMastery, 'approved', approverLabel, nowIso, activatedEntityType, activatedEntityId, d.id
   );
   logAudit(u, {
     client_id: d.client_id,
@@ -10138,6 +10205,7 @@ function sessionView(u, sid, b = {}, ctx = {}) {
     client,
     goals,
     allGoals,
+    goalsByDomain: summarizeGoalsByDomain(goals),
     plans,
     stories,
     appt,

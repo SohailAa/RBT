@@ -3254,6 +3254,58 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Per-Assessment Gap Scoring & Domain Matrix Clues: Numeric 0-100 Gap Scores, per-assessment scorecards, sorted Top Goal Clues, zero-fabrication probe clues & UI column verified');
   }
 
+  // J. Planned Goals Reported by Clinical Domain (Planner, Client 360, Directory & RBT Live Session)
+  {
+    const rClients = await r('GET', '/api/clients');
+    const rClient1 = await r('GET', '/api/clients/1');
+    const rSess1 = await r('GET', '/api/sessions/1');
+
+    const elListEntry = (Array.isArray(rClients.j) ? rClients.j : []).find((c) => Number(c.id) === 1);
+    const dirDomBreakdown = elListEntry && elListEntry.record360 && elListEntry.record360.goalsSummary && elListEntry.record360.goalsSummary.domainsBreakdown;
+    const dirGoals = (elListEntry && elListEntry.record360 && elListEntry.record360.goalsSummary && elListEntry.record360.goalsSummary.goals) || [];
+    const c1DomBreakdown = (rClient1.j && rClient1.j.goalsByDomain) || [];
+    const s1DomBreakdown = (rSess1.j && rSess1.j.goalsByDomain) || [];
+    const s1Goals = (rSess1.j && rSess1.j.goals) || [];
+
+    // Plan a goal in Goal Builder with an explicit Clinical Domain and verify BCBA approval preserves it into active RBT goals
+    const plannedDom = 'Daily Living / Adaptive (ADL)';
+    const createdPlan = await b('POST', '/api/clients/1/smart-goal-drafts', {
+      goal_type: 'skill_acquisition',
+      domain: plannedDom,
+      raw_goal_text: 'Eleanor will independently zip her jacket across 80% of opportunities across 3 consecutive sessions',
+      refined_goal_text: 'Eleanor will independently zip her jacket across 80% of opportunities across 3 consecutive sessions',
+      operational_definition: 'Aligns zipper pin and pulls tab to top without verbal or physical prompt.',
+      primary_measurement: 'percentage_of_opportunities',
+      mastery_criteria: '80% across 3 consecutive sessions'
+    });
+    const approvedPlan = createdPlan.j && createdPlan.j.id
+      ? await b('POST', `/api/smart-goal-drafts/${createdPlan.j.id}/approve`, { domain: plannedDom })
+      : { s: 0, j: null };
+    const rSessAfter = await r('GET', '/api/sessions/1');
+    const rbtSeesNewDomain = ((rSessAfter.j && rSessAfter.j.goalsByDomain) || []).some((d) => d.domain === plannedDom);
+
+    const appTxt4 = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const reauthTxt4 = fs.readFileSync(path.join(__dirname, 'public', 'reauth-doc.js'), 'utf8');
+    const cssTxt4 = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+
+    ok(rClients.s === 200 && Array.isArray(dirDomBreakdown) && dirDomBreakdown.length >= 2 &&
+       dirGoals.length >= 3 && dirGoals.every((g) => Boolean(g.domain) && g.domain !== 'DTT / Skill Acquisition') &&
+       rClient1.s === 200 && c1DomBreakdown.length >= 2 &&
+       rSess1.s === 200 && s1DomBreakdown.length >= 2 && s1Goals.every((g) => Boolean(g.domain)) &&
+       createdPlan.s === 200 && approvedPlan.s === 200 &&
+       approvedPlan.j && approvedPlan.j.activatedGoal && approvedPlan.j.activatedGoal.domain === plannedDom &&
+       rbtSeesNewDomain &&
+       appTxt4.includes('function groupItemsByDomain') &&
+       appTxt4.includes('eba_goal_domains_list') &&
+       appTxt4.includes('setSkillsDomainFilter') &&
+       appTxt4.includes('setSessionDomainFilter') &&
+       appTxt4.includes('setPlannedDraftsDomainFilter') &&
+       appTxt4.includes('Saved Smart Goal &amp; Measurement Plans by Domain') &&
+       reauthTxt4.includes('domain-group-head') &&
+       cssTxt4.includes('.domain-pill') && cssTxt4.includes('.domain-group-head'),
+       'Domain-Reported Goal Planning & RBT Visibility: Planned drafts, Client 360, Directory 360 & RBT Live Session grouped and reported by clinical domain verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

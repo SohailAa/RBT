@@ -57,6 +57,9 @@ let assessmentPlannerSubTab = 'report_templates';
 let selectedAssessmentInstrumentId = 'vbmapp';
 let activeReportTemplateId = 'all';
 let domainMatrixGapFilter = 'all';
+let skillsDomainFilter = 'ALL';
+let sessionDomainFilter = 'ALL';
+let plannedDraftsDomainFilter = 'ALL';
 let reauthModalTab = 'formal';
 let reauthSelectedReportId = null;
 let reauthCompareAId = null;
@@ -825,12 +828,12 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
 
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--slate-100)">
         <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--slate-500);align-self:center;margin-right:4px">Examples:</span>
-        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Leon will initiate movement toward the next activity within 5 seconds of a transition cue', 'skill_acquisition', 'Transitions & Cooperation')">5s Transition</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Leon will initiate movement toward the next activity within 5 seconds of a transition cue', 'skill_acquisition', 'Executive Functioning / Transitions')">5s Transition</button>
         <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Client will decrease hitting behavior during structured demands', 'behavior_reduction', 'Behavior Reduction — Aggression')">Aggression (Hitting)</button>
-        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'When assistance is needed, ${escJs(c.name)} will independently request a break or help across 80% of opportunities across 3 consecutive sessions', 'skill_acquisition', 'Functional Communication (Mand / FCT)')">Break / Help Mand</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'When assistance is needed, ${escJs(c.name)} will independently request a break or help across 80% of opportunities across 3 consecutive sessions', 'skill_acquisition', 'Replacement Behavior (FCT)')">Break / Help Mand</button>
         <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px" onclick="act.loadSmartGoalPreset(${c.id}, 'Decrease crying and screaming tantrum episodes during transitions', 'behavior_reduction', 'Behavior Reduction — Tantrum')">Tantrum Duration</button>
-        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Be respectful', 'skill_acquisition', 'Social & Classroom')">Vague: &ldquo;Be respectful&rdquo;</button>
-        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Improve social skills', 'skill_acquisition', 'Socialization')">Vague: &ldquo;Social skills&rdquo;</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Be respectful', 'skill_acquisition', 'Social / Peer Play')">Vague: &ldquo;Be respectful&rdquo;</button>
+        <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Improve social skills', 'skill_acquisition', 'Social / Peer Play')">Vague: &ldquo;Social skills&rdquo;</button>
         <button type="button" class="sec" style="font-size:0.76rem;padding:4px 10px;color:var(--warn)" onclick="act.loadSmartGoalPreset(${c.id}, 'Reduce tantrums', 'behavior_reduction', 'Behavior Reduction')">Vague: &ldquo;Reduce tantrums&rdquo;</button>
       </div>
 
@@ -845,8 +848,16 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
             <option value="skill_acquisition" ${smartGoalType !== 'behavior_reduction' ? 'selected' : ''}>Skill Acquisition / FCT Replacement Goal</option>
             <option value="behavior_reduction" ${smartGoalType === 'behavior_reduction' ? 'selected' : ''}>Behavior Reduction / Deceleration Target</option>
           </select>
-          <label style="margin-top:8px">Clinical Domain</label>
-          <input id="sgb_goal_domain" placeholder="e.g. Transitions, Manding, Aggression" value="${esc(smartGoalDomain || (activeAnalysis && activeAnalysis.domain) || 'Communication & Adaptive Skills')}">
+          <label style="margin-top:8px">Clinical Domain <span style="font-weight:400;color:var(--slate-500)">(Shown to RBTs)</span></label>
+          <input id="sgb_goal_domain" list="eba_goal_domains_list" placeholder="Select or enter a clinical domain" value="${esc(smartGoalDomain || (activeAnalysis && activeAnalysis.domain) || 'Communication / Manding')}">
+          <datalist id="eba_goal_domains_list">
+            ${GOAL_DOMAINS.map((dom) => `<option value="${esc(dom)}"></option>`).join('')}
+            <option value="Behavior Reduction — Aggression"></option>
+            <option value="Behavior Reduction — Tantrum"></option>
+            <option value="Behavior Reduction — Elopement / Safety"></option>
+            <option value="Behavior Reduction — SIB"></option>
+          </datalist>
+          <div style="font-size:0.72rem;color:var(--slate-500);margin-top:3px">Planned goals &amp; RBT live session cards automatically group under this domain.</div>
         </div>
       </div>
 
@@ -1088,44 +1099,81 @@ function renderSmartPlannerAndAssessmentsTab(c, data, B) {
       </div>
     ` : ''}
 
-    <!-- Saved Smart Goal & Measurement Drafts Queue -->
-    <div class="card">
-      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
-        <div>
-          <h3 style="margin:0">Saved Smart Goal & Measurement Plans (${smartGoalDrafts.length})</h3>
-          <p style="margin:2px 0 0;font-size:0.83rem;color:var(--slate-500)">Drafts awaiting BCBA sign-off and approved plans linked to ${esc(c.name)}'s clinical record.</p>
+    <!-- Saved Smart Goal & Measurement Drafts Queue (Grouped by Clinical Domain) -->
+    ${(() => {
+      const draftGroups = groupItemsByDomain(smartGoalDrafts, (d) => d.domain || 'Communication / Manding');
+      const activeDomFilter = (plannedDraftsDomainFilter !== 'ALL' && draftGroups.some((g) => g.domain === plannedDraftsDomainFilter))
+        ? plannedDraftsDomainFilter
+        : 'ALL';
+      const visibleDraftGroups = activeDomFilter === 'ALL'
+        ? draftGroups
+        : draftGroups.filter((g) => g.domain === activeDomFilter);
+      return `
+      <div class="card">
+        <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0">Saved Smart Goal &amp; Measurement Plans by Domain (${smartGoalDrafts.length})</h3>
+            <p style="margin:2px 0 0;font-size:0.83rem;color:var(--slate-500)">Organized by clinical domain so BCBAs and RBTs immediately see which domain each planned goal belongs to.</p>
+          </div>
+          ${draftGroups.length ? `<span class="badge p">${draftGroups.length} Clinical Domain${draftGroups.length === 1 ? '' : 's'}</span>` : ''}
         </div>
+        ${draftGroups.length > 0 ? `
+          <div class="domain-chip-bar" role="tablist" aria-label="Filter planned goals by domain">
+            <button type="button" class="domain-chip ${activeDomFilter === 'ALL' ? 'is-on' : ''}" onclick="act.setPlannedDraftsDomainFilter('ALL')">
+              All Domains <span class="domain-chip-cnt">${smartGoalDrafts.length}</span>
+            </button>
+            ${draftGroups.map((grp) => `
+              <button type="button" class="domain-chip ${activeDomFilter === grp.domain ? 'is-on' : ''}" onclick="act.setPlannedDraftsDomainFilter(${escJsonAttr(grp.domain)})">
+                ${esc(grp.domain)} <span class="domain-chip-cnt">${grp.items.length}</span>
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+        ${visibleDraftGroups.length ? visibleDraftGroups.map((grp) => {
+          const apprCnt = grp.items.filter((x) => x.status === 'approved').length;
+          const draftCnt = grp.items.length - apprCnt;
+          return `
+          <div class="domain-group-section">
+            <div class="domain-group-head">
+              <div class="domain-group-title">${esc(grp.domain)}</div>
+              <div class="domain-group-meta">${grp.items.length} planned goal${grp.items.length === 1 ? '' : 's'} · ${apprCnt} approved · ${draftCnt} draft</div>
+            </div>
+            ${grp.items.map((d) => {
+              const isEditingThis = Number(smartGoalEditingDraftId) === Number(d.id);
+              return `
+              <div style="background:${isEditingThis ? 'var(--ok-light)' : '#ffffff'};border:1px solid ${isEditingThis ? 'var(--primary)' : '#e4e7ec'};border-radius:var(--radius-md);padding:14px 16px;margin-bottom:10px">
+                <div class="flex-between" style="flex-wrap:wrap;gap:8px">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    ${isEditingThis ? '<span class="tag approved">Loaded in Editor</span>' : ''}
+                    <span class="domain-pill">${esc(d.domain || 'Communication / Manding')}</span>
+                    <span class="tag ${d.status === 'approved' ? 'approved' : 'draft'}">${d.status === 'approved' ? `✓ Approved by ${esc(d.approved_by || 'BCBA')}` : 'Draft (Awaiting BCBA Approval)'}</span>
+                    <span class="badge p">${d.goal_type === 'behavior_reduction' ? 'Behavior Reduction' : 'Skill Acquisition'}</span>
+                    <span class="badge tan">Primary: ${esc(d.primary_measurement)}</span>
+                    ${d.secondary_measurement ? `<span class="badge">Secondary: ${esc(d.secondary_measurement)}</span>` : ''}
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="${isEditingThis ? 'ok' : 'sec'}" style="padding:5px 10px;font-size:0.76rem" onclick="act.loadDraftIntoSmartBuilder(${d.id}, ${c.id})">${isEditingThis ? 'Jump to Editor ↑' : 'Load into Editor'}</button>
+                    ${canApprove && d.status !== 'approved' ? `
+                      <button type="button" class="ok" style="padding:5px 12px;font-size:0.76rem" onclick="act.approveSmartGoalDraft(${d.id})">✓ BCBA Approve &amp; Activate</button>
+                    ` : ''}
+                  </div>
+                </div>
+                <div style="font-weight:700;font-size:0.96rem;color:var(--slate-900);margin-top:8px">${esc(d.refined_goal_text || d.raw_goal_text)}</div>
+                <div style="font-size:0.82rem;color:var(--slate-700);margin-top:4px"><b>Operational Definition:</b> ${esc(d.operational_definition)}</div>
+                <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;display:flex;gap:12px;flex-wrap:wrap">
+                  <span><b>Onset:</b> ${esc(d.onset_criteria || '—')}</span>
+                  <span><b>Offset:</b> ${esc(d.offset_criteria || '—')}</span>
+                  <span><b>Mastery:</b> ${esc(d.mastery_criteria || '—')}</span>
+                </div>
+              </div>
+              `;
+            }).join('')}
+          </div>
+          `;
+        }).join('') : '<p style="color:var(--slate-400)">No smart goal drafts saved yet.</p>'}
       </div>
-      ${smartGoalDrafts.length ? smartGoalDrafts.map(d => {
-        const isEditingThis = Number(smartGoalEditingDraftId) === Number(d.id);
-        return `
-        <div style="background:${isEditingThis ? 'var(--ok-light)' : '#ffffff'};border:1px solid ${isEditingThis ? 'var(--primary)' : '#e4e7ec'};border-radius:var(--radius-md);padding:14px 16px;margin-bottom:10px">
-          <div class="flex-between" style="flex-wrap:wrap;gap:8px">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              ${isEditingThis ? '<span class="tag approved">Loaded in Editor</span>' : ''}
-              <span class="tag ${d.status === 'approved' ? 'approved' : 'draft'}">${d.status === 'approved' ? `✓ Approved by ${esc(d.approved_by || 'BCBA')}` : ' Draft (Awaiting BCBA Approval)'}</span>
-              <span class="badge p">${d.goal_type === 'behavior_reduction' ? ' Behavior Reduction' : ' Skill Acquisition'}</span>
-              <span class="badge">${esc(d.domain || 'Clinical Goal')}</span>
-              <span class="badge tan">Primary: ${esc(d.primary_measurement)}</span>
-              ${d.secondary_measurement ? `<span class="badge">Secondary: ${esc(d.secondary_measurement)}</span>` : ''}
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button type="button" class="${isEditingThis ? 'ok' : 'sec'}" style="padding:5px 10px;font-size:0.76rem" onclick="act.loadDraftIntoSmartBuilder(${d.id}, ${c.id})">${isEditingThis ? 'Jump to Editor ↑' : 'Load into Editor'}</button>
-              ${canApprove && d.status !== 'approved' ? `
-                <button type="button" class="ok" style="padding:5px 12px;font-size:0.76rem" onclick="act.approveSmartGoalDraft(${d.id})">✓ BCBA Approve & Activate</button>
-              ` : ''}
-            </div>
-          </div>
-          <div style="font-weight:700;font-size:0.96rem;color:var(--slate-900);margin-top:8px">${esc(d.refined_goal_text || d.raw_goal_text)}</div>
-          <div style="font-size:0.82rem;color:var(--slate-700);margin-top:4px"><b>Operational Definition:</b> ${esc(d.operational_definition)}</div>
-          <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;display:flex;gap:12px;flex-wrap:wrap">
-            <span><b>Onset:</b> ${esc(d.onset_criteria || '—')}</span>
-            <span><b>Offset:</b> ${esc(d.offset_criteria || '—')}</span>
-            <span><b>Mastery:</b> ${esc(d.mastery_criteria || '—')}</span>
-          </div>
-        </div>
-      `; }).join('') : '<p style="color:var(--slate-400)">No smart goal drafts saved yet.</p>'}
-    </div>
+      `;
+    })()}
   ` : ''}
 
   ${assessmentPlannerSubTab === 'findings' ? `
@@ -1683,6 +1731,36 @@ const GOAL_DOMAINS = [
   'Replacement Behavior (FCT)',
   'Executive Functioning / Transitions'
 ];
+function groupItemsByDomain(items, getDomainFn) {
+  const map = new Map();
+  const getter = typeof getDomainFn === 'function' ? getDomainFn : (it) => (it && it.domain);
+  (items || []).forEach((item) => {
+    const raw = String(getter(item) || '').trim();
+    const domain = raw || 'Communication / Manding';
+    if (!map.has(domain)) map.set(domain, []);
+    map.get(domain).push(item);
+  });
+  const canonicalOrder = (dom) => {
+    const idx = GOAL_DOMAINS.findIndex((d) => d.toLowerCase() === dom.toLowerCase());
+    return idx >= 0 ? idx : 999;
+  };
+  return Array.from(map.entries())
+    .sort((a, b) => {
+      const oa = canonicalOrder(a[0]);
+      const ob = canonicalOrder(b[0]);
+      if (oa !== ob) return oa - ob;
+      return a[0].localeCompare(b[0]);
+    })
+    .map(([domain, list]) => ({ domain, items: list }));
+}
+function getDomainSelectOptions(selectedDomain = '') {
+  const cleanSel = String(selectedDomain || '').trim();
+  const list = [...GOAL_DOMAINS];
+  if (cleanSel && !list.some((d) => d.toLowerCase() === cleanSel.toLowerCase())) {
+    list.unshift(cleanSel);
+  }
+  return list.map((d) => `<option value="${esc(d)}" ${cleanSel && d.toLowerCase() === cleanSel.toLowerCase() ? 'selected' : ''}>${esc(d)}</option>`).join('');
+}
 const PROMPT_STRATEGIES = [
   'Least-to-Most (LTM)',
   'Most-to-Least (MTL)',
@@ -1702,7 +1780,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261227_10';
+const EBA_CLIENT_BUILD = '20261227_11';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [
   { id: 1, name: 'Eleanor Carter' },
@@ -3792,7 +3870,28 @@ async function clientsView() {
         </div>
       </div>
 
-      <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: GOALS READY TO MASTER & STALLED / ACTIVE GOALS -->
+      <!-- SNAPSHOT UNDERNEATH CLIENT PROFILE: PLANNED GOALS BY DOMAIN + READY TO MASTER & STALLED / ACTIVE GOALS -->
+      ${(() => {
+        const domBreakdown = Array.isArray(gs.domainsBreakdown) && gs.domainsBreakdown.length
+          ? gs.domainsBreakdown
+          : groupItemsByDomain(gs.goals || []).map((grp) => ({
+              domain: grp.domain,
+              totalGoals: grp.items.length,
+              avgPct: grp.items.length ? Math.round(grp.items.reduce((acc, x) => acc + (Number(x.current) || 0), 0) / grp.items.length) : 0
+            }));
+        return domBreakdown.length ? `
+          <div style="background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <span style="font-family:var(--font-mono);font-size:0.71rem;font-weight:700;color:var(--slate-600);text-transform:uppercase;letter-spacing:0.04em">Planned Goals by Clinical Domain:</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${domBreakdown.map((db) => `
+                <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.73rem" onclick="skillsDomainFilter=${escJsonAttr(db.domain)};act.quickPillar(${c.id}, 'skills')" title="Open ${esc(db.domain)} goals for ${esc(c.name)}">
+                  ${esc(db.domain)} <span class="domain-chip-cnt">${db.totalGoals} · ${db.avgPct}%</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : '';
+      })()}
       <div class="row" style="margin-bottom:14px">
         <div style="flex:1;background:#f8f9fb;border:1px solid #e4e7ec;border-radius:var(--radius-md);padding:14px 16px">
           <div class="flex-between" style="margin-bottom:8px">
@@ -3805,6 +3904,7 @@ async function clientsView() {
           ${readyGoals.length ? readyGoals.map(g => `
             <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e4e7ec;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
               <div>
+                <div style="margin-bottom:4px"><span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span></div>
                 <b style="color:var(--primary);font-size:0.86rem">${esc(g.title)}</b>
                 <div style="font-size:0.76rem;color:var(--slate-500)">Independent Score: <b>${g.current}%</b> (${esc(g.indepNumDenom)}) · Target: ${g.target}%</div>
               </div>
@@ -3824,10 +3924,11 @@ async function clientsView() {
           ${(stalledOrActiveGoals.length ? stalledOrActiveGoals : allActiveGoals.slice(0, 3)).map(g => `
             <div style="background:#fff;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid #e4e7ec;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px">
               <div>
+                <div style="margin-bottom:4px"><span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span></div>
                 <b style="color:${g.stalled ? 'var(--warn)' : 'var(--slate-800)'};font-size:0.86rem">${esc(g.title)}</b>
                 <div style="font-size:0.76rem;color:var(--slate-500)">Current: <b>${g.current}%</b> (Started at ${g.baseline}% · Target ${g.target}%)</div>
               </div>
-              <button class="sec" style="padding:5px 10px;font-size:0.76rem;white-space:nowrap" onclick="act.quickPillar(${c.id}, 'skills')">Open Goal →</button>
+              <button class="sec" style="padding:5px 10px;font-size:0.76rem;white-space:nowrap" onclick="skillsDomainFilter=${escJsonAttr(g.domain || 'ALL')};act.quickPillar(${c.id}, 'skills')">Open Goal →</button>
             </div>
           `).join('') || '<p style="color:var(--slate-500);font-size:0.82rem;padding:8px 0;margin:0">All active goals are progressing well.</p>'}
         </div>
@@ -4178,39 +4279,60 @@ async function clientView(id) {
       <div>
         <div class="card">
           <div class="flex-between">
-            <h3>Active Skill Acquisition Targets</h3>
+            <h3>Active Skill Acquisition Targets (By Domain)</h3>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${!P ? `<button class="ok" style="font-size:0.78rem;padding:5px 10px" onclick="act.openCreateGoalModal(${c.id})">+ Add Target</button>` : ''}
               <button class="sec" style="font-size:0.78rem;padding:5px 10px" onclick="act.setTab('skills')">All Targets →</button>
             </div>
           </div>
-          ${goals.slice(0, 3).map(g => {
-            const stMeta = GOAL_STATUS_META[g.status] || GOAL_STATUS_META.active;
+          ${(() => {
+            const ovGroups = groupItemsByDomain(goals);
+            if (!ovGroups.length) return '<p style="color:var(--slate-400)">No skill targets active yet.</p>';
             return `
-            <div class="goal-click-card" onclick="act.openGoalModal(${g.id})">
-              <div class="flex-between" style="gap:8px;flex-wrap:wrap">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <b style="font-family:var(--font-serif);font-size:1.02rem;color:var(--primary)">${esc(g.title)}</b>
-                  <span class="tag ${stMeta.cls}">${esc(g.status === 'active' ? g.trend : stMeta.label)}</span>
-                  <span class="badge" style="font-size:0.68rem">${esc(g.domain || 'Skill Acquisition')}</span>
-                </div>
-                <span class="badge p" style="font-size:0.68rem">Review / Edit →</span>
+              <div class="domain-chip-bar" style="margin-top:8px">
+                ${ovGroups.map((grp) => `
+                  <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.73rem" onclick="skillsDomainFilter=${escJsonAttr(grp.domain)};act.setTab('skills')">
+                    ${esc(grp.domain)} <span class="domain-chip-cnt">${grp.items.length}</span>
+                  </button>
+                `).join('')}
               </div>
-              <div style="font-family:var(--font-mono);font-size:0.76rem;color:var(--slate-600);margin:5px 0 6px">
-                Baseline: <b>${g.baseline}%</b> · Avg: <b>${g.current ?? '—'}${g.current !== null ? '%' : ''}</b> · Criterion: <b>${g.target}% (${g.mastery_sessions || 3} sess)</b>
-                · Indep: <b>${g.indep_pct ?? 0}% (${esc(g.indep_num_denom || '0/0')})</b> · Prompted: <b>${g.prompted_pct ?? 0}% (${esc(g.prompted_num_denom || '0/0')})</b>
-              </div>
-              ${g.mastery_met && g.status !== 'mastered' ? `
-                <div class="mastery-banner" onclick="event.stopPropagation()">
-                  <span>${esc(g.recommendation)}</span>
-                  ${!P ? `<button class="ok" style="font-size:0.75rem;padding:4px 10px" onclick="act.quickMasterGoal(${g.id})">Master Goal</button>` : ''}
+              ${ovGroups.map((grp) => `
+                <div class="domain-group-section">
+                  <div class="domain-group-head">
+                    <div class="domain-group-title">${esc(grp.domain)}</div>
+                    <div class="domain-group-meta">${grp.items.length} target${grp.items.length === 1 ? '' : 's'}</div>
+                  </div>
+                  ${grp.items.map(g => {
+                    const stMeta = GOAL_STATUS_META[g.status] || GOAL_STATUS_META.active;
+                    return `
+                    <div class="goal-click-card" onclick="act.openGoalModal(${g.id})">
+                      <div class="flex-between" style="gap:8px;flex-wrap:wrap">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                          <span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span>
+                          <b style="font-family:var(--font-serif);font-size:1.02rem;color:var(--primary)">${esc(g.title)}</b>
+                          <span class="tag ${stMeta.cls}">${esc(g.status === 'active' ? g.trend : stMeta.label)}</span>
+                        </div>
+                        <span class="badge p" style="font-size:0.68rem">Review / Edit →</span>
+                      </div>
+                      <div style="font-family:var(--font-mono);font-size:0.76rem;color:var(--slate-600);margin:5px 0 6px">
+                        Baseline: <b>${g.baseline}%</b> · Avg: <b>${g.current ?? '—'}${g.current !== null ? '%' : ''}</b> · Criterion: <b>${g.target}% (${g.mastery_sessions || 3} sess)</b>
+                        · Indep: <b>${g.indep_pct ?? 0}% (${esc(g.indep_num_denom || '0/0')})</b> · Prompted: <b>${g.prompted_pct ?? 0}% (${esc(g.prompted_num_denom || '0/0')})</b>
+                      </div>
+                      ${g.mastery_met && g.status !== 'mastered' ? `
+                        <div class="mastery-banner" onclick="event.stopPropagation()">
+                          <span>${esc(g.recommendation)}</span>
+                          ${!P ? `<button class="ok" style="font-size:0.75rem;padding:4px 10px" onclick="act.quickMasterGoal(${g.id})">Master Goal</button>` : ''}
+                        </div>
+                      ` : g.stalled || g.regression ? `
+                        <div class="stalled-banner">${esc(g.recommendation)}</div>
+                      ` : ''}
+                      ${chart(g.series, g.baseline, g.target)}
+                    </div>`;
+                  }).join('')}
                 </div>
-              ` : g.stalled || g.regression ? `
-                <div class="stalled-banner">${esc(g.recommendation)}</div>
-              ` : ''}
-              ${chart(g.series, g.baseline, g.target)}
-            </div>`;
-          }).join('') || '<p style="color:var(--slate-400)">No skill targets active yet.</p>'}
+              `).join('')}
+            `;
+          })()}
         </div>
 
         <div class="card">
@@ -4307,15 +4429,22 @@ async function clientView(id) {
 
   // Tab: Skills, DTT & Task Analysis (also used for Parent 'goals' tab)
   else if (tab === 'skills' || tab === 'goals') {
+    const skillGroups = groupItemsByDomain(goals);
+    const activeSkillDom = (skillsDomainFilter !== 'ALL' && skillGroups.some((grp) => grp.domain === skillsDomainFilter))
+      ? skillsDomainFilter
+      : 'ALL';
+    const visibleSkillGroups = activeSkillDom === 'ALL'
+      ? skillGroups
+      : skillGroups.filter((grp) => grp.domain === activeSkillDom);
     body = `
     <div class="card">
       <div class="flex-between" style="flex-wrap:wrap;gap:12px">
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <h3 style="margin:0">Skill Targets & Discrete Trial Training (DTT / NET)</h3>
-            <span class="badge p">Explicit Numerator / Denominator · 10 Prompt Levels</span>
+            <h3 style="margin:0">Skill Targets by Clinical Domain (DTT / NET)</h3>
+            <span class="badge p">${skillGroups.length} Domain${skillGroups.length === 1 ? '' : 's'} · ${goals.length} Target${goals.length === 1 ? '' : 's'}</span>
           </div>
-          <p style="font-size:0.85rem;color:var(--slate-500);margin:4px 0 0">Core Data-Quality Rule: Independent and prompted responses are tracked separately. N/A trials are excluded from the opportunity denominator.</p>
+          <p style="font-size:0.85rem;color:var(--slate-500);margin:4px 0 0">Every planned goal is reported under its clinical domain so RBTs and BCBAs immediately see which targets pertain to each domain. Independent and prompted responses are tracked separately.</p>
         </div>
         ${!P ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -4326,63 +4455,92 @@ async function clientView(id) {
         ` : ''}
       </div>
 
-      <div style="margin-top:16px">
-        ${goals.map((g) => {
-          const lastSession = g.series && g.series.length ? g.series[g.series.length - 1] : null;
-          const stMeta = GOAL_STATUS_META[g.status] || GOAL_STATUS_META.active;
+      ${skillGroups.length > 0 ? `
+        <div class="domain-chip-bar" style="margin-top:14px" role="tablist" aria-label="Filter skill targets by clinical domain">
+          <button type="button" class="domain-chip ${activeSkillDom === 'ALL' ? 'is-on' : ''}" onclick="act.setSkillsDomainFilter('ALL')">
+            All Domains <span class="domain-chip-cnt">${goals.length}</span>
+          </button>
+          ${skillGroups.map((grp) => {
+            const scored = grp.items.filter((x) => typeof x.current === 'number');
+            const avgDomPct = scored.length ? Math.round(scored.reduce((acc, x) => acc + x.current, 0) / scored.length) : null;
+            return `
+            <button type="button" class="domain-chip ${activeSkillDom === grp.domain ? 'is-on' : ''}" onclick="act.setSkillsDomainFilter(${escJsonAttr(grp.domain)})">
+              ${esc(grp.domain)} <span class="domain-chip-cnt">${grp.items.length}${avgDomPct !== null ? ` · ${avgDomPct}%` : ''}</span>
+            </button>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+
+      <div style="margin-top:14px">
+        ${visibleSkillGroups.length ? visibleSkillGroups.map((grp) => {
+          const masteredInDom = grp.items.filter((x) => x.status === 'mastered').length;
+          const scoredInDom = grp.items.filter((x) => typeof x.current === 'number');
+          const domAvg = scoredInDom.length ? Math.round(scoredInDom.reduce((acc, x) => acc + x.current, 0) / scoredInDom.length) : null;
           return `
-          <div class="goal-click-card" style="background:var(--surface);padding:20px;border-radius:var(--radius-lg);border:1px solid var(--slate-200);margin-bottom:16px" onclick="act.openGoalModal(${g.id})">
-            <div class="flex-between" style="flex-wrap:wrap;gap:10px">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <h4 style="margin:0;font-size:1.14rem;color:var(--slate-900)">${esc(g.title)}</h4>
-                <span class="badge p">#${g.id}</span>
-                <span class="tag ${stMeta.cls}">${esc(g.status === 'active' ? g.trend : stMeta.label)}</span>
-                <span class="badge">${esc(g.domain || 'Communication / Manding')}</span>
-                <span class="badge">${esc(g.prompt_strategy || 'Least-to-Most (LTM)')}</span>
-                ${g.measurement_type ? `<span class="badge tan">${esc(g.measurement_type)}</span>` : ''}
-                ${g.secondary_measurement ? `<span class="badge">+ ${esc(g.secondary_measurement)}</span>` : ''}
-                <span class="badge ${g.scoring_rule === 'include_prompted' ? 'att' : 'tan'}">
-                  ${g.scoring_rule === 'include_prompted' ? 'Scoring: Indep + Prompted' : 'Scoring: Independent Only'}
-                </span>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap" onclick="event.stopPropagation()">
-                <button class="sec" style="font-size:0.8rem;padding:6px 12px" onclick="act.openGoalModal(${g.id})">Review Data & Edit Goal</button>
-                ${!P && g.status !== 'mastered' ? `<button class="ok" style="font-size:0.8rem;padding:6px 12px" onclick="act.quickMasterGoal(${g.id})">Master Goal</button>` : ''}
-                ${!P && g.status === 'mastered' ? `<button class="sec" style="font-size:0.8rem;padding:6px 12px" onclick="act.quickReactivateGoal(${g.id})">Reactivate</button>` : ''}
-              </div>
+          <div class="domain-group-section">
+            <div class="domain-group-head">
+              <div class="domain-group-title">${esc(grp.domain)}</div>
+              <div class="domain-group-meta">${grp.items.length} goal${grp.items.length === 1 ? '' : 's'} · ${masteredInDom} mastered${domAvg !== null ? ` · Domain Avg ${domAvg}%` : ''}</div>
             </div>
-            ${g.operational_definition ? `
-              <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:8px;padding:8px 12px;margin-top:8px;font-size:0.81rem;color:var(--slate-700)">
-                <b>Operational Definition:</b> ${esc(g.operational_definition)}
-                ${g.onset_criteria || g.offset_criteria ? `<div style="font-size:0.76rem;color:var(--slate-500);margin-top:2px">${g.onset_criteria ? `<b>Onset:</b> ${esc(g.onset_criteria)} ` : ''}${g.offset_criteria ? `· <b>Offset:</b> ${esc(g.offset_criteria)}` : ''}</div>` : ''}
-              </div>
-            ` : ''}
-            <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--slate-600);margin:8px 0 10px;display:flex;gap:12px;flex-wrap:wrap">
-              <span>Baseline: <b>${g.baseline}%</b></span>
-              <span>${g.mastery_sessions || 3}-Session Avg: <b>${g.current ?? '—'}${g.current !== null ? '%' : ''}</b></span>
-              <span>Criterion: <b>${g.target}% (${g.mastery_sessions || 3} sess)</b></span>
-              <span>Independent: <b style="color:var(--ok)">${g.indep_pct ?? 0}% (${esc(g.indep_num_denom || '0/0')})</b></span>
-              <span>Prompted: <b>${g.prompted_pct ?? 0}% (${esc(g.prompted_num_denom || '0/0')})</b></span>
-              <span>Latest Session: <b>${lastSession ? `${lastSession.pct}% (${esc(lastSession.numDenom || `${lastSession.prompts?.I || 0}/${lastSession.n}`)})` : '—'}</b></span>
-              <span>Completeness: <b>${g.data_completeness_pct ?? 100}%</b></span>
-            </div>
-            ${g.mastery_met && g.status !== 'mastered' ? `
-              <div class="mastery-banner" onclick="event.stopPropagation()">
-                <span><b>Clinical Intelligence:</b> ${esc(g.recommendation)}</span>
-                ${!P ? `<button class="ok" style="font-size:0.78rem;padding:5px 12px" onclick="act.quickMasterGoal(${g.id})">Advance to Mastered</button>` : ''}
-              </div>
-            ` : g.stalled || g.regression ? `
-              <div class="stalled-banner"><b>Clinical Alert:</b> ${esc(g.recommendation)} — <i>Click card to adjust prompt level, status, or target criteria.</i></div>
-            ` : ''}
-            ${chart(g.series, g.baseline, g.target)}
-            ${lastSession && lastSession.prompts ? `
-              <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--slate-200);font-size:0.8rem;color:var(--slate-600);display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span style="font-family:var(--font-mono);font-size:0.72rem;font-weight:600">PROMPT FADING (LATEST SESSION · ${lastSession.n} OPPS):</span>
-                ${Object.entries(lastSession.prompts).map(([code, cnt]) => cnt > 0 ? `<span class="badge ${code==='I'?'tan':'p'}">${code} (${LV[code]?.label || code}): <b>${cnt}/${lastSession.n}</b></span>` : '').join('')}
-              </div>
-            ` : ''}
+            ${grp.items.map((g) => {
+              const lastSession = g.series && g.series.length ? g.series[g.series.length - 1] : null;
+              const stMeta = GOAL_STATUS_META[g.status] || GOAL_STATUS_META.active;
+              return `
+              <div class="goal-click-card" style="background:var(--surface);padding:20px;border-radius:var(--radius-lg);border:1px solid var(--slate-200);margin-bottom:14px" onclick="act.openGoalModal(${g.id})">
+                <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span>
+                    <h4 style="margin:0;font-size:1.12rem;color:var(--slate-900)">${esc(g.title)}</h4>
+                    <span class="badge p">#${g.id}</span>
+                    <span class="tag ${stMeta.cls}">${esc(g.status === 'active' ? g.trend : stMeta.label)}</span>
+                    <span class="badge">${esc(g.prompt_strategy || 'Least-to-Most (LTM)')}</span>
+                    ${g.measurement_type ? `<span class="badge tan">${esc(g.measurement_type)}</span>` : ''}
+                    ${g.secondary_measurement ? `<span class="badge">+ ${esc(g.secondary_measurement)}</span>` : ''}
+                    <span class="badge ${g.scoring_rule === 'include_prompted' ? 'att' : 'tan'}">
+                      ${g.scoring_rule === 'include_prompted' ? 'Scoring: Indep + Prompted' : 'Scoring: Independent Only'}
+                    </span>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap" onclick="event.stopPropagation()">
+                    <button class="sec" style="font-size:0.8rem;padding:6px 12px" onclick="act.openGoalModal(${g.id})">Review Data & Edit Goal</button>
+                    ${!P && g.status !== 'mastered' ? `<button class="ok" style="font-size:0.8rem;padding:6px 12px" onclick="act.quickMasterGoal(${g.id})">Master Goal</button>` : ''}
+                    ${!P && g.status === 'mastered' ? `<button class="sec" style="font-size:0.8rem;padding:6px 12px" onclick="act.quickReactivateGoal(${g.id})">Reactivate</button>` : ''}
+                  </div>
+                </div>
+                ${g.operational_definition ? `
+                  <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:8px;padding:8px 12px;margin-top:8px;font-size:0.81rem;color:var(--slate-700)">
+                    <b>Operational Definition:</b> ${esc(g.operational_definition)}
+                    ${g.onset_criteria || g.offset_criteria ? `<div style="font-size:0.76rem;color:var(--slate-500);margin-top:2px">${g.onset_criteria ? `<b>Onset:</b> ${esc(g.onset_criteria)} ` : ''}${g.offset_criteria ? `· <b>Offset:</b> ${esc(g.offset_criteria)}` : ''}</div>` : ''}
+                  </div>
+                ` : ''}
+                <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--slate-600);margin:8px 0 10px;display:flex;gap:12px;flex-wrap:wrap">
+                  <span>Baseline: <b>${g.baseline}%</b></span>
+                  <span>${g.mastery_sessions || 3}-Session Avg: <b>${g.current ?? '—'}${g.current !== null ? '%' : ''}</b></span>
+                  <span>Criterion: <b>${g.target}% (${g.mastery_sessions || 3} sess)</b></span>
+                  <span>Independent: <b style="color:var(--ok)">${g.indep_pct ?? 0}% (${esc(g.indep_num_denom || '0/0')})</b></span>
+                  <span>Prompted: <b>${g.prompted_pct ?? 0}% (${esc(g.prompted_num_denom || '0/0')})</b></span>
+                  <span>Latest Session: <b>${lastSession ? `${lastSession.pct}% (${esc(lastSession.numDenom || `${lastSession.prompts?.I || 0}/${lastSession.n}`)})` : '—'}</b></span>
+                  <span>Completeness: <b>${g.data_completeness_pct ?? 100}%</b></span>
+                </div>
+                ${g.mastery_met && g.status !== 'mastered' ? `
+                  <div class="mastery-banner" onclick="event.stopPropagation()">
+                    <span><b>Clinical Intelligence:</b> ${esc(g.recommendation)}</span>
+                    ${!P ? `<button class="ok" style="font-size:0.78rem;padding:5px 12px" onclick="act.quickMasterGoal(${g.id})">Advance to Mastered</button>` : ''}
+                  </div>
+                ` : g.stalled || g.regression ? `
+                  <div class="stalled-banner"><b>Clinical Alert:</b> ${esc(g.recommendation)} — <i>Click card to adjust prompt level, status, or target criteria.</i></div>
+                ` : ''}
+                ${chart(g.series, g.baseline, g.target)}
+                ${lastSession && lastSession.prompts ? `
+                  <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--slate-200);font-size:0.8rem;color:var(--slate-600);display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <span style="font-family:var(--font-mono);font-size:0.72rem;font-weight:600">PROMPT FADING (LATEST SESSION · ${lastSession.n} OPPS):</span>
+                    ${Object.entries(lastSession.prompts).map(([code, cnt]) => cnt > 0 ? `<span class="badge ${code==='I'?'tan':'p'}">${code} (${LV[code]?.label || code}): <b>${cnt}/${lastSession.n}</b></span>` : '').join('')}
+                  </div>
+                ` : ''}
+              </div>`;
+            }).join('')}
           </div>`;
-        }).join('') || '<p style="color:var(--slate-400)">No skill targets defined yet.</p>'}
+        }).join('') : '<p style="color:var(--slate-400)">No skill targets defined yet.</p>'}
       </div>
     </div>
 
@@ -7773,94 +7931,137 @@ async function sessionView(id) {
         }).join('')}
       </div>
 
-      <!-- Section 2: 2. SKILL ACQUISITION -->
+      <!-- Section 2: 2. SKILL ACQUISITION (Grouped by Clinical Domain for RBT Clarity) -->
+      ${(() => {
+        const sessGroups = groupItemsByDomain(goals);
+        const activeSessDom = (sessionDomainFilter !== 'ALL' && sessGroups.some((grp) => grp.domain === sessionDomainFilter))
+          ? sessionDomainFilter
+          : 'ALL';
+        const visibleSessGroups = activeSessDom === 'ALL'
+          ? sessGroups
+          : sessGroups.filter((grp) => grp.domain === activeSessDom);
+        return `
       <div class="sess-section-bar">
         <div>
           <span class="sess-section-title">2. SKILL ACQUISITION</span>
-          <span class="sess-section-meta" style="margin-left:8px">NET / DTT · Prompt level & outcome</span>
+          <span class="sess-section-meta" style="margin-left:8px">Grouped by clinical domain (${sessGroups.length} domain${sessGroups.length === 1 ? '' : 's'}) · NET / DTT</span>
         </div>
         ${!ended && totalSkillTrialsCount > 0 ? `
           <button type="button" class="sess-undo-inline" onclick="act.undo(${s.id})">↩ Undo Last Trial</button>
         ` : ''}
       </div>
 
-      <div class="sess-card-grid">
-        ${goals.map((g) => {
-          const rawTotal = g.summary ? (g.summary.rawTotal ?? g.summary.total ?? 0) : 0;
-          const scoredTotal = g.summary ? (g.summary.total ?? 0) : 0;
-          const plannedGoalTrials = Number(g.planned_trials) || 10;
-          const indepPct = g.summary && g.summary.pct ? (g.summary.pct.I ?? 0) : 0;
-          const indepND = g.summary ? (g.summary.indepNumDenom || `${g.summary.counts?.I || 0}/${scoredTotal}`) : '0/0';
-          const promptedPct = g.summary ? (g.summary.promptedPct ?? 0) : 0;
-          const promptND = g.summary ? (g.summary.promptedNumDenom || `${g.summary.promptedCount || 0}/${scoredTotal}`) : '0/0';
-          const cfgPrompts = Array.isArray(g.configuredPrompts) && g.configuredPrompts.length
-            ? g.configuredPrompts
-            : String(g.configured_prompts || 'I,V,G').split(',').map((x) => x.trim()).filter(Boolean);
-          const safeGoalArg = escJsonAttr(g.title || '');
+      ${sessGroups.length > 0 ? `
+        <div class="domain-chip-bar" style="margin:8px 0 10px" role="tablist" aria-label="Filter session goals by domain">
+          <button type="button" class="domain-chip ${activeSessDom === 'ALL' ? 'is-on' : ''}" onclick="act.setSessionDomainFilter('ALL')">
+            All Domains <span class="domain-chip-cnt">${goals.length}</span>
+          </button>
+          ${sessGroups.map((grp) => {
+            const doneT = grp.items.reduce((acc, gx) => acc + Number((gx.summary && gx.summary.total) || 0), 0);
+            const planT = grp.items.reduce((acc, gx) => acc + (Number(gx.planned_trials) || 10), 0);
+            return `
+            <button type="button" class="domain-chip ${activeSessDom === grp.domain ? 'is-on' : ''}" onclick="act.setSessionDomainFilter(${escJsonAttr(grp.domain)})">
+              ${esc(grp.domain)} <span class="domain-chip-cnt">${grp.items.length} · ${doneT}/${planT}</span>
+            </button>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
 
-          return `
-            <div class="sess-item-card">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                  <div style="font-size:1.02rem;font-weight:800;color:#071710;${isClinicalSupervisor ? 'cursor:pointer;' : ''}line-height:1.25"
-                    ${isClinicalSupervisor ? `onclick="act.openGoalModal(${g.id})" title="Click to review or configure prompt levels"` : ''}>
-                    ${esc(g.title)}
-                  </div>
-                  ${g.mastery_met ? `<span class="tag approved" style="font-size:0.68rem;flex-shrink:0">Mastery Met</span>` : ''}
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:baseline;margin:8px 0 10px;gap:8px">
+      ${visibleSessGroups.length ? visibleSessGroups.map((grp) => {
+        const domTrialsDone = grp.items.reduce((acc, gx) => acc + Number((gx.summary && gx.summary.total) || 0), 0);
+        const domTrialsPlan = grp.items.reduce((acc, gx) => acc + (Number(gx.planned_trials) || 10), 0);
+        return `
+        <div class="domain-group-section" style="margin-top:8px">
+          <div class="domain-group-head">
+            <div class="domain-group-title">${esc(grp.domain)}</div>
+            <div class="domain-group-meta">${grp.items.length} goal${grp.items.length === 1 ? '' : 's'} · ${domTrialsDone}/${domTrialsPlan} trials today</div>
+          </div>
+          <div class="sess-card-grid">
+            ${grp.items.map((g) => {
+              const rawTotal = g.summary ? (g.summary.rawTotal ?? g.summary.total ?? 0) : 0;
+              const scoredTotal = g.summary ? (g.summary.total ?? 0) : 0;
+              const plannedGoalTrials = Number(g.planned_trials) || 10;
+              const indepPct = g.summary && g.summary.pct ? (g.summary.pct.I ?? 0) : 0;
+              const indepND = g.summary ? (g.summary.indepNumDenom || `${g.summary.counts?.I || 0}/${scoredTotal}`) : '0/0';
+              const promptedPct = g.summary ? (g.summary.promptedPct ?? 0) : 0;
+              const promptND = g.summary ? (g.summary.promptedNumDenom || `${g.summary.promptedCount || 0}/${scoredTotal}`) : '0/0';
+              const cfgPrompts = Array.isArray(g.configuredPrompts) && g.configuredPrompts.length
+                ? g.configuredPrompts
+                : String(g.configured_prompts || 'I,V,G').split(',').map((x) => x.trim()).filter(Boolean);
+              const safeGoalArg = escJsonAttr(g.title || '');
+
+              return `
+                <div class="sess-item-card">
                   <div>
-                    <div style="font-size:0.74rem;color:#64748b">Completed / planned trials</div>
-                    <div style="font-size:1.65rem;font-weight:900;color:#159F95;font-family:var(--font-mono);line-height:1.15">${scoredTotal} / ${plannedGoalTrials}</div>
-                    <div style="font-family:var(--font-mono);font-size:0.73rem;color:#475569;margin-top:2px">
-                      ${scoredTotal > 0
-                        ? `Indep: <b style="color:#0f7d75">${indepPct}% (${esc(indepND)})</b> · Prompted: <b>${promptedPct}% (${esc(promptND)})</b>`
-                        : 'Independent: Not yet recorded'}
+                    <div style="margin-bottom:6px">
+                      <span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                      <div style="font-size:1.02rem;font-weight:800;color:#071710;${isClinicalSupervisor ? 'cursor:pointer;' : ''}line-height:1.25"
+                        ${isClinicalSupervisor ? `onclick="act.openGoalModal(${g.id})" title="Click to review or configure prompt levels"` : ''}>
+                        ${esc(g.title)}
+                      </div>
+                      ${g.mastery_met ? `<span class="tag approved" style="font-size:0.68rem;flex-shrink:0">Mastery Met</span>` : ''}
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:baseline;margin:8px 0 10px;gap:8px">
+                      <div>
+                        <div style="font-size:0.74rem;color:#64748b">Completed / planned trials</div>
+                        <div style="font-size:1.65rem;font-weight:900;color:#159F95;font-family:var(--font-mono);line-height:1.15">${scoredTotal} / ${plannedGoalTrials}</div>
+                        <div style="font-family:var(--font-mono);font-size:0.73rem;color:#475569;margin-top:2px">
+                          ${scoredTotal > 0
+                            ? `Indep: <b style="color:#0f7d75">${indepPct}% (${esc(indepND)})</b> · Prompted: <b>${promptedPct}% (${esc(promptND)})</b>`
+                            : 'Independent: Not yet recorded'}
+                        </div>
+                      </div>
+                      <span style="font-size:0.82rem;color:#475569;font-weight:700;white-space:nowrap">${g.target || 80}% target</span>
                     </div>
                   </div>
-                  <span style="font-size:0.82rem;color:#475569;font-weight:700;white-space:nowrap">${g.target || 80}% target</span>
-                </div>
-              </div>
-              <div>
-                <div class="sess-prompt-grid" style="grid-template-columns:repeat(${Math.min(4, Math.max(1, cfgPrompts.length))},minmax(0,1fr))">
-                  ${cfgPrompts.map((code) => {
-                    const pLbl = PROMPT_SHORT_LABELS[code] || code;
-                    const pBg = code === 'I' ? '#159F95' : (code === 'INC' ? '#B51F4A' : '#071710');
-                    const cnt = (g.summary && g.summary.counts && g.summary.counts[code]) || 0;
-                    return `
-                      <button type="button" class="sess-prompt-btn" style="background:${pBg}"
-                        onclick="act.trial(${s.id}, ${g.id}, '${code}')" ${ended ? 'disabled' : ''}>
-                        ${pLbl}${cnt > 0 ? ` (${cnt})` : ''}
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-                ${!ended && rawTotal > 0 ? `
-                  <div style="margin-top:8px">
-                    <button type="button" class="sess-undo-inline" style="width:100%"
-                      onclick="act.undo(${s.id}, ${g.id}, ${safeGoalArg})">
-                      ↩ Undo Last Trial for This Goal
-                    </button>
-                  </div>
-                ` : ''}
-                ${!ended ? `
-                  <details style="margin-top:8px">
-                    <summary style="font-size:0.74rem;color:#475569;cursor:pointer;user-select:none;font-weight:600">
-                      + Other prompt / Error / N/A (excluded from % denom)
-                    </summary>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-                      ${Object.keys(LV).filter((k) => !cfgPrompts.includes(k)).map((k) => `
-                        <button type="button" class="sess-undo-inline" style="min-height:36px" onclick="act.trial(${s.id}, ${g.id}, '${k}')">
-                          ${PROMPT_SHORT_LABELS[k] || k} (${LV[k].label.split(' ')[0]})
+                  <div>
+                    <div class="sess-prompt-grid" style="grid-template-columns:repeat(${Math.min(4, Math.max(1, cfgPrompts.length))},minmax(0,1fr))">
+                      ${cfgPrompts.map((code) => {
+                        const pLbl = PROMPT_SHORT_LABELS[code] || code;
+                        const pBg = code === 'I' ? '#159F95' : (code === 'INC' ? '#B51F4A' : '#071710');
+                        const cnt = (g.summary && g.summary.counts && g.summary.counts[code]) || 0;
+                        return `
+                          <button type="button" class="sess-prompt-btn" style="background:${pBg}"
+                            onclick="act.trial(${s.id}, ${g.id}, '${code}')" ${ended ? 'disabled' : ''}>
+                            ${pLbl}${cnt > 0 ? ` (${cnt})` : ''}
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                    ${!ended && rawTotal > 0 ? `
+                      <div style="margin-top:8px">
+                        <button type="button" class="sess-undo-inline" style="width:100%"
+                          onclick="act.undo(${s.id}, ${g.id}, ${safeGoalArg})">
+                          ↩ Undo Last Trial for This Goal
                         </button>
-                      `).join('')}
-                    </div>
-                  </details>
-                ` : ''}
-              </div>
-            </div>
-          `;
-        }).join('') || `
+                      </div>
+                    ` : ''}
+                    ${!ended ? `
+                      <details style="margin-top:8px">
+                        <summary style="font-size:0.74rem;color:#475569;cursor:pointer;user-select:none;font-weight:600">
+                          + Other prompt / Error / N/A (excluded from % denom)
+                        </summary>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                          ${Object.keys(LV).filter((k) => !cfgPrompts.includes(k)).map((k) => `
+                            <button type="button" class="sess-undo-inline" style="min-height:36px" onclick="act.trial(${s.id}, ${g.id}, '${k}')">
+                              ${PROMPT_SHORT_LABELS[k] || k} (${LV[k].label.split(' ')[0]})
+                            </button>
+                          `).join('')}
+                        </div>
+                      </details>
+                    ` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+        `;
+      }).join('') : `
+        <div class="sess-card-grid">
           <div class="sess-item-card" style="border-style:dashed;background:#F5FAFA">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
               <div>
@@ -7880,8 +8081,10 @@ async function sessionView(id) {
               ` : ''}
             </div>
           </div>
-        `}
-      </div>
+        </div>
+      `}
+        `;
+      })()}
 
       ${renderInSessionTaskAnalysesBlock()}
 
@@ -8405,115 +8608,162 @@ async function sessionView(id) {
     </div>
   </div>
 
-  ${sessionMode === 'net' ? `
-    <div class="net-grid">
-      ${goals.map((g) => {
-        const total = g.summary ? g.summary.total : 0;
-        const indepPct = g.summary ? g.summary.pct.I : 0;
-        const indepND = g.summary ? (g.summary.indepNumDenom || `${g.summary.counts?.I || 0}/${total}`) : '0/0';
-        return `
-        <div class="net-card">
-          <div>
-            <div class="net-card-head" style="cursor:pointer" onclick="act.openGoalModal(${g.id})" title="Click to review data, edit, or master this goal">
-              <h4 style="margin:0;font-size:1.02rem;font-weight:700;color:var(--primary);line-height:1.35;text-decoration:underline;text-underline-offset:3px">${esc(g.title)}</h4>
-              <span class="badge p" style="font-size:0.72rem;flex-shrink:0">Review #${g.id}</span>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:4px">
-              <div class="net-stats-row">
-                <span>Session: <b>${indepPct}% (${indepND})</b> Indep</span>
-                <span style="color:var(--slate-300)">•</span>
-                <span>Target: <b>${g.target || 80}%</b></span>
-              </div>
-              ${g.mastery_met ? `<span class="tag approved" style="font-size:0.68rem">Mastery Met</span>` : g.stalled ? `<span class="tag draft" style="font-size:0.68rem">Stalled</span>` : ''}
-            </div>
+  ${(() => {
+    const fullSessGroups = groupItemsByDomain(goals);
+    const activeFullDom = (sessionDomainFilter !== 'ALL' && fullSessGroups.some((grp) => grp.domain === sessionDomainFilter))
+      ? sessionDomainFilter
+      : 'ALL';
+    const visibleFullGroups = activeFullDom === 'ALL'
+      ? fullSessGroups
+      : fullSessGroups.filter((grp) => grp.domain === activeFullDom);
+    const domainStripHtml = fullSessGroups.length ? `
+      <div class="domain-chip-bar" style="margin:10px 0 12px" role="tablist" aria-label="Filter clinical session goals by domain">
+        <button type="button" class="domain-chip ${activeFullDom === 'ALL' ? 'is-on' : ''}" onclick="act.setSessionDomainFilter('ALL')">
+          All Domains <span class="domain-chip-cnt">${goals.length}</span>
+        </button>
+        ${fullSessGroups.map((grp) => `
+          <button type="button" class="domain-chip ${activeFullDom === grp.domain ? 'is-on' : ''}" onclick="act.setSessionDomainFilter(${escJsonAttr(grp.domain)})">
+            ${esc(grp.domain)} <span class="domain-chip-cnt">${grp.items.length}</span>
+          </button>
+        `).join('')}
+      </div>
+    ` : '';
+
+    if (sessionMode === 'net') {
+      return `
+      ${domainStripHtml}
+      ${visibleFullGroups.map((grp) => `
+        <div class="domain-group-section">
+          <div class="domain-group-head">
+            <div class="domain-group-title">${esc(grp.domain)}</div>
+            <div class="domain-group-meta">${grp.items.length} target${grp.items.length === 1 ? '' : 's'}</div>
           </div>
-          <div>
+          <div class="net-grid">
+            ${grp.items.map((g) => {
+              const total = g.summary ? g.summary.total : 0;
+              const indepPct = g.summary ? g.summary.pct.I : 0;
+              const indepND = g.summary ? (g.summary.indepNumDenom || `${g.summary.counts?.I || 0}/${total}`) : '0/0';
+              return `
+              <div class="net-card">
+                <div>
+                  <div style="margin-bottom:6px"><span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span></div>
+                  <div class="net-card-head" style="cursor:pointer" onclick="act.openGoalModal(${g.id})" title="Click to review data, edit, or master this goal">
+                    <h4 style="margin:0;font-size:1.02rem;font-weight:700;color:var(--primary);line-height:1.35;text-decoration:underline;text-underline-offset:3px">${esc(g.title)}</h4>
+                    <span class="badge p" style="font-size:0.72rem;flex-shrink:0">Review #${g.id}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+                    <div class="net-stats-row">
+                      <span>Session: <b>${indepPct}% (${indepND})</b> Indep</span>
+                      <span style="color:var(--slate-300)">•</span>
+                      <span>Target: <b>${g.target || 80}%</b></span>
+                    </div>
+                    ${g.mastery_met ? `<span class="tag approved" style="font-size:0.68rem">Mastery Met</span>` : g.stalled ? `<span class="tag draft" style="font-size:0.68rem">Stalled</span>` : ''}
+                  </div>
+                </div>
+                <div>
+                  ${ended ? '' : `
+                    <div class="net-actions">
+                      <button class="net-btn btn-i" title="Independent (I)" onclick="act.trial(${s.id}, ${g.id}, 'I')">
+                        <span class="net-btn-ic">I</span><span>Indep</span>
+                      </button>
+                      <button class="net-btn btn-v" title="Verbal Prompt (V)" onclick="act.trial(${s.id}, ${g.id}, 'V')">
+                        <span class="net-btn-ic">V</span><span>Verbal</span>
+                      </button>
+                      <button class="net-btn btn-g" title="Gestural Prompt (G)" onclick="act.trial(${s.id}, ${g.id}, 'G')">
+                        <span class="net-btn-ic">G</span><span>Gestural</span>
+                      </button>
+                      <button class="net-btn btn-m" title="Model Prompt (M)" onclick="act.trial(${s.id}, ${g.id}, 'M')">
+                        <span class="net-btn-ic">M</span><span>Model</span>
+                      </button>
+                      <button class="net-btn btn-p" title="Full Physical Prompt (P)" onclick="act.trial(${s.id}, ${g.id}, 'P')">
+                        <span class="net-btn-ic">P</span><span>Physical</span>
+                      </button>
+                      <button class="net-btn btn-n" title="No Response / Refusal (N)" onclick="act.trial(${s.id}, ${g.id}, 'N')">
+                        <span class="net-btn-ic">N</span><span>Refusal</span>
+                      </button>
+                    </div>
+                  `}
+                  <div class="bar" style="height:8px;margin:14px 0 0">
+                    <div style="width:${indepPct}%"></div>
+                  </div>
+                </div>
+              </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `).join('')}
+      `;
+    }
+
+    return `
+    ${domainStripHtml}
+    ${visibleFullGroups.length ? visibleFullGroups.map((grp) => `
+      <div class="domain-group-section">
+        <div class="domain-group-head">
+          <div class="domain-group-title">${esc(grp.domain)}</div>
+          <div class="domain-group-meta">${grp.items.length} target${grp.items.length === 1 ? '' : 's'}</div>
+        </div>
+        ${grp.items.map((g) => `
+          <div class="card">
+            <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+              <div style="cursor:pointer" onclick="act.openGoalModal(${g.id})" title="Click to review longitudinal data & edit goal">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                  <span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span>
+                  <h3 style="margin:0;color:var(--slate-900);text-decoration:underline;text-decoration-color:var(--primary-border);text-underline-offset:4px">${esc(g.title)}</h3>
+                  <span class="badge p">Goal #${g.id}</span>
+                  <span class="badge">${esc(g.prompt_strategy || 'Least-to-Most (LTM)')}</span>
+                  <span class="tag ${g.mastery_met ? 'approved' : g.stalled ? 'draft' : 'approved'}">
+                    ${g.mastery_met ? 'Mastery Criteria Met' : g.stalled ? 'Plateau / Stalled' : esc(g.trend || 'Active')}
+                  </span>
+                </div>
+                <div style="font-size:0.84rem;color:var(--slate-500);margin-top:4px;font-family:var(--font-mono)">
+                  Baseline: <b>${g.baseline ?? 20}%</b> · ${g.mastery_sessions || 3}-Session Avg: <b>${g.current ?? '—'}${g.current !== null && g.current !== undefined ? '%' : ''}</b> · Mastery Target: <b>${g.target ?? 80}%</b> · Scoring: <b>${g.scoring_rule === 'include_prompted' ? 'Include Prompted' : 'Independent Only'}</b>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="sec" style="font-size:0.82rem;padding:7px 13px" onclick="act.openGoalModal(${g.id})">Review Data & Edit Goal</button>
+                <button class="ok" style="font-size:0.82rem;padding:7px 13px" onclick="act.quickMasterGoal(${g.id})">✓ Master Goal</button>
+              </div>
+            </div>
+
+            ${g.mastery_met ? `
+              <div class="mastery-banner" style="margin-top:10px">
+                <span><b>Ready for Mastery:</b> ${esc(g.recommendation)}</span>
+                <button class="ok" style="font-size:0.78rem;padding:4px 10px" onclick="act.quickMasterGoal(${g.id})">✓ Advance to Mastered</button>
+              </div>
+            ` : g.stalled || g.regression ? `
+              <div class="stalled-banner" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                <span><b>Clinical Alert:</b> ${esc(g.recommendation)}</span>
+                <button class="sec" style="font-size:0.78rem;padding:4px 10px;background:#fff" onclick="act.openGoalModal(${g.id})">Modify Target / Criteria</button>
+              </div>
+            ` : ''}
+
             ${ended ? '' : `
-              <div class="net-actions">
-                <button class="net-btn btn-i" title="Independent (I)" onclick="act.trial(${s.id}, ${g.id}, 'I')">
-                  <span class="net-btn-ic">I</span><span>Indep</span>
-                </button>
-                <button class="net-btn btn-v" title="Verbal Prompt (V)" onclick="act.trial(${s.id}, ${g.id}, 'V')">
-                  <span class="net-btn-ic">V</span><span>Verbal</span>
-                </button>
-                <button class="net-btn btn-g" title="Gestural Prompt (G)" onclick="act.trial(${s.id}, ${g.id}, 'G')">
-                  <span class="net-btn-ic">G</span><span>Gestural</span>
-                </button>
-                <button class="net-btn btn-m" title="Model Prompt (M)" onclick="act.trial(${s.id}, ${g.id}, 'M')">
-                  <span class="net-btn-ic">M</span><span>Model</span>
-                </button>
-                <button class="net-btn btn-p" title="Full Physical Prompt (P)" onclick="act.trial(${s.id}, ${g.id}, 'P')">
-                  <span class="net-btn-ic">P</span><span>Physical</span>
-                </button>
-                <button class="net-btn btn-n" title="No Response / Refusal (N)" onclick="act.trial(${s.id}, ${g.id}, 'N')">
-                  <span class="net-btn-ic">N</span><span>Refusal</span>
-                </button>
+              <div class="levels">
+                ${Object.entries(LV).map(([k, cfg]) => `
+                  <button class="${cfg.cls}" onclick="act.trial(${s.id}, ${g.id}, '${k}')">
+                    <span>${cfg.icon} ${cfg.label}</span>
+                    <span style="font-family:var(--font-mono);font-size:0.82rem;opacity:0.85">[${k}]</span>
+                  </button>
+                `).join('')}
               </div>
             `}
-            <div class="bar" style="height:8px;margin:14px 0 0">
-              <div style="width:${indepPct}%"></div>
-            </div>
+            ${sum(g)}
           </div>
-        </div>
-      `;
-      }).join('')}
-    </div>
-  ` : `
-    ${goals.map((g) => `
-      <div class="card">
-        <div class="flex-between" style="flex-wrap:wrap;gap:10px">
-          <div style="cursor:pointer" onclick="act.openGoalModal(${g.id})" title="Click to review longitudinal data & edit goal">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <h3 style="margin:0;color:var(--slate-900);text-decoration:underline;text-decoration-color:var(--primary-border);text-underline-offset:4px">${esc(g.title)}</h3>
-              <span class="badge p">Goal #${g.id}</span>
-              <span class="badge">${esc(g.domain || 'Skill Acquisition')}</span>
-              <span class="badge">${esc(g.prompt_strategy || 'Least-to-Most (LTM)')}</span>
-              <span class="tag ${g.mastery_met ? 'approved' : g.stalled ? 'draft' : 'approved'}">
-                ${g.mastery_met ? 'Mastery Criteria Met' : g.stalled ? 'Plateau / Stalled' : esc(g.trend || 'Active')}
-              </span>
-            </div>
-            <div style="font-size:0.84rem;color:var(--slate-500);margin-top:4px;font-family:var(--font-mono)">
-              Baseline: <b>${g.baseline ?? 20}%</b> · ${g.mastery_sessions || 3}-Session Avg: <b>${g.current ?? '—'}${g.current !== null && g.current !== undefined ? '%' : ''}</b> · Mastery Target: <b>${g.target ?? 80}%</b> · Scoring: <b>${g.scoring_rule === 'include_prompted' ? 'Include Prompted' : 'Independent Only'}</b>
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="sec" style="font-size:0.82rem;padding:7px 13px" onclick="act.openGoalModal(${g.id})">Review Data & Edit Goal</button>
-            <button class="ok" style="font-size:0.82rem;padding:7px 13px" onclick="act.quickMasterGoal(${g.id})">✓ Master Goal</button>
-          </div>
-        </div>
-
-        ${g.mastery_met ? `
-          <div class="mastery-banner" style="margin-top:10px">
-            <span><b>Ready for Mastery:</b> ${esc(g.recommendation)}</span>
-            <button class="ok" style="font-size:0.78rem;padding:4px 10px" onclick="act.quickMasterGoal(${g.id})">✓ Advance to Mastered</button>
-          </div>
-        ` : g.stalled || g.regression ? `
-          <div class="stalled-banner" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <span><b>Clinical Alert:</b> ${esc(g.recommendation)}</span>
-            <button class="sec" style="font-size:0.78rem;padding:4px 10px;background:#fff" onclick="act.openGoalModal(${g.id})">Modify Target / Criteria</button>
-          </div>
-        ` : ''}
-
-        ${ended ? '' : `
-          <div class="levels">
-            ${Object.entries(LV).map(([k, cfg]) => `
-              <button class="${cfg.cls}" onclick="act.trial(${s.id}, ${g.id}, '${k}')">
-                <span>${cfg.icon} ${cfg.label}</span>
-                <span style="font-family:var(--font-mono);font-size:0.82rem;opacity:0.85">[${k}]</span>
-              </button>
-            `).join('')}
-          </div>
-        `}
-        ${sum(g)}
+        `).join('')}
       </div>
-    `).join('') || `
+    `).join('') : `
       <div class="card" style="text-align:center;padding:28px">
         <h3 style="margin:0 0 6px">All Active Goals Mastered or None Defined</h3>
         <p style="color:var(--slate-500);margin:0 0 14px">Add a new skill acquisition target below to continue collecting DTT trials.</p>
         <button class="ok" onclick="act.openCreateGoalModal(${client.id})">+ Create New Skill Target</button>
       </div>
     `}
+    `;
+  })()}
 
+  ${sessionMode === 'dtt' ? `
     <!-- Quick Add Goal Card inside DTT View -->
     <div class="card" style="background:var(--slate-100);border:1.5px dashed var(--slate-300);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
       <div>
@@ -8532,6 +8782,7 @@ async function sessionView(id) {
             return `
             <div style="background:#ffffff;padding:12px 16px;border-radius:12px;border:1px solid #bbf7d0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;cursor:pointer" onclick="act.openGoalModal(${mg.id})">
               <div>
+                <div style="margin-bottom:3px"><span class="domain-pill">${esc(mg.domain || 'Communication / Manding')}</span></div>
                 <b style="color:#065f46">${esc(mg.title)}</b>
                 <span class="tag ${stMeta.cls}" style="margin-left:8px">${esc(stMeta.label)}</span>
                 <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">Baseline: ${mg.baseline}% · Avg: ${mg.current ?? '—'}% · Target: ${mg.target}% · Indep: ${mg.indep_pct ?? 0}% (${esc(mg.indep_num_denom || '0/0')})</div>
@@ -8545,7 +8796,7 @@ async function sessionView(id) {
         </div>
       </details>
     ` : ''}
-  `}
+  ` : ''}
 
   ${renderInSessionTaskAnalysesBlock()}
 
@@ -12453,7 +12704,7 @@ function renderModal() {
             <div>
               <label>Clinical Domain</label>
               <select id="edit_g_domain">
-                ${GOAL_DOMAINS.map((d) => `<option value="${esc(d)}" ${g.domain === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+                ${getDomainSelectOptions(g.domain)}
               </select>
             </div>
             <div>
@@ -12520,12 +12771,12 @@ function renderModal() {
     const cid = activeModal.clientId;
     const prefill = activeModal.prefillTitle || '';
     const templates = [
-      { title: '2-Step Motor Imitation ("Do this")', base: 20, target: 80 },
-      { title: 'Functional Manding for Break ("Break please")', base: 15, target: 80 },
-      { title: 'Peer Turn-Taking During Tabletop Play (3 exchanges)', base: 25, target: 80 },
-      { title: 'Following 2-Step Classroom Teacher Directions', base: 30, target: 85 },
-      { title: 'Tacting 10 Emotion Picture Cards ("Happy, Frustrated, Calm")', base: 20, target: 80 },
-      { title: 'Independent Transition Using First/Then Visual Schedule', base: 20, target: 80 }
+      { title: '2-Step Motor Imitation ("Do this")', base: 20, target: 80, domain: 'Motor Imitation' },
+      { title: 'Functional Manding for Break ("Break please")', base: 15, target: 80, domain: 'Replacement Behavior (FCT)' },
+      { title: 'Peer Turn-Taking During Tabletop Play (3 exchanges)', base: 25, target: 80, domain: 'Social / Peer Play' },
+      { title: 'Following 2-Step Classroom Teacher Directions', base: 30, target: 85, domain: 'Listener Responding / Receptive' },
+      { title: 'Tacting 10 Emotion Picture Cards ("Happy, Frustrated, Calm")', base: 20, target: 80, domain: 'Tacting / Labeling' },
+      { title: 'Independent Transition Using First/Then Visual Schedule', base: 20, target: 80, domain: 'Executive Functioning / Transitions' }
     ];
     return `
     <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
@@ -12548,7 +12799,7 @@ function renderModal() {
           <div style="font-size:0.72rem;font-weight:800;color:var(--slate-500);text-transform:uppercase;margin-bottom:5px;font-family:var(--font-mono)">1-Tap Clinical ABA Goal Templates:</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap">
             ${templates.map((t) => `
-              <button type="button" class="sec" style="font-size:0.73rem;padding:4px 9px;border-radius:6px" onclick="act.fillGoalTemplate(${escJsonAttr(t.title)}, ${t.base}, ${t.target}, ${cid})">
+              <button type="button" class="sec" style="font-size:0.73rem;padding:4px 9px;border-radius:6px" onclick="act.fillGoalTemplate(${escJsonAttr(t.title)}, ${t.base}, ${t.target}, ${cid}, ${escJsonAttr(t.domain)})">
                 + ${esc(t.title)}
               </button>
             `).join('')}
@@ -12614,10 +12865,11 @@ function renderModal() {
 
         <div class="row">
           <div>
-            <label>Clinical Domain</label>
+            <label>Clinical Domain <span style="font-weight:400;color:var(--slate-500)">(Grouped for RBTs)</span></label>
             <select id="new_g_domain">
-              ${GOAL_DOMAINS.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}
+              ${getDomainSelectOptions()}
             </select>
+            <div style="font-size:0.71rem;color:var(--slate-500);margin-top:2px">RBTs see this goal reported under this domain during sessions.</div>
           </div>
           <div>
             <label>Prompt Fading Strategy</label>
@@ -12945,9 +13197,12 @@ function renderModal() {
               <span class="tag approved">${readyGoals.length} Ready</span>
             </div>
             ${readyGoals.length ? readyGoals.map(g => `
-              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e4e7ec;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
-                <span><b>${esc(g.title)}</b> (${g.current ?? 85}%)</span>
-                <button class="ok" style="padding:4px 8px;font-size:0.74rem" onclick="act.closeModal();act.quickMasterGoal(${g.id})">✓ Master</button>
+              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e4e7ec;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div>
+                  <div style="margin-bottom:3px"><span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span></div>
+                  <span><b>${esc(g.title)}</b> (${g.current ?? 85}%)</span>
+                </div>
+                <button class="ok" style="padding:4px 8px;font-size:0.74rem;flex-shrink:0" onclick="act.closeModal();act.quickMasterGoal(${g.id})">✓ Master</button>
               </div>
             `).join('') : '<div style="font-size:0.8rem;color:var(--slate-500)">No goals waiting for mastery sign-off.</div>'}
           </div>
@@ -12957,9 +13212,12 @@ function renderModal() {
               <span class="tag draft">${stalledGoals.length} Stalled</span>
             </div>
             ${(stalledGoals.length ? stalledGoals : activeGoals.slice(0, 2)).map(g => `
-              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e4e7ec;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center">
-                <span><b>${esc(g.title)}</b> (${g.current ?? g.baseline ?? 20}% / ${g.target ?? 80}%)</span>
-                <button class="sec" style="padding:4px 8px;font-size:0.74rem" onclick="act.closeModal();act.quickPillar(${c.id}, 'skills')">View →</button>
+              <div style="background:#fff;padding:8px 10px;border-radius:6px;border:1px solid #e4e7ec;font-size:0.82rem;margin-top:4px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div>
+                  <div style="margin-bottom:3px"><span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span></div>
+                  <span><b>${esc(g.title)}</b> (${g.current ?? g.baseline ?? 20}% / ${g.target ?? 80}%)</span>
+                </div>
+                <button class="sec" style="padding:4px 8px;font-size:0.74rem;flex-shrink:0" onclick="act.closeModal();skillsDomainFilter=${escJsonAttr(g.domain || 'ALL')};act.quickPillar(${c.id}, 'skills')">View →</button>
               </div>
             `).join('') || '<div style="font-size:0.8rem;color:var(--slate-500)">All active goals progressing well.</div>'}
           </div>
@@ -16710,13 +16968,27 @@ const act = {
     activeModal = { type: 'create_goal', clientId: cid, prefillTitle };
     render();
   },
-  fillGoalTemplate: (title, base, target, cid = null) => {
+  setSkillsDomainFilter: (dom) => {
+    skillsDomainFilter = dom || 'ALL';
+    render();
+  },
+  setSessionDomainFilter: (dom) => {
+    sessionDomainFilter = dom || 'ALL';
+    render();
+  },
+  setPlannedDraftsDomainFilter: (dom) => {
+    plannedDraftsDomainFilter = dom || 'ALL';
+    render();
+  },
+  fillGoalTemplate: (title, base, target, cid = null, domain = '') => {
     const tEl = document.getElementById('new_g_title');
     const bEl = document.getElementById('new_g_base');
     const gEl = document.getElementById('new_g_target');
+    const dEl = document.getElementById('new_g_domain');
     if (tEl) tEl.value = title;
     if (bEl) bEl.value = base;
     if (gEl) gEl.value = target;
+    if (dEl && domain) dEl.value = domain;
     const effCid = cid || (activeModal && activeModal.clientId);
     if (effCid) {
       act.aiRecommendInGoalModal(effCid);
