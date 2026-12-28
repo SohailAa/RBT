@@ -57,6 +57,8 @@ let assessmentPlannerSubTab = 'report_templates';
 let selectedAssessmentInstrumentId = 'vbmapp';
 let activeReportTemplateId = 'all';
 let domainMatrixGapFilter = 'all';
+let expandedDomainMatrixRows = {};
+let domainMatrixExpandAll = false;
 let skillsDomainFilter = 'ALL';
 let sessionDomainFilter = 'ALL';
 let plannedDraftsDomainFilter = 'ALL';
@@ -361,6 +363,16 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
   };
 
   const shortTplLabel = (t) => t.id === 'efl' ? 'EFL' : (t.id === 'peak' ? 'PEAK' : t.name);
+  const shortInstName = (name, id) => {
+    if (id === 'fba' || /Functional Behavior Assessment/i.test(name || '')) return 'FBA & BIP';
+    if (id === 'efl' || /Essential for Living/i.test(name || '')) return 'EFL';
+    if (id === 'vineland3') return 'Vineland-3';
+    return name || '';
+  };
+  const cleanDomainTitle = (dom) => String(dom || '').replace(/^Behavior Reduction:\s*/i, '').trim();
+  const rowDomKey = (r, idx) => `${r.instrumentId || 'inst'}_${r.domainCode || idx}`;
+  const allExpanded = filteredRows.length > 0 && (domainMatrixExpandAll || filteredRows.every((r, i) => Boolean(expandedDomainMatrixRows[rowDomKey(r, i)])));
+
   return `
     <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px">
       <div class="assess-filter-bar">
@@ -376,13 +388,13 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           ${canPopulate && unpopulatedRows.length && activeReportTemplateId !== 'peak' ? `
-            <button type="button" class="ok" style="padding:6px 12px;font-size:0.79rem" onclick="act.populateReportTemplateDomains(${c.id}, '${populateTargetId}')">
-              Auto-Populate ${esc(populateTargetName)}
+            <button type="button" class="ok" style="padding:6px 12px;font-size:0.8rem" onclick="act.populateReportTemplateDomains(${c.id}, '${populateTargetId}')">
+              Auto-populate ${esc(populateTargetName)}
             </button>
           ` : ''}
           ${!isModal ? `
-            <button type="button" class="sec" style="padding:6px 12px;font-size:0.79rem" onclick="act.openReauthReportModal(${c.id})">
-              Print Packet
+            <button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">
+              Print packet
             </button>
           ` : ''}
         </div>
@@ -390,20 +402,20 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
 
       <div class="assess-meta-strip">
         <div class="assess-meta-counts">
-          <span><b>${esc(c.name)}</b> · ${esc(selectedTplMeta ? selectedTplMeta.name : 'All Frameworks')}</span>
+          <span><b>${esc(c.name)}</b> · ${esc(selectedTplMeta ? selectedTplMeta.name : 'All frameworks')}</span>
           <span><b>${populatedRows.length}</b> documented</span>
           <span><b>${filteredByInst.filter(r => r.gapAnalysis && r.gapAnalysis.assessed && r.gapAnalysis.gapScore >= 70).length}</b> critical gaps</span>
           ${unpopulatedRows.length ? `<span><b>${unpopulatedRows.length}</b> ready to probe</span>` : ''}
         </div>
-        <span class="assess-guard-note">Gap Index 0–100 (higher = bigger deficit) · BCBA sign-off required</span>
+        <span class="assess-guard-note">Gap index 0–100 (higher = larger deficit) · BCBA sign-off required</span>
       </div>
 
       <!-- Per-Assessment Quantitative Gap Scorecards -->
       ${scorecards.length ? `
-        <div style="padding:14px 20px 4px">
+        <div style="padding:14px 20px 6px" aria-label="ASSESSMENT GAP SCORECARDS">
           <div class="gap-strip-head">
-            <span class="gap-strip-eyebrow">ASSESSMENT GAP SCORECARDS &amp; PRIORITY CLUES</span>
-            <span style="font-size:0.74rem;color:var(--slate-500)">Click any assessment to inspect its highest-gap goals below</span>
+            <span class="gap-strip-eyebrow">Assessment gap scorecards</span>
+            <span style="font-size:0.78rem;color:var(--slate-500)">Select any framework to filter its highest-gap goals below</span>
           </div>
           <div class="gap-scorecard-grid">
             ${scorecards.map((sc) => {
@@ -414,27 +426,27 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                 <button type="button" class="gap-scorecard ${isSelected ? 'is-selected' : ''} ${tone}" onclick="act.selectReportTemplate(${c.id}, '${sc.id}')">
                   <div class="gap-sc-top">
                     <span class="gap-sc-name">${esc(sc.id === 'efl' ? 'EFL' : sc.name)}</span>
-                    <span class="gap-sc-num ${tone}">${hasScore ? `Gap ${sc.avgGapScore}/100` : 'Probe Ready'}</span>
+                    <span class="gap-sc-num ${tone}">${hasScore ? `${sc.avgGapScore}/100` : 'Probe ready'}</span>
                   </div>
                   <div class="gap-sc-meta">
                     <span><b>${sc.assessedCount}/${sc.totalDomains}</b> scored</span>
-                    ${hasScore ? `<span>Peak: <b>${sc.highestGapScore}</b></span>` : '<span>0 probed yet</span>'}
+                    ${hasScore ? `<span>Peak <b>${sc.highestGapScore}</b></span>` : '<span>0 probed</span>'}
                   </div>
-                  <div class="gap-sc-clue"><b>Focus:</b> ${esc(sc.topDomain)} — ${esc(sc.topNumericMetric)}</div>
+                  <div class="gap-sc-clue">${esc(cleanDomainTitle(sc.topDomain))} · ${esc(sc.topNumericMetric)}</div>
                 </button>`;
             }).join('')}
           </div>
         </div>
       ` : ''}
 
-      <!-- Top Recommended Goals to Work On Next (Ranked by Gap) -->
+      <!-- Compact Priority Goals Focus Strip (Ranked by Gap) -->
       ${visibleClues.length ? `
-        <div style="padding:10px 20px 6px">
+        <div style="padding:8px 20px 6px">
           <div class="gap-clues-panel">
-            <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
-              <div>
-                <div class="gap-clues-eyebrow">RECOMMENDED GOALS TO WORK ON NEXT (${esc(selectedTplMeta ? selectedTplMeta.name : 'ALL ASSESSMENTS')})</div>
-                <div style="font-size:0.78rem;color:#d1fae5">Ranked automatically by largest clinical gap &amp; developmental prerequisite weight.</div>
+            <div class="flex-between" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">
+              <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap">
+                <span class="gap-clues-eyebrow">Top priority goals next</span>
+                <span style="font-size:0.79rem;color:var(--slate-500)">${esc(selectedTplMeta ? selectedTplMeta.name : 'All assessments')} · Ranked by largest deficit &amp; prerequisite weight</span>
               </div>
             </div>
             <div class="gap-clues-grid">
@@ -442,20 +454,22 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                 const ga = row.gapAnalysis || {};
                 const cls = gapTierClass(ga);
                 const scoreVal = ga.assessed ? ga.gapScore : ga.probePriority;
+                const dKey = rowDomKey(row, i);
                 return `
                   <div class="gap-clue-card">
                     <div class="gap-clue-head">
-                      <span class="gap-rank">#${i + 1}</span>
-                      <span class="gap-pill ${cls}">${ga.assessed ? `Gap ${scoreVal}/100` : `Probe ${scoreVal}/100`}</span>
+                      <span class="gap-clue-src">#${i + 1} · ${esc(shortInstName(row.instrumentName, row.instrumentId))}</span>
+                      <span class="dm-score-text ${cls}">${ga.assessed ? `Gap ${scoreVal}/100` : `Probe ${scoreVal}/100`}</span>
                     </div>
-                    <div class="gap-clue-dom">${esc(row.instrumentName)} · <b>${esc(row.domain)}</b></div>
+                    <div class="gap-clue-dom" title="${esc(row.domain)}">${esc(cleanDomainTitle(row.domain))}</div>
                     <div class="gap-clue-metric">${esc(ga.numericMetric || row.scoreOrLevel || '')}</div>
-                    <div class="gap-clue-text">${esc(ga.goalClue || '')}</div>
+                    <div class="gap-clue-text" title="${esc(ga.goalClue || '')}">${esc(ga.goalClue || '')}</div>
                     <div class="gap-clue-actions">
                       ${row.evidenceStatus !== 'clinician_entered' && canPopulate && row.instrumentId !== 'peak' ? `
-                        <button type="button" class="gap-clue-btn is-pri" onclick="act.populateSingleTemplateDomain(${c.id}, '${row.instrumentId}', '${row.domainCode}')">+ Probe &amp; Draft</button>
+                        <button type="button" class="gap-clue-btn is-pri" onclick="act.populateSingleTemplateDomain(${c.id}, '${row.instrumentId}', '${row.domainCode}')">+ Probe</button>
                       ` : ''}
-                      <button type="button" class="gap-clue-btn" onclick="act.loadSmartGoalPreset(${c.id}, ${escJsonAttr(row.goalStatement)}, '${escJs(row.goalType)}', ${escJsonAttr(row.domain)});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">Work on Goal →</button>
+                      <button type="button" class="gap-clue-btn" onclick="act.loadSmartGoalPreset(${c.id}, ${escJsonAttr(row.goalStatement)}, '${escJs(row.goalType)}', ${escJsonAttr(row.domain)});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">Work on goal →</button>
+                      <button type="button" class="gap-clue-link" onclick="act.toggleDomainMatrixRow('${escJs(dKey)}', true)">Details</button>
                     </div>
                   </div>`;
               }).join('')}
@@ -465,29 +479,32 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
       ` : ''}
 
       <div style="padding:14px 20px 18px">
-        <div class="assess-section-head" style="flex-wrap:wrap;gap:8px">
+        <div class="assess-section-head" style="flex-wrap:wrap;gap:10px;align-items:center">
           <div>
             <h3>Domain Matrix (Sorted by Highest Gap First)</h3>
-            <p>Each domain shows a numeric Gap Score (0–100), deficit clue, operational definition, measurement plan, and progress.</p>
+            <p>Scan priority, measurement, and progress at a glance. Select any row to inspect full operational definitions, onset/offset rules, and data notes.</p>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${[['all', `All (${filteredByInst.length})`], ['priority', `Priority Gaps ≥45 (${filteredByInst.filter(r => r.gapAnalysis && r.gapAnalysis.assessed && r.gapAnalysis.gapScore >= 45).length})`], ['probes', `Unassessed Probes (${unpopulatedRows.length})`]].map(([fk, flbl]) => `
-              <button type="button" class="${domainMatrixGapFilter === fk ? 'ok' : 'sec'}" style="padding:4px 10px;font-size:0.75rem" onclick="act.setDomainMatrixGapFilter('${fk}')">${flbl}</button>
-            `).join('')}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <div class="dm-filter-seg" role="tablist" aria-label="Filter domain matrix">
+              ${[['all', `All (${filteredByInst.length})`], ['priority', `Priority ≥45 (${filteredByInst.filter(r => r.gapAnalysis && r.gapAnalysis.assessed && r.gapAnalysis.gapScore >= 45).length})`], ['probes', `Unassessed (${unpopulatedRows.length})`]].map(([fk, flbl]) => `
+                <button type="button" role="tab" aria-selected="${domainMatrixGapFilter === fk}" class="${domainMatrixGapFilter === fk ? 'is-active' : ''}" onclick="act.setDomainMatrixGapFilter('${fk}')">${flbl}</button>
+              `).join('')}
+            </div>
+            <button type="button" class="sec" style="padding:5px 10px;font-size:0.78rem;min-height:32px" onclick="act.toggleAllDomainMatrixRows(${!allExpanded})">
+              ${allExpanded ? 'Collapse all' : 'Expand all'}
+            </button>
           </div>
         </div>
 
         <div class="table-responsive">
-          <table class="assess-matrix-table">
+          <table class="assess-matrix-table dm-compact-table">
             <thead>
               <tr>
-                <th style="width:13%">Domain</th>
-                <th style="width:17%">Gap Score &amp; Goal Clue</th>
-                <th style="width:16%">Observed Need</th>
-                <th style="width:20%">Goal &amp; Definition</th>
-                <th style="width:14%">Measurement</th>
-                <th style="width:12%">Progress</th>
-                <th style="width:8%">Status</th>
+                <th style="width:26%">Domain &amp; Goal</th>
+                <th style="width:23%">Gap Score &amp; Goal Clue</th>
+                <th style="width:18%">Measurement</th>
+                <th style="width:17%">Progress</th>
+                <th style="width:16%;text-align:right">Status &amp; Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -496,100 +513,100 @@ function renderAutoPopulatedReportTemplateSection(c, data, isModal = false) {
                 const ga = row.gapAnalysis || {};
                 const cls = gapTierClass(ga);
                 const scoreNum = ga.assessed ? Number(ga.gapScore || 0) : Number(ga.probePriority || 50);
-                const rowBg = idx % 2 === 1 ? '#f8fafc' : '#fff';
+                const dKey = rowDomKey(row, idx);
+                const isOpen = Boolean(domainMatrixExpandAll || expandedDomainMatrixRows[dKey]);
+                const statusLabel = row.progressMonitoring?.clinicianReviewStatus || row.goalStatus || 'Draft';
+                const shortStatus = /Approved/i.test(statusLabel) ? statusLabel.replace(/Approved & Active\s*/i, 'Approved ').trim() : statusLabel;
+                const statusTone = (row.goalStatus === 'active' || row.goalStatus === 'approved') ? 'is-ok' : 'is-muted';
+                const rawObsShort = String(row.progressMonitoring?.rawObservations || '').replace(/\s*recorded under Definition.*$/i, '');
                 return `
-                  <tr style="background:${rowBg};vertical-align:top;border-bottom:1px solid #e2e8f0">
-                    <td style="padding:10px 12px">
-                      <div style="font-weight:800;color:#071710;font-size:0.84rem">${esc(row.instrumentName)}</div>
-                      <div style="font-weight:700;color:var(--slate-900);font-size:0.82rem;margin-top:2px">${esc(row.domain)}</div>
-                      <div style="font-size:0.71rem;color:var(--slate-500);margin-top:3px">${esc(row.domainGroup || '')}</div>
-                      <span class="badge" style="margin-top:5px;font-size:0.67rem">${row.goalType === 'behavior_reduction' ? 'Behavior Reduction' : 'Skill Acquisition'}</span>
-                    </td>
-                    <td style="padding:10px 12px;font-size:0.79rem">
-                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
-                        ${ga.priorityRank ? `<span class="gap-rank-inline">#${ga.priorityRank}</span>` : ''}
-                        <span class="gap-pill ${cls}">${esc(ga.priorityLabel || (ga.assessed ? `Gap ${scoreNum}/100` : `Probe ${scoreNum}/100`))}</span>
-                      </div>
-                      <div class="gap-meter-track"><div class="gap-meter-fill ${cls}" style="width:${Math.max(8, Math.min(100, scoreNum))}%"></div></div>
-                      <div class="mono" style="font-size:0.74rem;font-weight:700;color:var(--slate-800);margin:5px 0 3px">${esc(ga.numericMetric || '')}</div>
-                      <div style="font-size:0.75rem;color:var(--slate-700);line-height:1.4">${esc(ga.goalClue || '')}</div>
-                    </td>
-                    <td style="padding:10px 12px;font-size:0.81rem">
-                      <div style="margin-bottom:5px">
-                        <span class="tag ${isPopulated ? 'approved' : 'draft'}" style="font-size:0.68rem">
-                          ${isPopulated ? '✓ Clinician-Entered' : ' Template Ready'}
-                        </span>
-                        <span class="badge tan" style="font-size:0.68rem;margin-left:4px">${esc(row.scoreOrLevel || 'Pending')}</span>
-                      </div>
-                      <div style="color:var(--slate-800);line-height:1.45">${esc(row.documentedFinding)}</div>
-                      <div style="font-size:0.72rem;color:var(--slate-500);margin-top:4px">
-                        <b>Source:</b> ${esc(row.evidenceSource)} · <b>Setting:</b> ${esc(row.context || 'Clinic')}
-                      </div>
-                    </td>
-                    <td style="padding:10px 12px;font-size:0.81rem">
-                      <div style="font-weight:700;color:#065f46;line-height:1.4;margin-bottom:5px">${esc(row.goalStatement)}</div>
-                      <div style="font-size:0.77rem;color:var(--slate-700);line-height:1.4">
-                        <b>Operational Definition:</b> ${esc(row.operationalDefinition?.summary || '')}
-                      </div>
-                      <div style="font-size:0.73rem;color:var(--slate-600);margin-top:4px;background:#f1f5f9;padding:5px 8px;border-radius:6px">
-                        <div><b>Onset:</b> ${esc(row.operationalDefinition?.onsetCriteria || '—')}</div>
-                        <div><b>Offset:</b> ${esc(row.operationalDefinition?.offsetCriteria || '—')}</div>
-                        <div><b>Exclusion:</b> ${esc((row.operationalDefinition?.exclusions || [])[0] || 'Prompted responses tracked separately')}</div>
-                      </div>
-                    </td>
-                    <td style="padding:10px 12px;font-size:0.8rem">
-                      <div style="margin-bottom:4px">
-                        <span class="badge p" style="font-size:0.72rem">Primary: ${esc(row.measurementPlan?.primaryLabel || row.measurementPlan?.primaryKey || '')}</span>
-                      </div>
-                      ${row.measurementPlan?.secondaryLabel ? `
-                        <div style="margin-bottom:5px">
-                          <span class="badge" style="font-size:0.71rem">Additional: ${esc(row.measurementPlan.secondaryLabel)}</span>
+                  <tr class="dm-summary-row ${isOpen ? 'is-open' : ''}" onclick="act.toggleDomainMatrixRow('${escJs(dKey)}')">
+                    <td>
+                      <div class="dm-dom-cell">
+                        <span class="dm-chevron ${isOpen ? 'is-open' : ''}" aria-hidden="true">▸</span>
+                        <div style="min-width:0">
+                          <div class="dm-dom-title">${esc(cleanDomainTitle(row.domain))}</div>
+                          <div class="dm-dom-sub">
+                            ${esc(shortInstName(row.instrumentName, row.instrumentId))} · ${row.goalType === 'behavior_reduction' ? 'Behavior reduction' : 'Skill acquisition'} · ${isPopulated ? '<span style="color:var(--ok);font-weight:600">Clinician-entered</span>' : 'Template ready'}
+                          </div>
                         </div>
-                      ` : ''}
-                      <div style="font-size:0.75rem;color:var(--slate-700);line-height:1.35;margin-bottom:5px">
-                        <b>Why it fits:</b> ${esc(row.measurementPlan?.rationale || '')}
-                      </div>
-                      <div style="font-size:0.72rem;color:var(--slate-600)">
-                        <b>Data Fields:</b> ${esc((row.measurementPlan?.dataFields || []).join(', '))}
                       </div>
                     </td>
-                    <td style="padding:10px 12px;font-size:0.77rem">
-                      <div class="eba-callout is-info" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
-                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#059669"><span class="kpi-dot is-pri"></span>Raw Observations</div>
-                        <div style="color:var(--slate-800);margin-top:2px">${esc(row.progressMonitoring?.rawObservations || '')}</div>
+                    <td>
+                      <div class="dm-gap-top">
+                        ${ga.priorityRank ? `<span class="dm-rank">#${ga.priorityRank}</span>` : ''}
+                        <span class="dm-score-text ${cls}">${esc(ga.priorityLabel || (ga.assessed ? `Gap ${scoreNum}/100` : `Probe ${scoreNum}/100`))}</span>
                       </div>
-                      <div class="eba-callout is-ok" style="padding:6px 9px;margin-bottom:5px;font-size:0.75rem">
-                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#166534"><span class="kpi-dot is-ok"></span>Calculated Metric (Num/Denom)</div>
-                        <div style="color:var(--slate-800);margin-top:2px">${esc(row.progressMonitoring?.calculatedMetrics || '')}</div>
-                      </div>
-                      <div class="eba-callout is-warn" style="padding:6px 9px;font-size:0.75rem">
-                        <div style="display:flex;align-items:center;gap:5px;font-weight:600;color:#92400e"><span class="kpi-dot is-warn"></span>AI Narrative Draft</div>
-                        <div style="color:var(--slate-700);margin-top:2px">${esc(row.progressMonitoring?.aiNarrativeDraft || '')}</div>
-                      </div>
+                      <div class="gap-meter-track" style="height:4px;margin:5px 0"><div class="gap-meter-fill ${cls}" style="width:${Math.max(8, Math.min(100, scoreNum))}%"></div></div>
+                      <div class="dm-metric-line">${esc(ga.numericMetric || row.scoreOrLevel || '')}</div>
                     </td>
-                    <td style="padding:10px 12px;text-align:right">
-                      <div style="margin-bottom:6px">
-                        <span class="tag ${row.goalStatus === 'active' || row.goalStatus === 'approved' ? 'approved' : 'draft'}" style="font-size:0.69rem">
-                          ${esc(row.progressMonitoring?.clinicianReviewStatus || row.goalStatus)}
-                        </span>
-                      </div>
-                      <div style="display:flex;flex-direction:column;gap:5px">
-                        ${!isPopulated && canPopulate && row.instrumentId !== 'peak' ? `
-                          <button type="button" class="ok" style="padding:5px 8px;font-size:0.72rem" onclick="act.populateSingleTemplateDomain(${c.id}, '${row.instrumentId}', '${row.domainCode}')">
-                            + Auto-Populate Domain
-                          </button>
-                        ` : ''}
-                        <button type="button" class="sec" style="padding:5px 8px;font-size:0.72rem" onclick="act.loadSmartGoalPreset(${c.id}, ${escJsonAttr(row.goalStatement)}, '${escJs(row.goalType)}', ${escJsonAttr(row.domain)});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">
-                           Customize in Builder
-                        </button>
-                        ${row.draftId && canApprove && row.goalStatus !== 'approved' ? `
-                          <button type="button" class="ok" style="padding:5px 8px;font-size:0.72rem" onclick="act.approveSmartGoalDraft(${row.draftId})">
-                            ✓ BCBA Approve
-                          </button>
-                        ` : ''}
+                    <td>
+                      <div class="dm-cell-primary">${esc(row.measurementPlan?.primaryLabel || row.measurementPlan?.primaryKey || '')}</div>
+                      ${row.measurementPlan?.secondaryLabel ? `<div class="dm-cell-sub">+ ${esc(row.measurementPlan.secondaryLabel)}</div>` : ''}
+                    </td>
+                    <td>
+                      <div class="dm-cell-primary">${esc(rawObsShort || 'No events logged')}</div>
+                      <div class="dm-cell-sub" title="${esc(ga.goalClue || '')}">${esc(ga.goalClue || '')}</div>
+                    </td>
+                    <td style="text-align:right" onclick="event.stopPropagation()">
+                      <div class="dm-status-line ${statusTone}">${esc(shortStatus)}</div>
+                      <div class="dm-row-actions">
+                        <button type="button" class="dm-link-btn" onclick="act.toggleDomainMatrixRow('${escJs(dKey)}')">${isOpen ? 'Hide' : 'Details'}</button>
+                        <button type="button" class="dm-act-btn" onclick="act.loadSmartGoalPreset(${c.id}, ${escJsonAttr(row.goalStatement)}, '${escJs(row.goalType)}', ${escJsonAttr(row.domain)});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">Customize</button>
                       </div>
                     </td>
                   </tr>
+                  ${isOpen ? `
+                    <tr class="dm-detail-row" id="dm_detail_${esc(dKey)}">
+                      <td colspan="5">
+                        <div class="dm-dossier-grid">
+                          <div class="dm-dossier-col">
+                            <div class="dm-dossier-hd">Observed need &amp; clinical clue</div>
+                            <div class="dm-dossier-clue">${esc(ga.goalClue || '')}</div>
+                            <div class="dm-dossier-body">${esc(row.documentedFinding || '')}</div>
+                            <dl class="dm-kv-list">
+                              <div><dt>Level / baseline</dt><dd>${esc(row.scoreOrLevel || 'Pending')}</dd></div>
+                              <div><dt>Source</dt><dd>${esc(row.evidenceSource || '')}</dd></div>
+                              <div><dt>Setting</dt><dd>${esc(row.context || 'Clinic')}</dd></div>
+                            </dl>
+                          </div>
+
+                          <div class="dm-dossier-col">
+                            <div class="dm-dossier-hd">Goal &amp; operational definition</div>
+                            <div class="dm-dossier-goal">${esc(row.goalStatement || '')}</div>
+                            <div class="dm-dossier-body">${esc(row.operationalDefinition?.summary || '')}</div>
+                            <dl class="dm-kv-list">
+                              <div><dt>Onset</dt><dd>${esc(row.operationalDefinition?.onsetCriteria || 'Not set')}</dd></div>
+                              <div><dt>Offset</dt><dd>${esc(row.operationalDefinition?.offsetCriteria || 'Not set')}</dd></div>
+                              <div><dt>Exclusion</dt><dd>${esc((row.operationalDefinition?.exclusions || [])[0] || 'Prompted responses tracked separately')}</dd></div>
+                            </dl>
+                          </div>
+
+                          <div class="dm-dossier-col">
+                            <div class="dm-dossier-hd">Measurement plan &amp; progress data</div>
+                            <dl class="dm-kv-list" style="margin-top:0">
+                              <div><dt>Primary</dt><dd style="color:var(--primary);font-weight:600">${esc(row.measurementPlan?.primaryLabel || row.measurementPlan?.primaryKey || '')}</dd></div>
+                              ${row.measurementPlan?.secondaryLabel ? `<div><dt>Additional</dt><dd>${esc(row.measurementPlan.secondaryLabel)}</dd></div>` : ''}
+                              <div><dt>Why it fits</dt><dd>${esc(row.measurementPlan?.rationale || '')}</dd></div>
+                              <div><dt>Data fields</dt><dd>${esc((row.measurementPlan?.dataFields || []).join(', '))}</dd></div>
+                              <div><dt>Raw observations</dt><dd>${esc(row.progressMonitoring?.rawObservations || '')}</dd></div>
+                              <div><dt>Calculated metric</dt><dd>${esc(row.progressMonitoring?.calculatedMetrics || '')}</dd></div>
+                              <div><dt>AI narrative draft</dt><dd>${esc(row.progressMonitoring?.aiNarrativeDraft || '')}</dd></div>
+                            </dl>
+                            <div class="dm-dossier-footer">
+                              ${!isPopulated && canPopulate && row.instrumentId !== 'peak' ? `
+                                <button type="button" class="ok" style="padding:5px 10px;font-size:0.78rem" onclick="act.populateSingleTemplateDomain(${c.id}, '${row.instrumentId}', '${row.domainCode}')">+ Auto-populate domain</button>
+                              ` : ''}
+                              <button type="button" class="sec" style="padding:5px 10px;font-size:0.78rem" onclick="act.loadSmartGoalPreset(${c.id}, ${escJsonAttr(row.goalStatement)}, '${escJs(row.goalType)}', ${escJsonAttr(row.domain)});act.setAssessmentSubTab('smart_builder');if(activeModal)act.closeModal();">Customize in Builder →</button>
+                              ${row.draftId && canApprove && row.goalStatus !== 'approved' ? `
+                                <button type="button" class="ok" style="padding:5px 10px;font-size:0.78rem" onclick="act.approveSmartGoalDraft(${row.draftId})">✓ BCBA approve</button>
+                              ` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ` : ''}
                 `;
               }).join('')}
             </tbody>
@@ -19548,6 +19565,30 @@ const act = {
   },
   setDomainMatrixGapFilter: (fk) => {
     domainMatrixGapFilter = fk || 'all';
+    render();
+  },
+  toggleDomainMatrixRow: (key, scrollIntoView = false) => {
+    if (!key) return;
+    if (domainMatrixExpandAll) {
+      domainMatrixExpandAll = false;
+      expandedDomainMatrixRows = {};
+      expandedDomainMatrixRows[key] = true;
+    } else {
+      expandedDomainMatrixRows[key] = scrollIntoView ? true : !expandedDomainMatrixRows[key];
+    }
+    render();
+    if (scrollIntoView) {
+      setTimeout(() => {
+        const el = document.getElementById('dm_detail_' + key);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 60);
+    }
+  },
+  toggleAllDomainMatrixRows: (expand) => {
+    domainMatrixExpandAll = Boolean(expand);
+    if (!expand) expandedDomainMatrixRows = {};
     render();
   },
   dismissSmartGoalNotice: () => {
