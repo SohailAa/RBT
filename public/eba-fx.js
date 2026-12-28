@@ -606,8 +606,9 @@ void main() {
     }
 
     const anims = [];
-    const duration = Number(o.duration || 950);
-    const stagger = Number(o.stagger || 65);
+    const duration = Number(o.duration || 420);
+    const stagger = Number(o.stagger || 40);
+    const cellEm = 1.18;
 
     const built = els.slice(0, 10).map((el) => {
       const text = el.textContent.trim();
@@ -618,7 +619,7 @@ void main() {
       for (const ch of text) {
         if (/\d/.test(ch)) {
           const target = Number(ch);
-          const turns = Math.min(3, 1 + Math.floor(cols.length / 2));
+          const turns = 1;
           const col = document.createElement('span');
           col.className = 'fx-odometer-col';
           col.setAttribute('aria-hidden', 'true');
@@ -642,23 +643,41 @@ void main() {
       }
       el.textContent = '';
       el.appendChild(frag);
-      return { el, cols };
+      return { el, text, cols };
     });
 
     function runRoll(items) {
-      items.forEach(({ cols }, n) => {
+      items.forEach(({ el, text, cols }, n) => {
+        let settled = 0;
+        const finishEl = () => {
+          settled += 1;
+          if (settled >= cols.length && el.classList.contains('fx-odometer')) {
+            el.classList.remove('fx-odometer');
+            el.removeAttribute('aria-label');
+            el.textContent = text;
+          }
+        };
+        if (!cols.length) return;
         cols.forEach(({ strip, turns }, c) => {
-          if (typeof strip.animate !== 'function') return;
+          if (typeof strip.animate !== 'function') {
+            finishEl();
+            return;
+          }
           const a = strip.animate(
-            [{ transform: 'translateY(0)' }, { transform: `translateY(${-turns * 10}em)` }],
+            [{ transform: 'translateY(0)' }, { transform: `translateY(${(-turns * 10 * cellEm).toFixed(2)}em)` }],
             {
-              duration: duration + c * 110,
+              duration: duration + c * 55,
               delay: n * stagger,
-              easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
               fill: 'forwards'
             }
           );
-          a.finished.then(() => { try { a.cancel(); } catch {} }, () => {});
+          a.finished.then(() => {
+            try { a.cancel(); } catch {}
+            finishEl();
+          }, () => {
+            finishEl();
+          });
           anims.push(a);
         });
       });
@@ -831,14 +850,15 @@ void main() {
       if (typeof active.animate !== 'function') return;
       const dx = prev.left - cur.left;
       const dy = prev.top - cur.top;
-      const sx = clamp(prev.width / Math.max(cur.width, 1), 0.5, 2.2);
+      if (Math.abs(dy) > 4 && Math.abs(dx) < 4) return;
+      const sx = clamp(prev.width / Math.max(cur.width, 1), 0.72, 1.45);
       active.animate(
         [
-          { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scaleX(${sx.toFixed(3)})` },
+          { transform: `translate3d(${dx.toFixed(1)}px, 0, 0) scaleX(${sx.toFixed(3)})` },
           { transform: 'translate3d(0, 0, 0) scaleX(1)' }
         ],
         {
-          duration: 300,
+          duration: 210,
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
         }
       );
@@ -1215,9 +1235,9 @@ void main() {
       }
       const w = sectionEl.clientWidth;
       const h = sectionEl.clientHeight;
-      const rMin = Math.max(210, Math.min(w, h) * 0.29);
-      const rMax = Math.min(w * 0.43, h * 0.42);
-      const aspectX = clamp((w / Math.max(h, 1)) * 0.78, 1.05, 1.38);
+      const rMin = Math.max(190, Math.min(w, h) * 0.27);
+      const rMaxY = Math.min(h * 0.33, 224);
+      const rMaxX = Math.min(w * 0.41, 460);
       const arms = 3;
 
       items.forEach((item, i) => {
@@ -1226,10 +1246,11 @@ void main() {
         const maxSteps = Math.max(1, Math.ceil(items.length / arms) - 1);
         const t = step / maxSteps;
 
-        const r = rMin + (rMax - rMin) * Math.pow(t, 0.95);
+        const rx = Math.min(rMaxX, (rMin + (rMaxY - rMin) * Math.pow(t, 0.95)) * clamp((w / Math.max(h, 1)) * 0.82, 1.15, 1.65));
+        const ry = rMin * 0.86 + (rMaxY - rMin * 0.86) * Math.pow(t, 0.95);
         const theta = (arm * Math.PI * 2) / arms + step * 0.56 + angle;
-        const x = Math.cos(theta) * r * aspectX;
-        const y = Math.sin(theta) * r;
+        const x = Math.cos(theta) * rx;
+        const y = Math.sin(theta) * ry;
         const baseScale = 0.86 + 0.18 * t;
         const hoverBoost = i === hoveredIdx ? 1.12 : 1;
 

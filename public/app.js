@@ -2782,9 +2782,9 @@ function shell(content, route, routeId = '') {
       <div class="brand-wrapper">
         <div class="brand-logo" style="cursor:pointer" onclick="go('${getDefaultRouteForRole(me.role)}')">
           ${brandEmblem()}
-          <div>
-            <div class="brand-title">${esc(me.clinic_name || 'Effective Behavioral')}</div>
-            <div class="brand-sub">${me.role === 'SUPER_ADMIN' ? 'Platform administration' : 'Pediatric ABA clinical studio'}</div>
+          <div style="min-width:0">
+            <div class="brand-title">${esc((me.clinic_name || 'Effective Behavioral').replace(/\s*[—–-]\s*Flagship Clinic$/i, ''))}</div>
+            <div class="brand-sub">${me.role === 'SUPER_ADMIN' ? 'Platform administration' : 'Pediatric ABA studio'}</div>
           </div>
         </div>
         <button type="button" class="mobile-nav-toggle" onclick="act.toggleMobileNav()" aria-label="Toggle Role & Account Menu">
@@ -2797,7 +2797,7 @@ function shell(content, route, routeId = '') {
         <div class="sidebar-section-label">
           <span>Workspace</span>
         </div>
-        <div class="nav-links" data-fx-pill-group="sidebar-nav">
+        <div class="nav-links">
           ${(NAV[me.role] || NAV.OWNER).concat(
             me.role === 'OWNER' && me.is_platform_admin
               ? [['leads', NAV_ICONS.clients, 'Inbound Sales CRM', 'Leads & Demos']]
@@ -2836,7 +2836,7 @@ function shell(content, route, routeId = '') {
             </div>
           ` : ''}
           <div class="sidebar-sync-row">
-            <span title="Cloud Vault Sync Active"><span class="pulse-dot"></span>Cloud synced</span>
+            <span title="Cloud Vault Sync Active">Cloud synced</span>
             <button type="button" class="sidebar-sync-btn" onclick="act.manualFirebaseSync()">Save</button>
           </div>
           <a class="nav-logout" onclick="act.logout()">Sign out</a>
@@ -2918,54 +2918,54 @@ function loginView(err, notice = '') {
     <div class="login-split">
       <aside class="login-aside">
         <div>
-          <div style="display:flex;align-items:center;gap:11px">
+          <div style="display:flex;align-items:center;gap:12px">
             ${brandEmblem('lg')}
             <div>
-              <div style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:#ffffff;letter-spacing:-0.02em">Effective Behavioral Approach</div>
-              <div style="font-family:var(--font-mono);font-size:0.68rem;color:#6ee7b7;text-transform:uppercase;letter-spacing:0.06em;margin-top:2px">Unified Behavioral Health Record</div>
+              <div style="font-family:var(--font-display);font-size:1.06rem;font-weight:700;color:#ffffff;letter-spacing:-0.02em">Effective Behavioral Approach</div>
+              <div style="font-size:0.8125rem;color:#86efac;font-weight:500;margin-top:2px">Unified Behavioral Health Record</div>
             </div>
           </div>
           <h1 class="login-aside-title">Clinical precision.<br>One enterprise record.</h1>
           <p class="login-aside-sub">
-            1-tap DTT &amp; NET data collection, recurring multi-clinician scheduling, sequential drive-time payroll, and 1-click CPT 97151–97156 insurance re-authorizations.
+            One-tap DTT and NET data collection, recurring multi-clinician scheduling, sequential drive-time payroll, and instant CPT 97151–97156 re-authorizations.
           </p>
         </div>
 
         <div class="login-telemetry-grid">
           <div class="login-telemetry-cell">
             <div class="login-telemetry-val">8-min CMS</div>
-            <div class="login-telemetry-lbl">AUTOMATED UNIT ENGINE</div>
+            <div class="login-telemetry-lbl">Automated unit engine</div>
           </div>
           <div class="login-telemetry-cell">
             <div class="login-telemetry-val">5% BACB</div>
-            <div class="login-telemetry-lbl">SUPERVISION RADAR</div>
+            <div class="login-telemetry-lbl">Supervision radar</div>
           </div>
           <div class="login-telemetry-cell">
             <div class="login-telemetry-val">AES-256</div>
-            <div class="login-telemetry-lbl">MULTI-TENANT HIPAA</div>
+            <div class="login-telemetry-lbl">Multi-tenant HIPAA</div>
           </div>
           <div class="login-telemetry-cell">
             <div class="login-telemetry-val">1-Click</div>
-            <div class="login-telemetry-lbl">RE-AUTH PACKETS</div>
+            <div class="login-telemetry-lbl">Re-auth packets</div>
           </div>
         </div>
 
         <div class="login-aside-foot">
-          <span>${isProd ? 'HIPAA PRODUCTION · 15M IDLE LOCK' : 'SANDBOX · ZERO-PHI SYNTHETIC DATA'}</span>
+          <span>${isProd ? 'HIPAA Production · 15m idle lock' : 'Sandbox · Synthetic zero-PHI data'}</span>
           <a href="/website.html">Product overview &amp; ROI →</a>
         </div>
       </aside>
 
       <div class="login-box">
-        <div style="margin-bottom:14px">
-          <h2 style="margin:0;font-family:var(--font-display);font-size:1.35rem;font-weight:700;color:var(--slate-900);letter-spacing:-0.03em">Sign in to workspace</h2>
-          <div style="font-size:0.82rem;color:var(--slate-500);margin-top:3px">
-            ${isProd ? 'Authenticate with your verified clinic credentials.' : 'Select a role below to launch the interactive sandbox, or sign in directly.'}
+        <div style="margin-bottom:16px">
+          <h2 style="margin:0;font-family:var(--font-display);font-size:1.4rem;font-weight:700;color:var(--slate-900);letter-spacing:-0.03em">Sign in to workspace</h2>
+          <div style="font-size:0.86rem;color:var(--slate-500);margin-top:4px">
+            ${isProd ? 'Authenticate with your verified clinic credentials.' : 'Choose a demo role below or sign in with your clinic email.'}
           </div>
         </div>
 
         ${!isProd ? `
-        <div style="margin-bottom:14px">
+        <div>
           <div class="demo-pills" style="margin-top:0">
             ${publicAppConfig && publicAppConfig.superAdminDemoVisible ? `
             <div class="demo-pill" onclick="act.demoLogin('founder@eba.test')">
@@ -2973,10 +2973,10 @@ function loginView(err, notice = '') {
                 <span class="role-emblem">HQ</span>
                 <div style="min-width:0">
                   <div style="font-weight:600;color:var(--slate-900)">Platform Super-Admin</div>
-                  <div style="font-size:0.74rem;color:var(--slate-500)">Provision pilot clinics, HIPAA audits &amp; CRM</div>
+                  <div style="font-size:0.8125rem;color:var(--slate-500)">Provision pilot clinics, HIPAA audits &amp; CRM</div>
                 </div>
               </div>
-              <span class="badge">Super Admin</span>
+              <span class="demo-pill-arrow" aria-hidden="true">→</span>
             </div>
             ` : ''}
             <div class="demo-pill" onclick="act.demoLogin('owner@eba.test')">
@@ -2984,66 +2984,67 @@ function loginView(err, notice = '') {
                 <span class="role-emblem">SJ</span>
                 <div style="min-width:0">
                   <div style="font-weight:600;color:var(--slate-900)">Practice Owner · Sarah Jenkins</div>
-                  <div style="font-size:0.74rem;color:var(--slate-500)">Revenue KPIs, MFA security, HIPAA BAA &amp; payroll</div>
+                  <div style="font-size:0.8125rem;color:var(--slate-500)">Revenue KPIs, MFA security, HIPAA BAA &amp; payroll</div>
                 </div>
               </div>
-              <span class="badge">Owner</span>
+              <span class="demo-pill-arrow" aria-hidden="true">→</span>
             </div>
             <div class="demo-pill" onclick="act.demoLogin('bcba@eba.test')">
               <div style="display:flex;align-items:center;gap:10px;min-width:0">
                 <span class="role-emblem">DR</span>
                 <div style="min-width:0">
                   <div style="font-weight:600;color:var(--slate-900)">BCBA Supervisor · Dr. Dana Rivera</div>
-                  <div style="font-size:0.74rem;color:var(--slate-500)">Client mastery, BIPs, supervision &amp; re-auth packets</div>
+                  <div style="font-size:0.8125rem;color:var(--slate-500)">Client mastery, BIPs, supervision &amp; re-auth packets</div>
                 </div>
               </div>
-              <span class="badge p">BCBA</span>
+              <span class="demo-pill-arrow" aria-hidden="true">→</span>
             </div>
             <div class="demo-pill" onclick="act.demoLogin('rbt@eba.test')">
               <div style="display:flex;align-items:center;gap:10px;min-width:0">
                 <span class="role-emblem">SL</span>
                 <div style="min-width:0">
                   <div style="font-weight:600;color:var(--slate-900)">RBT Therapist · Sam Lee</div>
-                  <div style="font-size:0.74rem;color:var(--slate-500)">My Schedule, sequential drive pay &amp; 1-tap sessions</div>
+                  <div style="font-size:0.8125rem;color:var(--slate-500)">My Schedule, sequential drive pay &amp; 1-tap sessions</div>
                 </div>
               </div>
-              <span class="badge">RBT</span>
+              <span class="demo-pill-arrow" aria-hidden="true">→</span>
             </div>
             <div class="demo-pill" onclick="act.demoLogin('admin@eba.test')">
               <div style="display:flex;align-items:center;gap:10px;min-width:0">
                 <span class="role-emblem">MV</span>
                 <div style="min-width:0">
                   <div style="font-weight:600;color:var(--slate-900)">Administrator · Marcus Vance</div>
-                  <div style="font-size:0.74rem;color:var(--slate-500)">Missing notes, claims readiness &amp; scheduling</div>
+                  <div style="font-size:0.8125rem;color:var(--slate-500)">Missing notes, claims readiness &amp; scheduling</div>
                 </div>
               </div>
-              <span class="badge">Admin</span>
+              <span class="demo-pill-arrow" aria-hidden="true">→</span>
             </div>
             <div class="demo-pill" onclick="act.demoLogin('parent@eba.test')">
               <div style="display:flex;align-items:center;gap:10px;min-width:0">
                 <span class="role-emblem">MC</span>
                 <div style="min-width:0">
                   <div style="font-weight:600;color:var(--slate-900)">Parent / Family · Mrs. Carter</div>
-                  <div style="font-size:0.74rem;color:var(--slate-500)">View child goals and approved social stories</div>
+                  <div style="font-size:0.8125rem;color:var(--slate-500)">View child goals and approved social stories</div>
                 </div>
               </div>
-              <span class="badge">Parent</span>
+              <span class="demo-pill-arrow" aria-hidden="true">→</span>
             </div>
           </div>
         </div>
+        <div class="login-divider">Or sign in with email</div>
         ` : ''}
 
-        <div style="margin-top:12px;background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:12px 14px">
-          <div style="display:flex;gap:8px;margin-bottom:10px">
-            <button type="button" class="${loginAuthTab === 'signin' ? '' : 'sec'}" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="act.setLoginAuthTab('signin')">
+        <div>
+          <div class="login-auth-seg" role="tablist" aria-label="Authentication mode">
+            <button type="button" role="tab" aria-selected="${loginAuthTab === 'signin'}" class="${loginAuthTab === 'signin' ? 'is-active' : ''}" onclick="act.setLoginAuthTab('signin')">
               Sign in with email
             </button>
             ${!isProd ? `
-            <button type="button" class="${loginAuthTab === 'register' ? '' : 'sec'}" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="act.setLoginAuthTab('register')">
+            <button type="button" role="tab" aria-selected="${loginAuthTab === 'register'}" class="${loginAuthTab === 'register' ? 'is-active' : ''}" onclick="act.setLoginAuthTab('register')">
               Create clinician account
             </button>
             ` : `
-            <button type="button" class="sec" style="flex:1;padding:8px 10px;font-size:0.82rem" onclick="window.location.href='/website.html#pricing'">
+            <button type="button" onclick="window.location.href='/website.html#pricing'">
               Enroll new clinic →
             </button>
             `}
@@ -3051,7 +3052,7 @@ function loginView(err, notice = '') {
 
           ${loginAuthTab === 'register' && !isProd ? `
             <div>
-              <div style="font-size:0.76rem;color:var(--slate-600);margin-bottom:8px">
+              <div style="font-size:0.8125rem;color:var(--slate-600);margin-bottom:8px">
                 Create a clinician sandbox account (to onboard a new clinic, <a href="/website.html#pricing" style="color:var(--accent);font-weight:600">request private HIPAA pilot access →</a>):
               </div>
               <label>Full Name &amp; Credentials</label>
@@ -3072,18 +3073,18 @@ function loginView(err, notice = '') {
               </div>
               <label>Password (min 6 characters)</label>
               <input id="reg_pw" type="password" placeholder="Create password (6+ chars)" autocomplete="new-password">
-              <button style="width:100%;padding:10px;margin-top:8px" class="ok" onclick="act.registerAccount()">Create Account &amp; Sign In</button>
+              <button style="width:100%;padding:11px;margin-top:12px" class="ok" onclick="act.registerAccount()">Create Account &amp; Sign In</button>
             </div>
           ` : loginAuthTab === 'reset' ? `
             <div>
-              <div style="font-size:0.78rem;color:var(--slate-600);margin-bottom:8px">
-                Enter your account email and we'll send a secure <b>Firebase password reset link</b> to your inbox:
+              <div style="font-size:0.8125rem;color:var(--slate-600);margin-bottom:8px">
+                Enter your account email and we will send a secure <b>Firebase password reset link</b> to your inbox:
               </div>
               <label>Account Email</label>
               <input id="reset_em" type="email" placeholder="name@practice.com" autocomplete="email">
-              <button style="width:100%;padding:10px;margin-top:8px" class="ok" onclick="act.sendPasswordReset()">Send Password Reset Email</button>
-              <div style="text-align:center;margin-top:8px">
-                <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.setLoginAuthTab('signin')">← Back to Sign In</button>
+              <button style="width:100%;padding:11px;margin-top:12px" class="ok" onclick="act.sendPasswordReset()">Send Password Reset Email</button>
+              <div style="text-align:center;margin-top:10px">
+                <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.8125rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.setLoginAuthTab('signin')">← Back to Sign In</button>
               </div>
             </div>
           ` : `
@@ -3092,9 +3093,9 @@ function loginView(err, notice = '') {
               <input id="em" value="${isProd ? '' : 'bcba@eba.test'}" placeholder="name@practice.com" autocomplete="username">
               <label>Password</label>
               <input id="pw" type="password" value="${isProd ? '' : 'password'}" placeholder="Enter your password" autocomplete="current-password">
-              <button style="width:100%;padding:10px;margin-top:10px" data-fx-magnetic onclick="act.login()">Sign In →</button>
-              <div style="text-align:center;margin-top:8px">
-                <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.78rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.openPasswordReset()">Forgot password? Reset via email</button>
+              <button style="width:100%;padding:11px;margin-top:14px;font-size:0.88rem" data-fx-magnetic onclick="act.login()">Sign in →</button>
+              <div style="text-align:center;margin-top:10px">
+                <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.8125rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.openPasswordReset()">Forgot password? Reset via email</button>
               </div>
             </div>
           `}
@@ -3601,55 +3602,50 @@ window.renderBcbaClientCardsHtml = function(profiles) {
   });
 
   const badgeEl = typeof document !== 'undefined' ? document.getElementById('bcba_client_count_badge') : null;
-  if (badgeEl) badgeEl.textContent = `${filtered.length} of ${(profiles || []).length} Clients`;
+  if (badgeEl) badgeEl.textContent = `${filtered.length} of ${(profiles || []).length} clients`;
 
   if (!filtered.length) {
     return `<div style="grid-column:1/-1;text-align:center;color:var(--slate-500);padding:20px;background:var(--slate-50);border-radius:var(--radius-md)">No clients match "${esc(bcbaClientSearchQuery)}".</div>`;
   }
 
   return filtered.map(c => `
-    <div style="background:#fff;border:1.5px solid var(--slate-200);border-top:1px solid var(--slate-200);border-radius:var(--radius-md);padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;box-shadow:var(--shadow-xs);min-width:0;overflow:hidden">
-      <!-- Clean Client Header (Full Card Width so Name, Badge & Metadata Never Squish) -->
+    <div style="background:#ffffff;border:1px solid var(--slate-200);border-radius:var(--radius-lg);padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-width:0;overflow:hidden">
       <div style="display:flex;flex-direction:column;gap:12px">
-        <div style="display:flex;align-items:flex-start;gap:14px;cursor:pointer;min-width:0" onclick="go('client', ${c.id})">
-          <div class="user-avatar" style="width:46px;height:46px;font-size:1rem;flex-shrink:0;margin-top:2px">${getInitials(c.name)}</div>
+        <div style="display:flex;align-items:flex-start;gap:12px;cursor:pointer;min-width:0" onclick="go('client', ${c.id})">
+          <div class="user-avatar" style="width:42px;height:42px;font-size:0.9rem;flex-shrink:0;margin-top:2px">${getInitials(c.name)}</div>
           <div style="flex:1;min-width:0">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span style="font-size:1.14rem;font-weight:700;color:var(--slate-900);line-height:1.25">${esc(c.name)}</span>
-              <span class="badge p" style="white-space:normal;text-align:left">${esc(c.diagnosis || 'Autism Spectrum Disorder')}</span>
-            </div>
-            <div style="font-size:0.81rem;color:var(--slate-600);margin-top:6px;line-height:1.55;display:flex;flex-wrap:wrap;gap:4px 12px">
-              <span>DOB: <b style="color:var(--slate-800)">${esc(c.dob || 'On file')}</b></span>
-              <span>· Setting: <b style="color:var(--slate-800)">${esc(c.school || 'Clinic')}</b></span>
+            <div style="font-family:var(--font-display);font-size:1.12rem;font-weight:700;color:var(--slate-900);line-height:1.25">${esc(c.name)}</div>
+            <div style="font-size:0.8125rem;color:var(--primary);font-weight:500;margin-top:2px">${esc(c.diagnosis || 'Autism Spectrum Disorder')}</div>
+            <div style="font-size:0.8125rem;color:var(--slate-600);margin-top:4px;line-height:1.5;display:flex;flex-wrap:wrap;gap:2px 10px">
+              <span>DOB ${esc(c.dob || 'On file')}</span>
+              <span>· ${esc(c.school || 'Clinic')}</span>
               <span>· RBT: <b style="color:var(--slate-800)">${esc((c.assignedRbts || []).join(', ') || 'Assigned')}</b></span>
             </div>
           </div>
         </div>
 
-        <!-- Dedicated Action Button Row Inside Card Bounds -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;width:100%">
-          <button class="sec" style="flex:1;min-width:130px;padding:8px 12px;font-size:0.8rem;text-align:center;justify-content:center" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">
-             Schedule RBT
+          <button class="sec" style="flex:1;min-width:125px;padding:8px 12px;font-size:0.8125rem;justify-content:center" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">
+            Schedule RBT
           </button>
-          <button class="ok" style="flex:1.2;min-width:155px;padding:8px 14px;font-size:0.82rem;text-align:center;justify-content:center" onclick="go('client', ${c.id})">
-            Open Client Profile →
+          <button class="ok" style="flex:1.25;min-width:155px;padding:8px 14px;font-size:0.82rem;justify-content:center" onclick="go('client', ${c.id})">
+            Open client profile →
           </button>
         </div>
       </div>
 
-      <!-- Clean, Uncluttered 3-Line Client Profile Snapshot -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;background:var(--slate-50);padding:12px 14px;border-radius:var(--radius-sm);border:1px solid var(--slate-200);font-size:0.82rem">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;padding-top:12px;border-top:1px solid var(--slate-200);font-size:0.82rem">
         <div>
-          <div style="font-size:0.7rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Communication</div>
-          <div style="font-weight:600;color:var(--slate-800);margin-top:3px">${esc(c.communication || 'Vocal / AAC')}</div>
+          <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Communication</div>
+          <div style="font-weight:600;color:var(--slate-800);margin-top:2px">${esc(c.communication || 'Vocal / AAC')}</div>
         </div>
         <div>
-          <div style="font-size:0.7rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Reinforcers & Sensory</div>
-          <div style="font-weight:600;color:var(--slate-800);margin-top:3px">${esc([c.reinforcers, c.sensory].filter(Boolean).join(' · ') || 'Preferred items')}</div>
+          <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Reinforcers &amp; sensory</div>
+          <div style="font-weight:600;color:var(--slate-800);margin-top:2px">${esc([c.reinforcers, c.sensory].filter(Boolean).join(' · ') || 'Preferred items')}</div>
         </div>
         <div>
-          <div style="font-size:0.7rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Known Triggers</div>
-          <div style="font-weight:600;color:var(--slate-800);margin-top:3px">${esc(c.triggers || 'Transitions / demands')}</div>
+          <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Known triggers</div>
+          <div style="font-weight:600;color:var(--slate-800);margin-top:2px">${esc(c.triggers || 'Transitions / demands')}</div>
         </div>
       </div>
     </div>
@@ -3659,28 +3655,55 @@ window.renderBcbaClientCardsHtml = function(profiles) {
 function renderBcbaKpi(d) {
   const bcba = d.bcbaKpi || {};
   const clientProfiles = bcba.clientProfiles || [];
+  const prog = bcba.clientProgress || {};
+  const beh = bcba.behaviorPatterns || {};
+  const sup = d.supervision || {};
   lastBcbaClientProfiles = clientProfiles;
 
   return `
+  <!-- BCBA Clinical Summary Strip -->
+  <div class="kpi-metric-strip">
+    <div class="kpi-metric-cell is-link" onclick="go('clients')">
+      <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Active caseload</div>
+      <div class="kpi-metric-val">${clientProfiles.length}</div>
+      <div class="kpi-metric-foot">Open full directory →</div>
+    </div>
+    <div class="kpi-metric-cell is-link" onclick="go('clients')">
+      <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Active skill goals</div>
+      <div class="kpi-metric-val">${prog.activeProgramsCount ?? 0}</div>
+      <div class="kpi-metric-foot"><b>${prog.masteredCount ?? 0}</b> mastered · <b>${(prog.criteriaMetAlerts || []).length}</b> ready</div>
+    </div>
+    <div class="kpi-metric-cell">
+      <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Treatment fidelity</div>
+      <div class="kpi-metric-val">${beh.averageTreatmentIntegrityFidelity ?? 100}%</div>
+      <div class="kpi-metric-foot">IOA agreement: <b>${beh.averageIoaAgreement ?? 92}%</b></div>
+    </div>
+    <div class="kpi-metric-cell is-link" onclick="go('supervision')">
+      <div class="kpi-metric-head"><span class="kpi-dot ${sup.compliant !== false ? 'is-ok' : 'is-bad'}"></span>5% RBT supervision</div>
+      <div class="kpi-metric-val">${sup.supPct ?? 12.5}%</div>
+      <div class="kpi-metric-foot">${sup.compliant !== false ? 'BACB compliant' : 'Needs supervision hours'} →</div>
+    </div>
+  </div>
+
   <!-- Client Caseload Directory on BCBA Dashboard -->
   <div class="card">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:14px">
       <div>
-        <h3 style="margin:0 0 2px">My Clients</h3>
+        <h3 style="margin:0 0 2px">My clients</h3>
         <p style="margin:0;font-size:0.83rem;color:var(--slate-500)">Open a client profile to review skill targets, behavior patterns, treatment fidelity, and IOA.</p>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span class="badge" id="bcba_client_count_badge">${clientProfiles.length} of ${clientProfiles.length} clients</span>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:0.8125rem;color:var(--slate-500);font-weight:500" id="bcba_client_count_badge">${clientProfiles.length} of ${clientProfiles.length} clients</span>
         <input
           placeholder="Search client, RBT, or diagnosis..."
           value="${esc(bcbaClientSearchQuery)}"
           oninput="act.setBcbaClientSearch(this.value)"
-          style="margin:0;padding:6px 11px;font-size:0.82rem;width:235px;background:#ffffff"
+          style="margin:0;padding:7px 11px;font-size:0.82rem;width:235px;background:#ffffff"
         >
       </div>
     </div>
 
-    <div id="bcba_client_cards_grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px">
+    <div id="bcba_client_cards_grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
       ${window.renderBcbaClientCardsHtml(clientProfiles)}
     </div>
   </div>
@@ -4218,22 +4241,22 @@ async function clientsView() {
         </div>
       </div>
 
-      <!-- 4 CLINICAL VITALS TILES -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:14px;margin-bottom:14px">
-        <div style="background:var(--slate-50);padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200)">
-          <div style="font-size:0.7rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Communication</div>
+      <!-- 4 CLINICAL VITALS -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:12px;margin-top:14px;margin-bottom:14px;padding-top:12px;border-top:1px solid var(--slate-200)">
+        <div>
+          <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Communication</div>
           <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.communication || 'Vocal / PECS')}</div>
         </div>
-        <div style="background:var(--slate-50);padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200)">
-          <div style="font-size:0.7rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Sensory Needs</div>
+        <div>
+          <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Sensory needs</div>
           <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.sensory || 'Noise-canceling headphones, deep pressure')}</div>
         </div>
-        <div style="background:var(--slate-50);padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200)">
-          <div style="font-size:0.7rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Common Triggers</div>
+        <div>
+          <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Common triggers</div>
           <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.triggers || 'Unannounced transitions, multi-step demands')}</div>
         </div>
-        <div style="background:var(--slate-50);padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--slate-200)">
-          <div style="font-size:0.7rem;font-weight:700;color:var(--slate-500);text-transform:uppercase">Favorite Rewards</div>
+        <div>
+          <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Favorite rewards</div>
           <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.reinforcers || 'Magna-Tiles, bubbles, iPad token board')}</div>
         </div>
       </div>
@@ -4241,22 +4264,22 @@ async function clientsView() {
       <!-- PER-CLIENT CLINICAL QUALITY & SESSION METRICS UNDERNEATH CLIENT PROFILE -->
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:14px">
         <div class="stat-card" style="padding:12px 14px">
-          <div class="stat-label">1. Active Skill Goals</div>
+          <div class="stat-label">Active skill goals</div>
           <div class="stat" style="font-size:1.5rem;color:var(--primary)">${gs.activeCount}</div>
           <div class="stat-sub">Avg ${gs.avgSkillPct}% independent · ${gs.masteredCount} mastered</div>
         </div>
         <div class="stat-card" style="padding:12px 14px;cursor:pointer" onclick="go('schedule')">
-          <div class="stat-label">2. Assigned Sessions</div>
+          <div class="stat-label">Assigned sessions</div>
           <div class="stat" style="font-size:1.5rem;color:var(--primary)">${Number(r360.todaySessionsCount) || 0} <span style="font-size:0.85rem">today</span></div>
           <div class="stat-sub">Click to view in Schedule →</div>
         </div>
         <div class="stat-card ok" style="padding:12px 14px">
-          <div class="stat-label">3. Treatment Fidelity</div>
+          <div class="stat-label">Treatment fidelity</div>
           <div class="stat" style="font-size:1.5rem;color:var(--ok)">100%</div>
           <div class="stat-sub">BIP protocol adherence across sessions</div>
         </div>
         <div class="stat-card" style="padding:12px 14px">
-          <div class="stat-label">4. Observer Agreement (IOA)</div>
+          <div class="stat-label">Observer agreement (IOA)</div>
           <div class="stat" style="font-size:1.5rem;color:var(--sensory)">92%</div>
           <div class="stat-sub">BCBA–RBT inter-observer reliability</div>
         </div>
@@ -4378,42 +4401,48 @@ let tab = 'overview';
 let showCrisis = false;
 
 function chart(series, baseline, target) {
-  if (!series || !series.length) return '<div style="padding:14px;background:var(--slate-50);border-radius:6px;text-align:center;color:var(--slate-400);font-size:0.85rem">No session trials collected for this target yet.</div>';
-  const w = 340, h = 120, n = series.length;
-  const x = (i) => n === 1 ? w / 2 : 16 + (i * (w - 32)) / (n - 1);
-  const y = (p) => h - 16 - (Math.min(100, Math.max(0, p)) / 100) * (h - 32);
+  if (!series || !series.length) return '<div style="padding:14px;background:var(--slate-50);border-radius:6px;text-align:center;color:var(--slate-500);font-size:0.84rem">No session trials collected for this target yet.</div>';
+  const w = 360, h = 126, padL = 34, padR = 14, padT = 14, padB = 18, n = series.length;
+  const x = (i) => n === 1 ? padL + (w - padL - padR) / 2 : padL + (i * (w - padL - padR)) / (n - 1);
+  const y = (p) => h - padB - (Math.min(100, Math.max(0, p)) / 100) * (h - padT - padB);
   const pts = series.map((s, i) => `${x(i)},${y(s.pct)}`).join(' ');
-  const firstPt = `${x(0)},${h - 16}`;
-  const lastPt = `${x(n - 1)},${h - 16}`;
+  const firstPt = `${x(0)},${h - padB}`;
+  const lastPt = `${x(n - 1)},${h - padB}`;
   const areaPoly = `${firstPt} ${pts} ${lastPt}`;
-  
+
   return `
   <div style="position:relative;margin:8px 0">
-    <svg viewBox="0 0 ${w} ${h}" width="100%" style="background:#faf9f6;border-radius:var(--radius-md);border:1.5px solid #6abdb8;overflow:hidden">
+    <svg viewBox="0 0 ${w} ${h}" width="100%" style="background:#f9fbfa;border-radius:var(--radius-md);border:1px solid var(--slate-200);overflow:hidden">
       <defs>
         <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#059669" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="#0284c7" stop-opacity="0.04"/>
+          <stop offset="0%" stop-color="#059669" stop-opacity="0.26"/>
+          <stop offset="100%" stop-color="#059669" stop-opacity="0.02"/>
         </linearGradient>
       </defs>
+      <!-- Y-axis ticks & gridlines -->
+      ${[0, 50, 100].map((v) => `
+        <line x1="${padL}" x2="${w - padR}" y1="${y(v)}" y2="${y(v)}" stroke="#e1e7e4" stroke-width="1"/>
+        <text x="${padL - 6}" y="${y(v) + 3}" text-anchor="end" font-family="Inter, sans-serif" font-size="9.5" fill="#64746d">${v}%</text>
+      `).join('')}
       <!-- Baseline line -->
-      <line x1="0" x2="${w}" y1="${y(baseline)}" y2="${y(baseline)}" stroke="#3d7d82" stroke-dasharray="3"/>
+      <line x1="${padL}" x2="${w - padR}" y1="${y(baseline)}" y2="${y(baseline)}" stroke="#94a39c" stroke-dasharray="3"/>
       <!-- Target mastery line -->
-      <line x1="0" x2="${w}" y1="${y(target)}" y2="${y(target)}" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <line x1="${padL}" x2="${w - padR}" y1="${y(target)}" y2="${y(target)}" stroke="#047857" stroke-width="1.4" stroke-dasharray="4 3"/>
       <!-- Gradient area under curve -->
-      <polygon points="${areaPoly}" fill="url(#chartGrad)"/>
+      ${n > 1 ? `<polygon points="${areaPoly}" fill="url(#chartGrad)"/>` : ''}
       <!-- Polyline -->
-      <polyline fill="none" stroke="#047857" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>
+      ${n > 1 ? `<polyline fill="none" stroke="#047857" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>` : ''}
       <!-- Data circles -->
       ${series.map((s, i) => `
-        <circle cx="${x(i)}" cy="${y(s.pct)}" r="4.2" fill="#ecfeff" stroke="#0284c7" stroke-width="2.5">
+        <circle cx="${x(i)}" cy="${y(s.pct)}" r="4.5" fill="#ffffff" stroke="#047857" stroke-width="2.5">
           <title>Session ${s.session}: ${s.pct}% independent</title>
         </circle>
+        ${n <= 4 ? `<text x="${x(i)}" y="${(s.pct < target && target - s.pct <= 18) ? Math.min(h - padB - 4, y(s.pct) + 16) : Math.max(padT + 9, y(s.pct) - 8)}" text-anchor="middle" font-family="Inter, sans-serif" font-size="10" font-weight="600" fill="#071710" style="paint-order:stroke;stroke:#f9fbfa;stroke-width:3px">${s.pct}%</text>` : ''}
       `).join('')}
     </svg>
-    <div class="flex-between" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--slate-600);margin-top:4px">
-      <span>BASELINE: <b>${baseline}%</b></span>
-      <span style="color:#0284c7;font-weight:700">CRITERION: <b>${target}%</b></span>
+    <div class="flex-between" style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;font-variant-numeric:tabular-nums">
+      <span>Baseline: <b>${baseline}%</b></span>
+      <span style="color:var(--primary);font-weight:600">Criterion: <b>${target}%</b></span>
     </div>
   </div>`;
 }
@@ -4562,13 +4591,13 @@ async function clientView(id) {
   const canOpenReauth = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN', 'RBT'].includes(me.role);
   const tabs = P ? [['goals', 'Skill Goals'], ['stories', 'Social Stories']] : [
     ['overview', 'Overview'],
-    ['assessments', ' Smart Goal & Assessment Planner'],
+    ['assessments', 'Smart Goals & Assessments'],
     ['skills', 'Skill Goals (DTT)'],
     ['behavior_abc', 'Behavior & ABC'],
     ['plans', 'Behavior Plan (BIP)'],
     ['stories', 'Social Stories'],
     ['profile', 'Client Info'],
-    ['services', 'Insurance, Billing & Supervision']
+    ['services', 'Billing & Supervision']
   ];
   if (P && !['goals', 'stories'].includes(tab)) tab = 'goals';
   if (!P && !tabs.map(t=>t[0]).includes(tab)) tab = 'overview';
@@ -4577,32 +4606,45 @@ async function clientView(id) {
   const vitalsBanner = `
   <div class="vitals-banner">
     <div class="vitals-header">
-      <div style="display:flex;align-items:center;gap:14px">
+      <div style="display:flex;align-items:center;gap:14px;min-width:0">
         <div class="user-avatar xl">${getInitials(c.name)}</div>
-        <div>
+        <div style="min-width:0">
           <h2 class="vitals-name">${esc(c.name)}</h2>
-          <div style="font-size:0.82rem;color:var(--slate-500);display:flex;gap:6px;flex-wrap:wrap">
-            <span class="badge p">${esc(c.diagnosis || 'Autism Spectrum Disorder')}</span>
-            ${c.dob ? `<span class="badge">DOB: ${esc(c.dob)}</span>` : ''}
-            ${c.school ? `<span class="badge">${esc(c.school)}</span>` : ''}
+          <div class="vitals-meta">
+            <span style="color:var(--primary);font-weight:600">${esc(c.diagnosis || 'Autism Spectrum Disorder')}</span>
+            ${c.dob ? `<span>· DOB ${esc(c.dob)}</span>` : ''}
+            ${c.school ? `<span>· ${esc(c.school)}</span>` : ''}
           </div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <div class="client-header-actions">
         ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-          <button style="padding:6px 12px;font-size:0.8rem" onclick="act.openRecurringScheduleModal(${c.id}, '${escJs(c.name)}')">Recurring schedule</button>
-          <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">+ Single session</button>
+          <button style="padding:7px 13px;font-size:0.8125rem" onclick="act.openRecurringScheduleModal(${c.id}, '${escJs(c.name)}')">Recurring schedule</button>
         ` : ''}
-        ${!P ? `
-          <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.setTab('assessments')">Smart goals</button>
-          <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openClientBillingModal(${c.id})">Billing</button>
-          <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="window.open('/api/clients/${c.id}/export-csv?type=trials','_blank')">Export CSV</button>
-          <button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openAuditModal(${c.id})">Audit (${auditLogs.length})</button>
+        ${canOpenReauth ? `
+          <button class="sec" style="padding:7px 12px;font-size:0.8125rem" onclick="act.openReauthReportModal(${c.id}, null, 'goal_summary')">Goal summary</button>
+          <button class="sec" style="padding:7px 12px;font-size:0.8125rem" onclick="act.openReauthReportModal(${c.id})">Re-auth report${reauthReports.length ? ` (${reauthReports.length})` : ''}</button>
         ` : ''}
-        ${canOpenReauth ? `<button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id}, null, 'goal_summary')">Goal summary</button><button class="sec" style="padding:6px 11px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-auth report${reauthReports.length ? ` (${reauthReports.length})` : ''}</button>` : ''}
-        <button class="sec" style="padding:6px 11px;font-size:0.8rem;color:var(--bad);border-color:var(--bad-border)" onclick="act.toggleCrisis()">
-          ${showCrisis ? 'Hide safety plan' : 'Safety plan'}
-        </button>
+        ${showCrisis ? `
+          <button class="sec" style="padding:7px 12px;font-size:0.8125rem;color:var(--bad);border-color:var(--bad-border)" onclick="act.toggleCrisis()">Hide safety plan</button>
+        ` : ''}
+        <details class="client-actions-more">
+          <summary>More actions ▾</summary>
+          <div class="client-actions-popover">
+            ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
+              <button type="button" onclick="this.closest('details').removeAttribute('open');act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">+ Single session</button>
+            ` : ''}
+            ${!P ? `
+              <button type="button" onclick="this.closest('details').removeAttribute('open');act.setTab('assessments')">Smart goals &amp; assessments</button>
+              <button type="button" onclick="this.closest('details').removeAttribute('open');act.openClientBillingModal(${c.id})">Insurance &amp; billing</button>
+              <button type="button" onclick="this.closest('details').removeAttribute('open');window.open('/api/clients/${c.id}/export-csv?type=trials','_blank')">Export trials CSV</button>
+              <button type="button" onclick="this.closest('details').removeAttribute('open');act.openAuditModal(${c.id})">Audit log (${auditLogs.length})</button>
+            ` : ''}
+            <button type="button" class="is-danger" onclick="this.closest('details').removeAttribute('open');act.toggleCrisis()">
+              ${showCrisis ? 'Hide safety plan' : 'View safety & crisis plan'}
+            </button>
+          </div>
+        </details>
       </div>
     </div>
     
@@ -4682,15 +4724,15 @@ async function clientView(id) {
       </div>
     </div>
 
-    <div class="grid" style="grid-template-columns:1fr 1fr;gap:20px">
+    <div class="client-overview-grid">
       <!-- Column 1: Skills & Targets -->
       <div>
         <div class="card">
-          <div class="flex-between">
-            <h3>Active Skill Acquisition Targets (By Domain)</h3>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              ${!P ? `<button class="ok" style="font-size:0.78rem;padding:5px 10px" onclick="act.openCreateGoalModal(${c.id})">+ Add Target</button>` : ''}
-              <button class="sec" style="font-size:0.78rem;padding:5px 10px" onclick="act.setTab('skills')">All Targets →</button>
+          <div class="flex-between" style="flex-wrap:wrap;gap:8px">
+            <h3 style="margin:0">Active skill targets by domain</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${!P ? `<button class="ok" style="font-size:0.8rem;padding:6px 11px" onclick="act.openCreateGoalModal(${c.id})">+ Add target</button>` : ''}
+              <button class="sec" style="font-size:0.8rem;padding:6px 11px" onclick="act.setTab('skills')">All targets →</button>
             </div>
           </div>
           ${(() => {
@@ -4699,7 +4741,7 @@ async function clientView(id) {
             return `
               <div class="domain-chip-bar" style="margin-top:8px">
                 ${ovGroups.map((grp) => `
-                  <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.73rem" onclick="act.openClientSkillsDomain(${c.id}, ${escJsonAttr(grp.domain)})">
+                  <button type="button" class="domain-chip" style="padding:3px 9px;font-size:0.76rem" onclick="act.openClientSkillsDomain(${c.id}, ${escJsonAttr(grp.domain)})">
                     ${esc(grp.domain)} <span class="domain-chip-cnt">${grp.items.length}</span>
                   </button>
                 `).join('')}
@@ -4715,16 +4757,15 @@ async function clientView(id) {
                     return `
                     <div class="goal-click-card" onclick="act.openGoalModal(${g.id})">
                       <div class="flex-between" style="gap:8px;flex-wrap:wrap">
-                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                          <span class="domain-pill">${esc(g.domain || 'Communication / Manding')}</span>
-                          <b style="font-family:var(--font-serif);font-size:1.02rem;color:var(--primary)">${esc(g.title)}</b>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
+                          <b style="font-family:var(--font-serif);font-size:0.98rem;color:var(--slate-900)">${esc(g.title)}</b>
                           <span class="tag ${stMeta.cls}">${esc(g.status === 'active' ? g.trend : stMeta.label)}</span>
                         </div>
-                        <span class="badge p" style="font-size:0.68rem">Review / Edit →</span>
+                        <span style="font-size:0.8rem;font-weight:600;color:var(--primary);white-space:nowrap">Review →</span>
                       </div>
-                      <div style="font-family:var(--font-mono);font-size:0.76rem;color:var(--slate-600);margin:5px 0 6px">
-                        Baseline: <b>${g.baseline}%</b> · Avg: <b>${g.current ?? '—'}${g.current !== null ? '%' : ''}</b> · Criterion: <b>${g.target}% (${g.mastery_sessions || 3} sess)</b>
-                        · Indep: <b>${g.indep_pct ?? 0}% (${esc(g.indep_num_denom || '0/0')})</b> · Prompted: <b>${g.prompted_pct ?? 0}% (${esc(g.prompted_num_denom || '0/0')})</b>
+                      <div style="font-size:0.8rem;color:var(--slate-600);margin:5px 0 6px;font-variant-numeric:tabular-nums">
+                        Baseline <b>${g.baseline}%</b> · Avg <b>${g.current ?? 'n/a'}${g.current !== null ? '%' : ''}</b> · Criterion <b>${g.target}% (${g.mastery_sessions || 3} sess)</b>
+                        · Indep <b>${g.indep_pct ?? 0}% (${esc(g.indep_num_denom || '0/0')})</b> · Prompted <b>${g.prompted_pct ?? 0}% (${esc(g.prompted_num_denom || '0/0')})</b>
                       </div>
                       ${g.mastery_met && g.status !== 'mastered' ? `
                         <div class="mastery-banner" onclick="event.stopPropagation()">
@@ -7001,7 +7042,7 @@ async function scheduleView() {
                     <div class="cal-col-dow">${CAL_DOW_SHORT[calWeekday(d)]}</div>
                     <div class="cal-col-date-num">${Number(d.slice(8, 10))}</div>
                     <div class="cal-col-meta">${cnt} appt${cnt === 1 ? '' : 's'}</div>
-                    ${hols.length ? `<div style="font-size:0.66rem;color:#b91c1c;font-weight:700;margin-top:2px">${esc(hols[0].label.slice(0, 18))}</div>` : ''}
+                    ${hols.length ? `<div style="font-size:0.72rem;color:#b91c1c;font-weight:600;margin-top:2px;line-height:1.2;white-space:normal" title="${esc(hols[0].label)}">${esc(hols[0].label.replace(/\s*\(Agency Closed\)/i, ''))}</div>` : ''}
                   </div>`;
               }).join('')}
             </div>
@@ -7393,12 +7434,11 @@ async function scheduleView() {
         ` : ''}
         ${canManage ? `
           <button type="button" class="sec" onclick="act.openBcbaSupervisionPickerModal()">Supervision Days</button>
-          <button type="button" class="sec" onclick="act.openFindAvailabilityModal()">Availability</button>
           <button type="button" class="sec" onclick="act.openScheduleAvailabilityModal()">Hours &amp; Holidays</button>
           <button type="button" class="ok" onclick="act.openRecurringScheduleModal()">+ Recurring</button>
         ` : ''}
         ${canBook ? `
-          <button type="button" class="sec" onclick="act.toggleScheduleQuickForm()">${scheduleShowQuickForm ? '✕ Close Quick Form' : '+ Single Session'}</button>
+          <button type="button" class="sec" onclick="act.toggleScheduleQuickForm()">${scheduleShowQuickForm ? '✕ Close Form' : '+ Single Session'}</button>
         ` : ''}
       </div>
     </div>
@@ -7494,13 +7534,13 @@ async function scheduleView() {
       })()}
 
       <div class="cal-legend-row">
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#16a34a"></span>RBT Session</span>
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#7c3aed"></span>BCBA Supervision / Overlap</span>
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Live Session</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#047857"></span>RBT Session</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#6d28d9"></span>BCBA Supervision / Overlap</span>
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#0d9488"></span>Live Session</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#334155"></span>Completed</span>
         <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#d97706"></span>Paused / Unavailable</span>
-        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#059669"></span>Sequential Drive (≤${(driveCfg && driveCfg.max_auto_gap_min) || 60}m)</span>
-        ${canViewDriveTime ? `<button type="button" class="cal-drive-quiet-btn" onclick="act.openDriveTimeModal()" title="${canManageDriveTime ? 'Open sequential drive-time payroll & rate rules' : 'View your sequential drive-time summary (read-only)'}">${canManageDriveTime ? 'Drive Time Comp' : 'My Drive Comp'}</button>` : ''}
+        <span class="cal-legend-item"><span class="cal-legend-dot" style="background:#0284c7"></span>Sequential Drive (≤${(driveCfg && driveCfg.max_auto_gap_min) || 60}m)</span>
+        ${canViewDriveTime ? `<button type="button" class="cal-drive-quiet-btn" onclick="act.openDriveTimeModal()" title="${canManageDriveTime ? 'Open sequential drive-time payroll & rate rules' : 'View your sequential drive-time summary (read-only)'}">${canManageDriveTime ? 'Drive rules →' : 'Drive ledger →'}</button>` : ''}
       </div>
     </div>
 
