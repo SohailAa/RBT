@@ -3639,6 +3639,119 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Schedule Drag-and-Drop Move, Bottom-Edge Resize, Open-Slot Guides, BCBA Supervision Overlap Drag & RBT Read-Only Guard: Verified');
   }
 
+  // Test P: Clinical Staff Profiles, KPI Profile Sync, Client Team Assignments, Credential Compliance, 6-Point Compatibility & RBAC
+  {
+    const oProf = await login('owner@eba.test');
+    const dirRes = await oProf('GET', '/api/staff/profiles');
+    const profiles = (dirRes.j && dirRes.j.profiles) || [];
+    const bcbaProf = profiles.find((x) => x.email === 'bcba@eba.test');
+    const rbtProf = profiles.find((x) => x.email === 'rbt@eba.test');
+    const rbt2Prof = profiles.find((x) => x.email === 'rbt2@eba.test');
+
+    // 1. Strict RBAC: Parent blocked (403); RBT sees ONLY own profile and cannot view/edit others or upload HR employment docs
+    const parentBlockedList = await p('GET', '/api/staff/profiles');
+    const parentBlockedComp = await p('GET', '/api/staff/compliance');
+    const rbtSelfList = await r('GET', '/api/staff/profiles');
+    const rbtSelfProf = rbtProf ? await r('GET', `/api/staff/${rbtProf.user_id}/profile`) : { s: 0 };
+    const rbtOtherBlocked = bcbaProf ? await r('GET', `/api/staff/${bcbaProf.user_id}/profile`) : { s: 0 };
+    const rbtEditBlocked = rbtProf ? await r('PUT', `/api/staff/${rbtProf.user_id}/profile`, { cert_status: 'active_verified' }) : { s: 0 };
+    const rbtHrDocBlocked = rbtProf ? await r('POST', `/api/staff/${rbtProf.user_id}/documents`, { doc_type: 'employment_document', title: 'Offer Letter' }) : { s: 0 };
+
+    // 2. Client Assignment -> Immediate sync to RBT & BCBA Clinical Profiles + KPI Dashboards!
+    const allClientsP = await b('GET', '/api/clients');
+    const targetClient = (allClientsP.j || [])[0] || { id: 1, name: 'Client' };
+    const origAsgnRes = await b('GET', `/api/clients/${targetClient.id}/assignments`);
+    const origAsgnIds = (origAsgnRes.j && origAsgnRes.j.assigned_user_ids) || [];
+    const setAsgnIds = [rbtProf && rbtProf.user_id, bcbaProf && bcbaProf.user_id].filter(Boolean);
+    const putAsgnRes = await b('PUT', `/api/clients/${targetClient.id}/assignments`, { user_ids: setAsgnIds });
+    const bcbaDashP = await b('GET', '/api/dashboard');
+    const rbtDashP = await r('GET', '/api/dashboard');
+    const clientDetailP = await b('GET', `/api/clients/${targetClient.id}`);
+
+    const bcbaKpiProf = bcbaDashP.j && bcbaDashP.j.bcbaKpi && bcbaDashP.j.bcbaKpi.staffProfile;
+    const rbtKpiProf = rbtDashP.j && rbtDashP.j.rbtKpi && rbtDashP.j.rbtKpi.staffProfile;
+    const ownerProdHasComp = Array.isArray(bcbaDashP.j && bcbaDashP.j.owner && bcbaDashP.j.owner.staffProductivity) &&
+      bcbaDashP.j.owner.staffProductivity.every((row) => Boolean(row.complianceStatus));
+
+    // 3. Document Upload (auto-versioned) + Verification Workflow + Compliance CSV & Config
+    const upDoc = await r('POST', `/api/staff/${rbtProf.user_id}/documents`, {
+      doc_type: 'training_certificate',
+      title: '2027 Safety-Care Recertification',
+      file_name: 'SafetyCare_2027.pdf',
+      expiration_date: '2028-06-30',
+      review_note: 'Submitted by RBT'
+    });
+    const verDoc = upDoc.j && upDoc.j.document_id
+      ? await b('PUT', `/api/staff/${rbtProf.user_id}/documents/${upDoc.j.document_id}/verify`, { status: 'active_verified', review_note: 'Certificate checked by BCBA' })
+      : { s: 0 };
+    const compDash = await oProf('GET', '/api/staff/compliance');
+    const compCsv = await oProf('GET', '/api/staff/compliance/export-csv');
+    const compCfgOrig = (compDash.j && compDash.j.config) || { reminder_days: [90, 60, 30], compatibility_rules: {} };
+
+    // 4. Scheduling Board Profile Links & 6-Point Assignment Compatibility (Hard Stop vs Override Audit)
+    const testDateP = '2027-04-12';
+    const hardStopCfg = await oProf('PUT', '/api/staff/compliance/config', {
+      reminder_days: [90, 60, 30],
+      compatibility_rules: { ...compCfgOrig.compatibility_rules, credential_expired: 'hard_stop' }
+    });
+    // Temporarily set rbt2 cert expiration into the past to verify hard stop enforcement + authorized override
+    const origRbt2Exp = rbt2Prof ? rbt2Prof.cert_expiration_date : '';
+    const origRbt2St = rbt2Prof ? rbt2Prof.cert_status : 'active_verified';
+    if (rbt2Prof) {
+      await oProf('PUT', `/api/staff/${rbt2Prof.user_id}/profile`, { cert_status: 'expired', cert_expiration_date: '2024-01-01' });
+    }
+    const blockedHardStop = rbt2Prof ? await oProf('POST', '/api/appointments', {
+      client_id: targetClient.id, user_id: rbt2Prof.user_id, start: `${testDateP}T09:00`, end: `${testDateP}T11:00`, setting: 'Clinic'
+    }) : { s: 0 };
+    const forcedOverride = rbt2Prof ? await oProf('POST', '/api/appointments', {
+      client_id: targetClient.id, user_id: rbt2Prof.user_id, start: `${testDateP}T09:00`, end: `${testDateP}T11:00`, setting: 'Clinic', force_book: true
+    }) : { s: 0 };
+    const apptDetP = forcedOverride.j && forcedOverride.j.id
+      ? await b('GET', `/api/appointments/${forcedOverride.j.id}/details`)
+      : { s: 0 };
+
+    // Cleanup temporary test mutations cleanly
+    if (forcedOverride.j && forcedOverride.j.id) await b('DELETE', `/api/appointments/${forcedOverride.j.id}`);
+    if (rbt2Prof) {
+      await oProf('PUT', `/api/staff/${rbt2Prof.user_id}/profile`, { cert_status: origRbt2St, cert_expiration_date: origRbt2Exp });
+    }
+    await oProf('PUT', '/api/staff/compliance/config', compCfgOrig);
+    if (upDoc.j && upDoc.j.document_id) await oProf('DELETE', `/api/staff/${rbtProf.user_id}/documents/${upDoc.j.document_id}`);
+    if (origAsgnIds.length) await b('PUT', `/api/clients/${targetClient.id}/assignments`, { user_ids: origAsgnIds });
+
+    const stpAppJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    const stpCss = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+    const mig4Path = path.join(__dirname, 'migrations', '004_clinical_staff_profiles.sql');
+    ok(dirRes.s === 200 && profiles.length >= 4 && bcbaProf && rbtProf && rbt2Prof &&
+       bcbaProf.payer_compliance && rbtProf.availability && Array.isArray(rbtProf.availability.days) &&
+       parentBlockedList.s === 403 && parentBlockedComp.s === 403 &&
+       rbtSelfList.s === 200 && (rbtSelfList.j.profiles || []).length === 1 && Number(rbtSelfList.j.profiles[0].user_id) === Number(rbtProf.user_id) &&
+       rbtSelfProf.s === 200 && rbtOtherBlocked.s === 403 && rbtEditBlocked.s === 403 && rbtHrDocBlocked.s === 403 &&
+       putAsgnRes.s === 200 &&
+       bcbaKpiProf && Number(bcbaKpiProf.user_id) === Number(bcbaProf.user_id) &&
+       (bcbaKpiProf.assigned_clients || []).some((c) => Number(c.id) === Number(targetClient.id)) &&
+       rbtKpiProf && Number(rbtKpiProf.user_id) === Number(rbtProf.user_id) &&
+       (rbtKpiProf.assigned_clients || []).some((c) => Number(c.id) === Number(targetClient.id)) &&
+       ownerProdHasComp &&
+       Array.isArray(clientDetailP.j && clientDetailP.j.assigned) && clientDetailP.j.assigned.some((a) => Boolean(a.compliance_status)) &&
+       upDoc.s === 200 && upDoc.j.version >= 2 && upDoc.j.status === 'pending_verification' &&
+       verDoc.s === 200 &&
+       compDash.s === 200 && Array.isArray(compDash.j.alerts) &&
+       compCsv.s === 200 && String(compCsv.j.csv || '').includes('Payer Enrollment') &&
+       hardStopCfg.s === 200 &&
+       blockedHardStop.s === 409 && /hard stop/i.test(String((blockedHardStop.j && blockedHardStop.j.error) || '')) &&
+       forcedOverride.s === 200 && forcedOverride.j.compatibility && Array.isArray(forcedOverride.j.compatibility.checks) && forcedOverride.j.compatibility.checks.length === 6 &&
+       apptDetP.s === 200 && apptDetP.j.assignedStaffProfile && apptDetP.j.compatibility && apptDetP.j.compatibility.checks.length === 6 &&
+       fs.existsSync(mig4Path) &&
+       stpAppJs.includes('async function teamView') &&
+       stpAppJs.includes('renderKpiStaffProfileCard') &&
+       stpAppJs.includes('openClientAssignTeamModal') &&
+       stpAppJs.includes('Staff-to-Client Assignment Compatibility') &&
+       stpCss.includes('.stp-profile-grid') &&
+       stpCss.includes('.appt-compat-box'),
+       'Clinical Staff Profiles, KPI Profile Sync, Client Assignments, Credential Compliance, 6-Point Compatibility & RBAC: Verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

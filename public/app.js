@@ -2185,7 +2185,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261228_03';
+const EBA_CLIENT_BUILD = '20261228_04';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -2697,6 +2697,7 @@ const NAV_ICONS = {
   schedule: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
   notes: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
   supervision: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>`,
+  team: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16.5a3.5 3.5 0 0 1 7 0"/><line x1="14.5" y1="9.5" x2="18.5" y2="9.5"/><line x1="14.5" y1="13.5" x2="18.5" y2="13.5"/></svg>`,
   facility: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg>`,
   presentation: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`
 };
@@ -2714,6 +2715,7 @@ const NAV = {
     ['leads', NAV_ICONS.clients, 'Inbound Pilot CRM', 'Clinic Demos & Pilots'],
     ['dashboard', NAV_ICONS.dashboard, 'Flagship KPI Dashboard', 'Platform Clinical Overview'],
     ['clients', NAV_ICONS.clients, 'Clients Directory', 'Multi-Tenant Records'],
+    ['team', NAV_ICONS.team, 'Clinical Team', 'Staff Profiles & Credentials'],
     ['facility', NAV_ICONS.presentation, 'Clinic & Gym Model', '36-Month Financial Pro-Forma'],
     ['website', NAV_ICONS.presentation, 'Public Marketing Website', 'ROI Calculator & Pilot Intake']
   ],
@@ -2721,6 +2723,7 @@ const NAV = {
     ['dashboard', NAV_ICONS.dashboard, 'KPI Dashboard', 'Business Performance & Revenue'],
     ['licensing', NAV_ICONS.supervision, 'HIPAA Security, BAA & Team', '2FA, Invites, Sessions & Audit'],
     ['clients', NAV_ICONS.clients, 'Clients', 'Profiles, 360 Records & Snapshots'],
+    ['team', NAV_ICONS.team, 'Clinical Team', 'Staff Profiles & Credentials'],
     ['assessments', NAV_ICONS.assessments, 'ABA Assessment Center', 'Report Templates & Smart Planner'],
     ['schedule', NAV_ICONS.schedule, 'Schedule', 'Appointments & Live Sessions'],
     ['notes', NAV_ICONS.notes, 'Session Notes', 'SOAP Notes & Billing Sign-Off'],
@@ -2729,6 +2732,7 @@ const NAV = {
   BCBA: [
     ['dashboard', NAV_ICONS.dashboard, 'KPI Dashboard', 'Clients & Assigned Sessions'],
     ['clients', NAV_ICONS.clients, 'Clients', 'Profiles, 360 Records & Snapshots'],
+    ['team', NAV_ICONS.team, 'Clinical Team', 'Staff Profiles & Credentials'],
     ['assessments', NAV_ICONS.assessments, 'ABA Assessment Center', 'Report Templates & Smart Planner'],
     ['schedule', NAV_ICONS.schedule, 'Schedule', 'Appointments & Live Sessions'],
     ['notes', NAV_ICONS.notes, 'Session Notes', 'Review & Co-Sign Notes'],
@@ -2737,6 +2741,7 @@ const NAV = {
   RBT: [
     ['schedule', NAV_ICONS.schedule, 'My Schedule', 'Appointments, Locations & Start'],
     ['dashboard', NAV_ICONS.dashboard, 'My Daily Dashboard', 'Tasks, Data Quotas & Training'],
+    ['team', NAV_ICONS.team, 'My Profile', 'Credentials & Assignments'],
     ['clients', NAV_ICONS.clients, 'My Clients', 'Goals, Trials & ABC Logs'],
     ['assessments', NAV_ICONS.assessments, 'ABA Assessment Center', 'Definitions & Measurement Plans'],
     ['notes', NAV_ICONS.notes, 'Session Notes', 'Draft Session Notes'],
@@ -2744,6 +2749,7 @@ const NAV = {
   ],
   ADMIN: [
     ['dashboard', NAV_ICONS.dashboard, 'KPI Dashboard', 'Missing Notes, Sessions & Billing'],
+    ['team', NAV_ICONS.team, 'Clinical Team', 'Staff Profiles & Compliance'],
     ['notes', NAV_ICONS.notes, 'Notes & Billing', 'Missing Notes & Ready Claims'],
     ['schedule', NAV_ICONS.schedule, 'Schedule', 'Appointments & Attendance'],
     ['clients', NAV_ICONS.clients, 'Clients', 'Profiles & Insurance Auths'],
@@ -3216,6 +3222,27 @@ function renderOwnerKpi(d) {
     </div>
   </div>
 
+  ${(() => {
+    const cc = o.credentialCompliance || {};
+    const cs = cc.summary || {};
+    const alerts = cc.alerts || [];
+    if (!cs.total) return '';
+    const hasExpired = (cs.expired || 0) > 0;
+    const attention = (cs.expired || 0) + (cs.expiring_soon || 0) + (cs.pending_verification || 0) + (cs.missing || 0);
+    return `
+    <div class="stp-alert-banner ${hasExpired ? 'is-bad' : ''}" style="${attention === 0 ? 'background:#f0fdf4;border-color:#a7f3d0;color:#065f46' : ''}">
+      <div>
+        <b>Clinical Team Credential Compliance:</b>
+        <span>${cs.active_verified || 0} active/verified · ${cs.expiring_soon || 0} expiring soon · ${cs.expired || 0} expired · ${(cs.pending_verification || 0) + (cs.missing || 0)} pending/missing</span>
+        ${alerts.length ? `<div style="font-size:0.78rem;margin-top:3px;opacity:0.9">Next attention: <b>${esc(alerts[0].staff_name)}</b> — ${esc(alerts[0].item_label)} (${esc(alerts[0].status_label)})</div>` : ''}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="sec" style="padding:5px 11px;font-size:0.78rem;min-height:32px" onclick="act.setTeamTab('directory');go('team')">Team Profiles</button>
+        <button type="button" class="${hasExpired ? 'bad' : 'ok'}" style="padding:5px 11px;font-size:0.78rem;min-height:32px" onclick="act.setTeamTab('compliance');go('team')">Compliance Dashboard →</button>
+      </div>
+    </div>`;
+  })()}
+
   <!-- Revenue by Service Code -->
   <div class="card">
     <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
@@ -3299,9 +3326,12 @@ function renderOwnerKpi(d) {
         return `
           <tr>
             <td>
-              <div style="display:flex;align-items:center;gap:10px">
-                <div class="user-avatar" style="width:32px;height:32px;font-size:0.78rem">${getInitials(p.name)}</div>
-                <b>${esc(p.name)}</b>
+              <div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="go('team', ${Number(p.id)})" title="Open ${esc(p.name)}'s Clinical Staff Profile">
+                <div class="stp-avatar ${stpAvatarClass(p.role)}" style="width:32px;height:32px;font-size:0.76rem">${getInitials(p.name)}</div>
+                <div>
+                  <b style="color:#071710">${esc(p.name)}</b>
+                  <div style="margin-top:2px">${stpCompliancePill(p.complianceStatus, p.complianceLabel)}</div>
+                </div>
               </div>
             </td>
             <td><span class="badge ${p.role === 'BCBA' ? 'sen' : 'tan'}">${esc(p.role)}</span></td>
@@ -3324,7 +3354,12 @@ function renderOwnerKpi(d) {
               </div>
               <div class="bar" style="height:6px"><div style="width:${p.utilizationPct}%;background:${isHigh ? 'var(--ok)' : isPacing ? 'var(--accent)' : 'var(--warn)'}"></div></div>
             </td>
-            <td><span class="tag ${isHigh ? 'approved' : 'draft'}">${isHigh ? 'High Yield' : isPacing ? 'On Track' : 'Pacing'}</span></td>
+            <td>
+              <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start">
+                <span class="tag ${isHigh ? 'approved' : 'draft'}">${isHigh ? 'High Yield' : isPacing ? 'On Track' : 'Pacing'}</span>
+                <button type="button" class="stp-link-btn" onclick="go('team', ${Number(p.id)})">Profile →</button>
+              </div>
+            </td>
           </tr>
         `;
       }).join('');
@@ -3681,6 +3716,10 @@ function renderBcbaKpi(d) {
   const prog = bcba.clientProgress || {};
   const beh = bcba.behaviorPatterns || {};
   const sup = d.supervision || {};
+  const selfProf = bcba.staffProfile || null;
+  const teamProfs = (bcba.teamProfiles || []).filter((p) => p.role === 'RBT');
+  const compSum = bcba.complianceSummary || {};
+  const attentionCount = (compSum.expired || 0) + (compSum.expiring_soon || 0) + (compSum.pending_verification || 0) + (compSum.missing || 0);
   lastBcbaClientProfiles = clientProfiles;
 
   return `
@@ -3707,6 +3746,9 @@ function renderBcbaKpi(d) {
       <div class="kpi-metric-foot">${sup.compliant !== false ? 'BACB compliant' : 'Needs supervision hours'} →</div>
     </div>
   </div>
+
+  <!-- BCBA Clinical Profile & Assigned Team Credentials -->
+  ${selfProf ? renderKpiStaffProfileCard(selfProf, { teamProfs, attentionCount }) : ''}
 
   <!-- Client Caseload Directory on BCBA Dashboard -->
   <div class="card">
@@ -3879,6 +3921,9 @@ function renderRbtKpi(d) {
       <div class="kpi-metric-foot">Latest BCBA observation score</div>
     </div>
   </div>
+
+  <!-- RBT Clinical Profile & Assigned Caseload -->
+  ${rbt.staffProfile ? renderKpiStaffProfileCard(rbt.staffProfile) : ''}
 
   <!-- Data Collection & Supervision Progress -->
   <div class="row">
@@ -5787,14 +5832,32 @@ async function clientView(id) {
       </div>
       ${B ? `<button class="ok" onclick="act.saveClient(${c.id})">Save Clinical Vitals</button>` : ''}
     </div>
-    ${assigned.length ? `
-      <div class="card">
-        <h4>Assigned Clinical Team Members:</h4>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${assigned.map((a) => `<span class="badge p">${esc(a.name)}</span>`).join('')}
+    <div class="card">
+      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <div>
+          <h4 style="margin:0 0 2px">Assigned Clinical Team (RBTs &amp; Supervising BCBAs)</h4>
+          <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Assigned clinicians automatically sync with their Clinical Staff Profile and KPI dashboard.</p>
         </div>
+        ${B ? `<button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Manage Team Assignments</button>` : ''}
       </div>
-    ` : ''}`;
+      ${assigned.length ? `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
+          ${assigned.map((a) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #e2e8e4;border-radius:10px;background:#f8faf9">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <div class="stp-avatar ${stpAvatarClass(a.role)}" style="width:34px;height:34px;font-size:0.78rem">${getInitials(a.name)}</div>
+                <div style="min-width:0">
+                  <div style="font-weight:600;font-size:0.86rem;color:#071710;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</div>
+                  <div style="font-size:0.75rem;color:var(--slate-500)">${esc(a.role || 'RBT')}${a.cert_expiration_date ? ` · Exp ${stpFmtDate(a.cert_expiration_date)}` : ''}</div>
+                  <div style="margin-top:3px">${stpCompliancePill(a.compliance_status, a.compliance_label)}</div>
+                </div>
+              </div>
+              ${(me && (me.role !== 'RBT' || Number(me.id) === Number(a.id))) ? `<button type="button" class="stp-link-btn" onclick="go('team', ${Number(a.id)})">Profile →</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div style="font-size:0.84rem;color:var(--slate-500)">No clinicians assigned yet.${B ? ' Select <b>Manage Team Assignments</b> to link an RBT and supervising BCBA.' : ''}</div>`}
+    </div>`;
   }
 
   // Tab: Authorizations & Services
@@ -9465,6 +9528,603 @@ async function notesView() {
     </table>
     </div>
   </div>`;
+}
+
+// ---------- Clinical Staff Profiles, Credential Compliance & KPI Profile Helpers ----------
+let teamActiveTab = 'directory';
+let teamSearchQuery = '';
+let teamRoleFilter = 'ALL';
+let teamStatusFilter = 'all';
+let teamLocationFilter = 'all';
+let teamCredFilter = 'all';
+let teamExpWindowFilter = '0';
+let teamRevealedSecretIds = new Set();
+
+function stpAvatarClass(role) {
+  const r = String(role || '').toUpperCase();
+  if (r === 'BCBA' || r === 'BCABA') return 'is-bcba';
+  if (r === 'OWNER' || r === 'ADMIN' || r === 'SUPER_ADMIN') return 'is-admin';
+  return '';
+}
+
+function stpFmtDate(iso) {
+  const s = String(iso || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '—';
+  const [y, m, d] = s.split('-');
+  return `${m}/${d}/${y}`;
+}
+
+function stpCompliancePill(status, label = '') {
+  const st = String(status || 'active_verified').toLowerCase();
+  const cls = st === 'active_verified' || st === 'enrolled_active' ? 'is-ok'
+    : (st === 'expiring_soon' ? 'is-warn'
+      : (st === 'expired' || st === 'lapsed' || st === 'suspended' ? 'is-bad'
+        : (st === 'pending_verification' || st === 'pending_enrollment' ? 'is-info' : 'is-muted')));
+  const defaultLbl = {
+    active_verified: 'Active / Verified',
+    enrolled_active: 'Enrolled / Active',
+    expiring_soon: 'Expiring Soon',
+    expired: 'Expired',
+    lapsed: 'Lapsed',
+    pending_verification: 'Pending Verification',
+    pending_enrollment: 'Pending Enrollment',
+    missing: 'Missing',
+    not_required: 'Not Required'
+  }[st] || status || 'Active';
+  return `<span class="stp-pill ${cls}">${esc(label || defaultLbl)}</span>`;
+}
+
+function stpEmpPill(empStatus) {
+  const s = String(empStatus || 'Active');
+  const cls = s === 'Active' ? 'is-ok' : (s === 'On Leave' || s === 'Onboarding' ? 'is-warn' : 'is-muted');
+  return `<span class="stp-pill ${cls}">${esc(s)}</span>`;
+}
+
+function renderKpiStaffProfileCard(prof, { teamProfs = [], attentionCount = 0 } = {}) {
+  if (!prof) return '';
+  const clients = prof.assigned_clients || [];
+  const isBcba = prof.role === 'BCBA' || prof.role_template === 'BCBA';
+  const availTxt = (prof.availability && prof.availability.summaryText) || 'Mon–Fri';
+  return `
+  <div class="kpi-prof-card">
+    <div class="flex-between" style="flex-wrap:wrap;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px;min-width:0">
+        <div class="stp-avatar ${stpAvatarClass(prof.role)}">${getInitials(prof.name)}</div>
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3 style="margin:0;font-size:1.02rem;color:#071710">${esc(prof.name)}</h3>
+            ${stpEmpPill(prof.employment_status)}
+            ${stpCompliancePill(prof.compliance_status, prof.compliance_label)}
+          </div>
+          <div style="font-size:0.82rem;color:var(--slate-500);margin-top:2px">
+            ${esc(prof.job_title)} · ID ${esc(prof.staff_code)} · ${esc(prof.work_locations || 'Clinic')}
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem;min-height:34px" onclick="go('team', ${Number(prof.user_id)})">Open My Profile →</button>
+        ${isBcba ? `<button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem;min-height:34px" onclick="act.setTeamTab('compliance');go('team')">Team Compliance${attentionCount > 0 ? ` (${attentionCount})` : ''}</button>` : ''}
+      </div>
+    </div>
+
+    <div class="kpi-prof-grid">
+      <div>
+        <div class="kpi-prof-label">Certification</div>
+        <div class="kpi-prof-val">${esc(prof.credential_type || prof.role)}</div>
+        <div style="font-size:0.74rem;color:var(--slate-500)">Exp: ${prof.cert_expiration_date ? stpFmtDate(prof.cert_expiration_date) : 'On file'}</div>
+      </div>
+      ${isBcba ? `
+      <div>
+        <div class="kpi-prof-label">State License &amp; NPI</div>
+        <div class="kpi-prof-val">${esc(prof.state_license_state ? `${prof.state_license_state} LBA` : 'On file')}${prof.npi_number ? ` · NPI ${esc(prof.npi_number)}` : ''}</div>
+        <div style="font-size:0.74rem;color:var(--slate-500)">Payer: ${esc((prof.payer_compliance && prof.payer_compliance.statusLabel) || prof.payer_enrollment_status)}</div>
+      </div>` : `
+      <div>
+        <div class="kpi-prof-label">Assigned Supervising BCBA</div>
+        <div class="kpi-prof-val">${esc(prof.supervising_bcba ? prof.supervising_bcba.name : 'Not assigned')}</div>
+        <div style="font-size:0.74rem;color:var(--slate-500)">Primary service: CPT ${esc(prof.primary_service_code || '97153')}</div>
+      </div>`}
+      <div>
+        <div class="kpi-prof-label">CPR &amp; Background</div>
+        <div class="kpi-prof-val">${prof.cpr_status === 'active_verified' ? 'CPR Current' : 'CPR Pending'} · ${prof.background_status === 'active_verified' ? 'Cleared' : 'Pending'}</div>
+        <div style="font-size:0.74rem;color:var(--slate-500)">Availability: ${esc(availTxt)}</div>
+      </div>
+      <div>
+        <div class="kpi-prof-label">Assigned Clients (${clients.length})</div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:3px">
+          ${clients.length ? clients.map((c) => `
+            <span class="stp-chip-link" onclick="go('client', ${Number(c.id)})">${esc(c.name)}</span>
+          `).join('') : '<span style="font-size:0.8rem;color:var(--slate-500)">No clients assigned yet</span>'}
+        </div>
+      </div>
+    </div>
+
+    ${isBcba && teamProfs.length ? `
+    <div style="margin-top:12px;padding-top:12px;border-top:1px solid #edf2ef">
+      <div class="flex-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+        <div style="font-size:0.78rem;font-weight:600;color:var(--slate-600)">Supervised Clinical Team (${teamProfs.length} RBT${teamProfs.length === 1 ? '' : 's'})</div>
+        <button type="button" class="stp-link-btn" onclick="act.setTeamTab('directory');go('team')">All team profiles →</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px">
+        ${teamProfs.map((tp) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #e2e8e4;border-radius:9px;background:#f8faf9;cursor:pointer" onclick="go('team', ${Number(tp.user_id)})">
+            <div style="min-width:0">
+              <div style="font-size:0.84rem;font-weight:600;color:#071710;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(tp.name)}</div>
+              <div style="font-size:0.73rem;color:var(--slate-500)">${tp.assigned_clients_count || 0} client${tp.assigned_clients_count === 1 ? '' : 's'}${tp.cert_expiration_date ? ` · Cert exp ${stpFmtDate(tp.cert_expiration_date)}` : ''}</div>
+            </div>
+            ${stpCompliancePill(tp.compliance_status, tp.compliance_status === 'active_verified' ? 'Verified' : tp.compliance_label)}
+          </div>
+        `).join('')}
+      </div>
+    </div>` : ''}
+  </div>`;
+}
+
+async function teamView(targetUserId = '') {
+  const isRbt = me && me.role === 'RBT';
+  const effId = isRbt ? Number(me.id) : (targetUserId ? Number(targetUserId) : 0);
+
+  if (effId) {
+    const res = await api('GET', `/api/staff/${effId}/profile`);
+    const p = res.profile;
+    const bcbas = res.bcbas || [];
+    const docTypes = res.docTypes || {};
+    const tpl = (res.roleTemplates && res.roleTemplates[p.role_template]) || {};
+    const revealSecret = teamRevealedSecretIds.has(Number(p.user_id));
+    const canSeeFullSecret = Boolean(me && (['OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) || Number(me.id) === Number(p.user_id)));
+    const certNumDisplay = !p.has_cert_number
+      ? 'Not recorded'
+      : (revealSecret && canSeeFullSecret ? p.cert_number : `Stored securely (${p.cert_number_masked})`);
+    const docs = p.documents || [];
+    const trainings = p.required_trainings || [];
+    const availDays = (p.availability && p.availability.days) || [];
+    const clients = p.assigned_clients || [];
+    const supMtd = p.supervision_mtd || { directHours: 0, supervisionHours: 0, supPct: 0, compliant: true };
+
+    return `
+    ${!isRbt ? `<div style="margin-bottom:10px"><button type="button" class="sec" style="padding:5px 11px;font-size:0.8rem;min-height:32px" onclick="go('team')">← Back to Clinical Team</button></div>` : ''}
+
+    <div class="card" style="padding:20px 22px">
+      <div class="stp-head" style="margin-bottom:0">
+        <div style="display:flex;align-items:center;gap:14px;min-width:0">
+          <div class="stp-avatar lg ${stpAvatarClass(p.role)}">${getInitials(p.name)}</div>
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h1 style="margin:0;font-size:1.55rem;letter-spacing:-0.025em">${esc(p.name)}</h1>
+              ${stpEmpPill(p.employment_status)}
+              ${stpCompliancePill(p.compliance_status, p.compliance_label)}
+            </div>
+            <div style="font-size:0.88rem;color:var(--slate-600);margin-top:3px">
+              ${esc(p.job_title)} · <b>${esc(p.staff_code)}</b> · ${esc(p.employment_type)} · ${esc(p.work_locations || 'Clinic')}
+            </div>
+            <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">
+              ${esc(p.email)}${p.phone ? ` · ${esc(p.phone)}` : ''}${p.verified_by ? ` · Last verified by ${esc(p.verified_by)}` : ''}
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${p.can_edit ? `<button type="button" class="ok" style="padding:7px 14px;font-size:0.82rem" onclick="act.openEditStaffProfileModal(${Number(p.user_id)})">Edit Profile</button>` : ''}
+          <button type="button" class="sec" style="padding:7px 14px;font-size:0.82rem" onclick="act.openUploadStaffDocModal(${Number(p.user_id)})">+ Add Document</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="stp-profile-grid">
+      <!-- Left Column: Professional Credentials & Documents -->
+      <div>
+        <div class="card">
+          <div class="flex-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+            <h3 style="margin:0">Professional credentials</h3>
+            <span style="font-size:0.78rem;color:var(--slate-500)">Role template: <b>${esc(tpl.label || p.role_template)}</b></span>
+          </div>
+          <div class="stp-kv-list">
+            <div class="stp-kv-head"><span>Field</span><span>Record</span></div>
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Position</div>
+              <div class="stp-kv-val">${esc(p.role_template || p.role)}</div>
+            </div>
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Certification</div>
+              <div class="stp-kv-val">${esc(p.credential_type || '—')}${p.issuing_org ? ` <span style="font-weight:500;color:var(--slate-500)">(${esc(p.issuing_org)})</span>` : ''}</div>
+            </div>
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Certification number</div>
+              <div class="stp-kv-val">
+                <span>${esc(certNumDisplay)}</span>
+                ${p.has_cert_number && canSeeFullSecret ? `<button type="button" class="stp-link-btn" style="margin-left:6px" onclick="act.toggleRevealStaffSecret(${Number(p.user_id)})">${revealSecret ? 'Hide' : 'Reveal'}</button>` : ''}
+              </div>
+            </div>
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Certification expiration</div>
+              <div class="stp-kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>${p.cert_expiration_date ? stpFmtDate(p.cert_expiration_date) : 'N/A'}</span>
+                ${stpCompliancePill((p.compliance_items.find((x) => x.key === 'professional_cert') || {}).status || p.cert_status, (p.compliance_items.find((x) => x.key === 'professional_cert') || {}).statusLabel)}
+              </div>
+            </div>
+            ${(p.role_template === 'BCBA' || p.role_template === 'BCaBA' || p.state_license_number) ? `
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">State license</div>
+              <div class="stp-kv-val">
+                ${p.state_license_number ? `${esc(p.state_license_state || '')} ${esc(revealSecret && canSeeFullSecret ? p.state_license_number : 'Stored securely')}` : 'Not recorded'}
+                ${p.state_license_expiration ? `<span style="font-weight:500;color:var(--slate-500)"> · Exp ${stpFmtDate(p.state_license_expiration)}</span>` : ''}
+              </div>
+            </div>` : ''}
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">NPI number</div>
+              <div class="stp-kv-val">${p.npi_number ? esc(revealSecret && canSeeFullSecret ? p.npi_number : `Stored securely (${p.npi_number.slice(-4)})`) : 'If applicable'}</div>
+            </div>
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Payer enrollment <span style="font-size:0.71rem;color:var(--slate-400);display:block">Separate from BACB cert</span></div>
+              <div class="stp-kv-val">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  ${stpCompliancePill(p.payer_compliance ? p.payer_compliance.status : p.payer_enrollment_status, p.payer_compliance ? p.payer_compliance.statusLabel : '')}
+                  ${p.payer_enrollment_effective_date ? `<span style="font-size:0.75rem;color:var(--slate-500)">Eff. ${stpFmtDate(p.payer_enrollment_effective_date)}</span>` : ''}
+                </div>
+                ${p.payer_notes ? `<div style="font-size:0.75rem;font-weight:500;color:var(--slate-500);margin-top:3px">${esc(p.payer_notes)}</div>` : ''}
+              </div>
+            </div>
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">CPR / First Aid</div>
+              <div class="stp-kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                ${stpCompliancePill((p.compliance_items.find((x) => x.key === 'cpr_first_aid') || {}).status || p.cpr_status, p.cpr_status === 'active_verified' && !((p.compliance_items.find((x) => x.key === 'cpr_first_aid') || {}).status === 'expiring_soon') ? 'Current' : (p.compliance_items.find((x) => x.key === 'cpr_first_aid') || {}).statusLabel)}
+                ${p.cpr_expiration_date ? `<span style="font-size:0.75rem;color:var(--slate-500)">Exp ${stpFmtDate(p.cpr_expiration_date)}</span>` : ''}
+              </div>
+            </div>
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Background clearance</div>
+              <div class="stp-kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                ${stpCompliancePill(p.background_status, p.background_status === 'active_verified' ? 'Verified' : '')}
+                ${p.background_verified_date ? `<span style="font-size:0.75rem;color:var(--slate-500)">${stpFmtDate(p.background_verified_date)}</span>` : ''}
+              </div>
+            </div>
+            ${(p.role_template === 'RBT' || p.role_template === 'BCaBA') ? `
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Competency assessment</div>
+              <div class="stp-kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                ${stpCompliancePill(p.competency_status)}
+                ${p.competency_date ? `<span style="font-size:0.75rem;color:var(--slate-500)">${stpFmtDate(p.competency_date)}</span>` : ''}
+              </div>
+            </div>` : ''}
+            <div class="stp-kv-row">
+              <div class="stp-kv-key">Hire date</div>
+              <div class="stp-kv-val">${stpFmtDate(p.hire_date)}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="flex-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+            <div>
+              <h3 style="margin:0 0 2px">Documents &amp; verification history</h3>
+              <p style="margin:0;font-size:0.8rem;color:var(--slate-500)">Stored separately from client clinical records with version and reviewer tracking.</p>
+            </div>
+            <button type="button" class="sec" style="padding:5px 11px;font-size:0.78rem;min-height:32px" onclick="act.openUploadStaffDocModal(${Number(p.user_id)})">+ Upload</button>
+          </div>
+          ${docs.length ? docs.map((d) => `
+            <div class="stp-doc-row">
+              <div style="min-width:0;flex:1">
+                <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+                  <b style="font-size:0.86rem;color:#071710">${esc(d.title)}</b>
+                  <span style="font-size:0.72rem;color:var(--slate-500)">v${Number(d.version) || 1}</span>
+                  ${stpCompliancePill(d.computed_status || d.status, d.computed_label)}
+                </div>
+                <div style="font-size:0.76rem;color:var(--slate-500);margin-top:2px">
+                  ${esc((docTypes[d.doc_type] && docTypes[d.doc_type].label) || d.doc_type)} · ${esc(d.file_name || 'Record on file')}${d.expiration_date ? ` · Exp ${stpFmtDate(d.expiration_date)}` : ''}
+                </div>
+                <div style="font-size:0.73rem;color:var(--slate-500);margin-top:2px">
+                  ${d.reviewer_name ? `Verified by <b>${esc(d.reviewer_name)}</b> on ${stpFmtDate(d.reviewed_at)}` : `Uploaded by ${esc(d.uploaded_by || 'Staff')} · Awaiting reviewer`}
+                  ${d.review_note ? ` — ${esc(d.review_note)}` : ''}
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                ${d.file_data_url ? `<a class="sec" style="padding:4px 9px;font-size:0.75rem;text-decoration:none;border-radius:7px;border:1px solid var(--slate-200);color:var(--slate-700)" href="${esc(d.file_data_url)}" download="${esc(d.file_name || 'document')}">Download</a>` : ''}
+                ${p.can_verify && d.status !== 'active_verified' ? `<button type="button" class="ok" style="padding:4px 10px;font-size:0.75rem;min-height:30px" onclick="act.verifyStaffDocument(${Number(p.user_id)}, ${Number(d.id)}, 'active_verified')">Verify</button>` : ''}
+                ${p.can_manage_hr_docs ? `<button type="button" class="sec" style="padding:4px 8px;font-size:0.74rem;min-height:30px;color:var(--bad)" onclick="act.deleteStaffDocument(${Number(p.user_id)}, ${Number(d.id)}, '${escJs(d.title)}')">Remove</button>` : ''}
+              </div>
+            </div>
+          `).join('') : `<div style="font-size:0.84rem;color:var(--slate-500);padding:8px 0">No credential or training documents uploaded yet.</div>`}
+        </div>
+      </div>
+
+      <!-- Right Column: Clinical Assignments, Availability, Trainings & Audit -->
+      <div>
+        <div class="card">
+          <h3 style="margin:0 0 12px">Clinical assignments</h3>
+          <ul class="stp-assign-list">
+            ${(p.role_template === 'RBT' || p.role_template === 'BCaBA') ? `
+            <li class="stp-assign-row">
+              <span style="color:var(--slate-600)">Assigned BCBA</span>
+              <span style="text-align:right">
+                ${p.supervising_bcba
+                  ? `${!isRbt ? `<button type="button" class="stp-link-btn" style="font-size:0.86rem !important" onclick="go('team', ${Number(p.supervising_bcba.id)})">${esc(p.supervising_bcba.name)}</button>` : `<b>${esc(p.supervising_bcba.name)}</b>`}
+                     <div style="margin-top:2px">${stpCompliancePill(p.supervising_bcba.compliance_status, p.supervising_bcba.compliance_label)}</div>`
+                  : `<span style="color:var(--warn);font-weight:600">Not assigned</span>`}
+              </span>
+            </li>` : ''}
+            ${(p.role_template === 'BCBA' || p.role === 'BCBA') ? `
+            <li class="stp-assign-row" style="flex-direction:column;gap:6px">
+              <span style="color:var(--slate-600)">Supervised RBTs (${(p.supervisees || []).length})</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${(p.supervisees || []).length ? p.supervisees.map((s) => `
+                  <span class="stp-chip-link" onclick="go('team', ${Number(s.id)})">${esc(s.name)} · ${s.assigned_clients_count || 0} client${s.assigned_clients_count === 1 ? '' : 's'}</span>
+                `).join('') : '<span style="font-size:0.82rem;color:var(--slate-500)">No supervisees linked yet</span>'}
+              </div>
+            </li>` : ''}
+            <li class="stp-assign-row" style="flex-direction:column;gap:6px">
+              <span style="color:var(--slate-600)">Assigned clients (${clients.length}${p.caseload_capacity ? ` / ${p.caseload_capacity} target` : ''})</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${clients.length ? clients.map((c) => `
+                  <span class="stp-chip-link" onclick="go('client', ${Number(c.id)})">${esc(c.name)}</span>
+                `).join('') : '<span style="font-size:0.82rem;color:var(--slate-500)">No clients assigned yet</span>'}
+              </div>
+            </li>
+            <li class="stp-assign-row">
+              <span style="color:var(--slate-600)">Primary service</span>
+              <span style="font-weight:600;color:#071710">${esc(p.primary_service_code || '97153')}${p.approved_service_codes ? ` <span style="font-weight:500;color:var(--slate-500)">(${esc(p.approved_service_codes)})</span>` : ''}</span>
+            </li>
+            <li class="stp-assign-row" style="flex-direction:column;gap:6px">
+              <div class="flex-between" style="width:100%">
+                <span style="color:var(--slate-600)">Supervision requirements</span>
+                ${p.role === 'RBT' ? `<span style="font-weight:700;color:${supMtd.compliant ? '#065f46' : '#b45309'}">${supMtd.supPct}% MTD (${supMtd.supervisionHours}h / ${supMtd.directHours}h)</span>` : ''}
+              </div>
+              <div style="font-size:0.82rem;color:var(--slate-600)">${esc(p.supervision_requirement_note || 'Configured by agency')}</div>
+              ${p.role === 'RBT' ? `<div class="bar" style="height:6px;width:100%"><div style="width:${Math.min(100, Math.round((supMtd.supPct / Math.max(1, p.supervision_requirement_pct || 5)) * 100))}%;background:${supMtd.compliant ? '#059669' : '#d97706'}"></div></div>` : ''}
+            </li>
+            <li class="stp-assign-row" style="flex-direction:column;gap:7px">
+              <div class="flex-between" style="width:100%">
+                <span style="color:var(--slate-600)">Weekly availability (${(p.availability && p.availability.weeklyHours) || 0}h/wk)</span>
+                <button type="button" class="stp-link-btn" onclick="act.setCalView('availability');go('schedule')">Edit in Schedule →</button>
+              </div>
+              <div class="stp-avail-strip">
+                ${availDays.map((d) => `<span class="stp-avail-day ${d.enabled ? 'is-on' : ''}" title="${d.enabled ? `${d.start}–${d.end}` : 'Off'}">${esc(d.label)}${d.enabled ? ` ${d.start.slice(0, 5)}` : ''}</span>`).join('')}
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px">Required trainings</h3>
+          ${trainings.length ? trainings.map((tr) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #edf2ef;font-size:0.83rem">
+              <div>
+                <div style="font-weight:600;color:#071710">${esc(tr.name)}</div>
+                <div style="font-size:0.74rem;color:var(--slate-500)">${tr.completed_date ? `Completed ${stpFmtDate(tr.completed_date)}` : 'Not completed'}${tr.expiration_date ? ` · Due ${stpFmtDate(tr.expiration_date)}` : ''}</div>
+              </div>
+              ${stpCompliancePill(tr.status)}
+            </div>
+          `).join('') : '<div style="font-size:0.83rem;color:var(--slate-500)">No required trainings configured.</div>'}
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 8px">Verification &amp; profile audit trail</h3>
+          ${(p.audit_history && p.audit_history.length) ? p.audit_history.slice(0, 8).map((a) => `
+            <div style="padding:7px 0;border-bottom:1px solid #edf2ef;font-size:0.78rem">
+              <div class="flex-between" style="gap:6px">
+                <b style="color:#071710">${esc(a.action)}</b>
+                <span style="color:var(--slate-500);font-variant-numeric:tabular-nums">${esc(fmtT(a.ts))}</span>
+              </div>
+              <div style="color:var(--slate-600);margin-top:2px">${esc(a.details)}</div>
+              <div style="color:var(--slate-400);font-size:0.72rem">Actor: ${esc(a.user_name || 'System')} (${esc(a.user_role || '')})</div>
+            </div>
+          `).join('') : '<div style="font-size:0.82rem;color:var(--slate-500)">Profile views, edits, document uploads, and verification actions are logged automatically.</div>'}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // Agency Clinical Team Directory & Credential Compliance Dashboard (Owner, BCBA, Admin)
+  const qs = new URLSearchParams();
+  if (teamRoleFilter !== 'ALL') qs.set('role', teamRoleFilter);
+  if (teamStatusFilter !== 'all') qs.set('status', teamStatusFilter);
+  if (teamLocationFilter !== 'all') qs.set('location', teamLocationFilter);
+  if (teamCredFilter !== 'all') qs.set('credential_type', teamCredFilter);
+  if (teamExpWindowFilter !== '0') qs.set('expiring_within', teamExpWindowFilter);
+  if (teamSearchQuery.trim()) qs.set('search', teamSearchQuery.trim());
+  const data = await api('GET', `/api/staff/profiles${qs.toString() ? `?${qs.toString()}` : ''}`);
+  const profiles = data.profiles || [];
+  const compSum = data.complianceSummary || { total: profiles.length, active_verified: 0, expiring_soon: 0, expired: 0, pending_verification: 0, missing: 0 };
+  const alerts = data.complianceAlerts || [];
+  const compCfg = data.complianceConfig || { reminder_days: [90, 60, 30] };
+  const canManageComp = Boolean(data.canManageCompliance);
+  const expiredAlerts = alerts.filter((a) => a.status === 'expired');
+  const expiringAlerts = alerts.filter((a) => a.status === 'expiring_soon');
+
+  return `
+  <div class="stp-head">
+    <div>
+      <h1 style="margin:0 0 3px">Clinical Team &amp; Credential Compliance</h1>
+      <p style="margin:0;font-size:0.86rem;color:var(--slate-500)">Centralized staff profiles, credentials, supervision relationships, availability, and expiration oversight.</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <div class="stp-seg-bar" role="tablist">
+        <button type="button" class="stp-seg-btn ${teamActiveTab === 'directory' ? 'is-active' : ''}" onclick="act.setTeamTab('directory')">Staff Directory (${compSum.total || profiles.length})</button>
+        <button type="button" class="stp-seg-btn ${teamActiveTab === 'compliance' ? 'is-active' : ''}" onclick="act.setTeamTab('compliance')">Credential Compliance${(compSum.expired + compSum.expiring_soon + compSum.pending_verification + compSum.missing) > 0 ? ` (${compSum.expired + compSum.expiring_soon + compSum.pending_verification + compSum.missing})` : ''}</button>
+      </div>
+      ${canManageComp ? `<button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openComplianceSettingsModal()">Reminder &amp; Rule Policy</button>` : ''}
+      <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.exportComplianceCsv()">Export CSV</button>
+    </div>
+  </div>
+
+  ${(expiredAlerts.length || expiringAlerts.length) ? `
+  <div class="stp-alert-banner ${expiredAlerts.length ? 'is-bad' : ''}">
+    <div>
+      <b>${expiredAlerts.length ? `${expiredAlerts.length} Expired Credential Alert${expiredAlerts.length === 1 ? '' : 's'}` : `${expiringAlerts.length} Upcoming Credential Renewal${expiringAlerts.length === 1 ? '' : 's'}`}</b>
+      <span style="margin-left:8px">
+        ${(expiredAlerts.length ? expiredAlerts : expiringAlerts).slice(0, 2).map((a) => `${esc(a.staff_name)}: ${esc(a.item_label)} (${esc(a.status_label)})`).join(' · ')}
+      </span>
+    </div>
+    <button type="button" class="sec" style="padding:4px 10px;font-size:0.78rem;min-height:30px" onclick="act.setTeamTab('compliance')">Review alerts →</button>
+  </div>` : ''}
+
+  <!-- Unified 4-Column Compliance Strip -->
+  <div class="kpi-metric-strip">
+    <div class="kpi-metric-cell is-link" onclick="act.setTeamFilter('status','active_verified')">
+      <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Active / Verified</div>
+      <div class="kpi-metric-val">${compSum.active_verified || 0}</div>
+      <div class="kpi-metric-foot">Current verified credentials</div>
+    </div>
+    <div class="kpi-metric-cell is-link" onclick="act.setTeamFilter('status','expiring_soon')">
+      <div class="kpi-metric-head"><span class="kpi-dot is-warn"></span>Expiring Soon</div>
+      <div class="kpi-metric-val">${compSum.expiring_soon || 0}</div>
+      <div class="kpi-metric-foot">Alerts at ${(compCfg.reminder_days || [90, 60, 30]).join(' / ')} days</div>
+    </div>
+    <div class="kpi-metric-cell is-link" onclick="act.setTeamFilter('status','expired')">
+      <div class="kpi-metric-head"><span class="kpi-dot is-bad"></span>Expired</div>
+      <div class="kpi-metric-val">${compSum.expired || 0}</div>
+      <div class="kpi-metric-foot">Immediate admin follow-up</div>
+    </div>
+    <div class="kpi-metric-cell is-link" onclick="act.setTeamFilter('status','pending_verification')">
+      <div class="kpi-metric-head"><span class="kpi-dot is-sup"></span>Pending / Missing</div>
+      <div class="kpi-metric-val">${(compSum.pending_verification || 0) + (compSum.missing || 0)}</div>
+      <div class="kpi-metric-foot">${compSum.pending_verification || 0} pending · ${compSum.missing || 0} missing</div>
+    </div>
+  </div>
+
+  <!-- Shared Filter Bar -->
+  <div class="stp-filter-bar">
+    <input id="stp_f_search" style="flex:1.6;min-width:190px" placeholder="Search clinician, client, credential, or location..." value="${esc(teamSearchQuery)}" onkeydown="if(event.key==='Enter')act.setTeamFilter('search',this.value)" onchange="act.setTeamFilter('search',this.value)">
+    <select style="flex:0.8;min-width:120px" onchange="act.setTeamFilter('role',this.value)">
+      <option value="ALL" ${teamRoleFilter === 'ALL' ? 'selected' : ''}>All Roles</option>
+      <option value="RBT" ${teamRoleFilter === 'RBT' ? 'selected' : ''}>RBT</option>
+      <option value="BCBA" ${teamRoleFilter === 'BCBA' ? 'selected' : ''}>BCBA</option>
+      <option value="BCaBA" ${teamRoleFilter === 'BCaBA' ? 'selected' : ''}>BCaBA</option>
+      <option value="ADMIN" ${teamRoleFilter === 'ADMIN' ? 'selected' : ''}>Director / Admin</option>
+    </select>
+    <select style="flex:0.9;min-width:140px" onchange="act.setTeamFilter('status',this.value)">
+      <option value="all" ${teamStatusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
+      <option value="active_verified" ${teamStatusFilter === 'active_verified' ? 'selected' : ''}>Active / Verified</option>
+      <option value="expiring_soon" ${teamStatusFilter === 'expiring_soon' ? 'selected' : ''}>Expiring Soon</option>
+      <option value="expired" ${teamStatusFilter === 'expired' ? 'selected' : ''}>Expired</option>
+      <option value="pending_verification" ${teamStatusFilter === 'pending_verification' ? 'selected' : ''}>Pending Verification</option>
+      <option value="missing" ${teamStatusFilter === 'missing' ? 'selected' : ''}>Missing</option>
+    </select>
+    <select style="flex:0.8;min-width:125px" onchange="act.setTeamFilter('location',this.value)">
+      <option value="all" ${teamLocationFilter === 'all' ? 'selected' : ''}>All Locations</option>
+      <option value="clinic" ${teamLocationFilter === 'clinic' ? 'selected' : ''}>Clinic</option>
+      <option value="home" ${teamLocationFilter === 'home' ? 'selected' : ''}>Home</option>
+      <option value="school" ${teamLocationFilter === 'school' ? 'selected' : ''}>School</option>
+    </select>
+    ${teamActiveTab === 'compliance' ? `
+    <select style="flex:0.85;min-width:135px" onchange="act.setTeamFilter('exp',this.value)">
+      <option value="0" ${teamExpWindowFilter === '0' ? 'selected' : ''}>Any Expiration</option>
+      <option value="30" ${teamExpWindowFilter === '30' ? 'selected' : ''}>Expiring ≤ 30 days</option>
+      <option value="60" ${teamExpWindowFilter === '60' ? 'selected' : ''}>Expiring ≤ 60 days</option>
+      <option value="90" ${teamExpWindowFilter === '90' ? 'selected' : ''}>Expiring ≤ 90 days</option>
+    </select>` : ''}
+    ${(teamSearchQuery || teamRoleFilter !== 'ALL' || teamStatusFilter !== 'all' || teamLocationFilter !== 'all' || teamExpWindowFilter !== '0')
+      ? `<button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem;min-height:36px" onclick="act.resetTeamFilters()">Reset</button>`
+      : ''}
+  </div>
+
+  ${teamActiveTab === 'directory' ? `
+    <div class="stp-dir-grid">
+      ${profiles.length ? profiles.map((p) => `
+        <div class="stp-card" onclick="go('team', ${Number(p.user_id)})">
+          <div class="stp-card-top">
+            <div class="stp-avatar ${stpAvatarClass(p.role)}">${getInitials(p.name)}</div>
+            <div style="min-width:0;flex:1">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <b style="font-size:0.98rem;color:#071710;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}</b>
+                ${stpEmpPill(p.employment_status)}
+              </div>
+              <div style="font-size:0.8rem;color:var(--slate-500)">${esc(p.job_title)} · ${esc(p.staff_code)}</div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            ${stpCompliancePill(p.compliance_status, p.compliance_label)}
+            ${p.payer_compliance && p.role_template !== 'ADMIN' ? stpCompliancePill(p.payer_compliance.status, `Payer: ${p.payer_compliance.statusLabel}`) : ''}
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.8rem;padding-top:8px;border-top:1px solid #edf2ef">
+            <div>
+              <div style="color:var(--slate-500);font-size:0.73rem">Certification &amp; Exp</div>
+              <div style="font-weight:600;color:#071710">${esc(p.credential_type || p.role)}${p.cert_expiration_date ? ` · ${stpFmtDate(p.cert_expiration_date)}` : ''}</div>
+            </div>
+            <div>
+              <div style="color:var(--slate-500);font-size:0.73rem">${p.role === 'BCBA' ? 'Supervised RBTs' : 'Supervising BCBA'}</div>
+              <div style="font-weight:600;color:#071710">${p.role === 'BCBA' ? `${(p.supervisees || []).length} RBT${(p.supervisees || []).length === 1 ? '' : 's'}` : esc(p.supervising_bcba ? p.supervising_bcba.name : 'Unassigned')}</div>
+            </div>
+            <div>
+              <div style="color:var(--slate-500);font-size:0.73rem">Assigned Clients (${p.assigned_clients_count || 0})</div>
+              <div style="font-weight:600;color:#071710;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((p.assigned_clients || []).map((c) => c.name).join(', ') || 'None')}</div>
+            </div>
+            <div>
+              <div style="color:var(--slate-500);font-size:0.73rem">Availability &amp; Service</div>
+              <div style="font-weight:600;color:#071710">${esc(p.primary_service_code)} · ${(p.availability && p.availability.weeklyHours) || 0}h/wk</div>
+            </div>
+          </div>
+
+          <div class="flex-between" style="padding-top:8px;border-top:1px solid #edf2ef;font-size:0.78rem;color:var(--slate-500)">
+            <span>${esc(p.work_locations || 'Clinic')} · ${(p.documents || []).length} doc${(p.documents || []).length === 1 ? '' : 's'}</span>
+            <span style="color:var(--primary);font-weight:600">Open profile →</span>
+          </div>
+        </div>
+      `).join('') : `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--slate-500)">No clinical staff profiles match the selected filters.</div>`}
+    </div>
+  ` : `
+    <div class="card">
+      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <div>
+          <h3 style="margin:0 0 2px">Agency Credential &amp; Qualification Matrix</h3>
+          <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Reminder thresholds: <b>${(compCfg.reminder_days || [90, 60, 30]).join(' / ')} days</b> before expiration. Payer credentialing is tracked separately from professional certification.</p>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Clinician</th>
+              <th>Role</th>
+              <th>Professional Cert &amp; Exp</th>
+              <th>CPR / Background</th>
+              <th>Payer Enrollment</th>
+              <th>Overall Status</th>
+              <th>Verified By</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${profiles.length ? profiles.map((p) => {
+              const certIt = (p.compliance_items || []).find((x) => x.key === 'professional_cert') || {};
+              const cprIt = (p.compliance_items || []).find((x) => x.key === 'cpr_first_aid') || {};
+              const pendingDoc = (p.documents || []).find((d) => d.status === 'pending_verification');
+              return `
+              <tr>
+                <td>
+                  <div style="cursor:pointer" onclick="go('team', ${Number(p.user_id)})">
+                    <b>${esc(p.name)}</b>
+                    <div style="font-size:0.74rem;color:var(--slate-500)">${esc(p.work_locations || 'Clinic')}</div>
+                  </div>
+                </td>
+                <td>${esc(p.role_template || p.role)}</td>
+                <td>
+                  <div style="font-weight:600">${esc(p.credential_type || p.role)}</div>
+                  <div style="font-size:0.75rem;color:var(--slate-500)">${p.cert_expiration_date ? `Exp ${stpFmtDate(p.cert_expiration_date)}` : 'No expiry'}${certIt.daysLeft !== null && certIt.daysLeft !== undefined && certIt.daysLeft <= 90 ? ` (${certIt.daysLeft}d)` : ''}</div>
+                </td>
+                <td>
+                  <div>${stpCompliancePill(cprIt.status || p.cpr_status, cprIt.status === 'expiring_soon' ? `CPR ${cprIt.daysLeft}d` : (p.cpr_status === 'active_verified' ? 'CPR OK' : 'CPR Pending'))}</div>
+                  <div style="font-size:0.73rem;color:var(--slate-500);margin-top:2px">BG: ${esc(p.background_status === 'active_verified' ? 'Verified' : (p.background_status === 'pending_verification' ? 'Pending' : (p.background_status === 'expired' ? 'Expired' : 'Missing')))}</div>
+                </td>
+                <td>${stpCompliancePill(p.payer_compliance ? p.payer_compliance.status : p.payer_enrollment_status, p.payer_compliance ? p.payer_compliance.statusLabel : '')}</td>
+                <td>${stpCompliancePill(p.compliance_status, p.compliance_label)}</td>
+                <td style="font-size:0.76rem;color:var(--slate-600)">
+                  ${p.verified_by ? `<div>${esc(p.verified_by)}</div><div style="color:var(--slate-400)">${stpFmtDate(p.verified_at)}</div>` : '<span style="color:var(--slate-400)">Unverified</span>'}
+                </td>
+                <td>
+                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px">
+                    ${pendingDoc && p.can_verify ? `<button type="button" class="ok" style="padding:4px 9px;font-size:0.74rem;min-height:28px;white-space:nowrap" onclick="act.verifyStaffDocument(${Number(p.user_id)}, ${Number(pendingDoc.id)}, 'active_verified')">Verify Doc</button>` : ''}
+                    <button type="button" class="sec" style="padding:4px 10px;font-size:0.74rem;min-height:28px;white-space:nowrap" onclick="go('team', ${Number(p.user_id)})">Profile →</button>
+                  </div>
+                </td>
+              </tr>`;
+            }).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--slate-500);padding:18px">No staff compliance records match the current filters.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `}
+  `;
 }
 
 async function supervisionView() {
@@ -14134,8 +14794,19 @@ function renderModal() {
                   : '<span style="color:var(--slate-500)">Not specified</span>'}
               </div>
               <div><b>Meeting Point:</b> ${ap.meeting_point ? esc(ap.meeting_point) : '<span style="color:var(--slate-500)">Not specified</span>'}</div>
-              <div><b>Assigned Clinician:</b> ${esc((d.assignedStaff && d.assignedStaff.name) || ap.staff || 'Unassigned')} (${esc(ap.role || 'RBT')})</div>
-              <div><b>Supervising BCBA:</b> ${esc((d.supervisingBcba && d.supervisingBcba.name) || ap.bcba_name || 'Not assigned')}</div>
+              <div>
+                <b>Assigned Clinician:</b> ${esc((d.assignedStaff && d.assignedStaff.name) || ap.staff || 'Unassigned')} (${esc(ap.role || 'RBT')}${d.serviceCode ? ` · CPT ${esc(d.serviceCode)}` : ''})
+                ${d.assignedStaffProfile ? `<span style="margin-left:6px">${stpCompliancePill(d.assignedStaffProfile.compliance_status, d.assignedStaffProfile.compliance_label)}</span>` : ''}
+                ${d.assignedStaffProfile && d.assignedStaffProfile.can_view_profile ? `<button type="button" class="stp-link-btn" style="margin-left:4px" onclick="act.closeModal();go('team', ${Number(d.assignedStaffProfile.user_id)})">View Profile →</button>` : ''}
+              </div>
+              <div>
+                <b>Supervising BCBA:</b> ${esc((d.supervisingBcba && d.supervisingBcba.name) || ap.bcba_name || 'Not assigned')}
+                ${d.supervisingBcbaProfile ? `<span style="margin-left:6px">${stpCompliancePill(d.supervisingBcbaProfile.compliance_status, d.supervisingBcbaProfile.compliance_label)}</span>` : ''}
+                ${d.supervisingBcbaProfile && d.supervisingBcbaProfile.can_view_profile ? `<button type="button" class="stp-link-btn" style="margin-left:4px" onclick="act.closeModal();go('team', ${Number(d.supervisingBcbaProfile.user_id)})">View Profile →</button>` : ''}
+              </div>
+              ${d.assignedStaffProfile && d.assignedStaffProfile.role === 'RBT' ? `
+                <div><b>Supervision Requirement:</b> ${esc(d.assignedStaffProfile.supervision_requirement_note || '5% BACB monthly minimum')} · MTD: <b>${d.assignedStaffProfile.supervision_mtd ? `${d.assignedStaffProfile.supervision_mtd.supPct}%` : '—'}</b></div>
+              ` : ''}
               ${c.guardian || c.emergency ? `<div><b>Caregiver / Contact:</b> ${esc(c.guardian || '')}${c.emergency ? ` · ${esc(c.emergency)}` : ''}</div>` : ''}
               ${ap.notes ? `<div><b>Notes:</b> ${esc(ap.notes)}</div>` : ''}
               <div style="font-size:0.74rem;color:var(--slate-500);margin-top:4px">Audit: ${ap.created_by ? `Created by ${esc(ap.created_by)}` : 'System'}${ap.updated_by ? ` · Updated by ${esc(ap.updated_by)}` : ''}</div>
@@ -14156,6 +14827,28 @@ function renderModal() {
             </div>
           </div>
         </div>
+
+        ${d.compatibility ? (() => {
+          const cmp = d.compatibility;
+          const boxCls = cmp.status === 'hard_stop' ? 'is-bad' : (cmp.status === 'warning' ? 'is-warn' : '');
+          const pillStatus = cmp.status === 'hard_stop' ? 'expired' : (cmp.status === 'warning' ? 'expiring_soon' : 'active_verified');
+          return `
+          <div class="appt-compat-box ${boxCls}">
+            <div class="flex-between" style="gap:8px;flex-wrap:wrap">
+              <strong style="font-size:0.84rem;color:#071710">Staff-to-Client Assignment Compatibility</strong>
+              ${stpCompliancePill(pillStatus, cmp.statusLabel)}
+            </div>
+            <div class="appt-compat-grid">
+              ${(cmp.checks || []).map((ck) => `
+                <div class="appt-compat-item">
+                  <span style="font-weight:700;color:${ck.status === 'passed' ? '#065f46' : (ck.status === 'hard_stop' ? '#991b1b' : '#92400e')}">${ck.status === 'passed' ? '✓' : (ck.status === 'hard_stop' ? '✕' : '!')} ${esc(ck.title)}:</span>
+                  <span>${esc(ck.detail)}</span>
+                </div>
+              `).join('')}
+            </div>
+            <div style="font-size:0.7rem;color:var(--slate-500);margin-top:6px">${esc(cmp.disclaimer || '')}</div>
+          </div>`;
+        })() : ''}
 
         ${canManage && ap.role === 'RBT' && st !== 'cancelled' ? (() => {
           const defaultSupBcbaId = ap.bcba_id || (me.role === 'BCBA' ? me.id : (bcbas[0] ? bcbas[0].id : me.id));
@@ -15419,11 +16112,476 @@ function renderModal() {
       </div>
     </div>`;
   }
+  if (activeModal.type === 'edit_staff_profile') {
+    const p = activeModal.profile || {};
+    const bcbas = activeModal.bcbas || [];
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:740px;width:96%">
+        <div class="flex-between" style="padding-bottom:10px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
+          <div>
+            <h2 style="margin:0;font-size:1.25rem">Edit Clinical Staff Profile — ${esc(p.name)}</h2>
+            <div style="font-size:0.8rem;color:var(--slate-500)">${esc(p.email)} · Role: ${esc(p.role)}</div>
+          </div>
+          <button type="button" class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Role Profile Template</label>
+            <select id="m_sp_tpl">
+              ${['RBT', 'BCBA', 'BCaBA', 'ADMIN'].map((k) => `<option value="${k}" ${p.role_template === k ? 'selected' : ''}>${k === 'ADMIN' ? 'Clinical Director / Administrator' : k}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Job Title</label>
+            <input id="m_sp_title" value="${esc(p.job_title || '')}">
+          </div>
+          <div>
+            <label>Employment Status</label>
+            <select id="m_sp_emp_status">
+              ${['Active', 'Onboarding', 'On Leave', 'Inactive'].map((s) => `<option value="${s}" ${p.employment_status === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Employment Type</label>
+            <select id="m_sp_emp_type">
+              ${['Full-Time', 'Part-Time', 'Contractor', 'Per Diem'].map((s) => `<option value="${s}" ${p.employment_type === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Hire Date</label>
+            <input id="m_sp_hire" type="date" value="${esc(p.hire_date || '')}">
+          </div>
+          <div>
+            <label>Work Locations</label>
+            <input id="m_sp_loc" value="${esc(p.work_locations || 'Clinic, Home, School')}" placeholder="Clinic, Home, School">
+          </div>
+          <div>
+            <label>Phone</label>
+            <input id="m_sp_phone" value="${esc(p.phone || '')}" placeholder="(555) 000-0000">
+          </div>
+          <div>
+            <label>Staff ID</label>
+            <input id="m_sp_code" value="${esc(p.staff_code || '')}">
+          </div>
+        </div>
+
+        <h4 style="margin:12px 0 8px">Professional Credentials &amp; State License</h4>
+        <div class="row">
+          <div>
+            <label>Credential Type</label>
+            <input id="m_sp_cred_type" value="${esc(p.credential_type || '')}" placeholder="BACB RBT / BACB BCBA">
+          </div>
+          <div>
+            <label>Issuing Organization</label>
+            <input id="m_sp_issuer" value="${esc(p.issuing_org || 'BACB')}">
+          </div>
+          <div>
+            <label>Certification / License Number</label>
+            <input id="m_sp_cert_num" value="${esc(p.cert_number || '')}" placeholder="Stored securely">
+          </div>
+          <div>
+            <label>Certification Status</label>
+            <select id="m_sp_cert_st">
+              ${[['active_verified', 'Active / Verified'], ['pending_verification', 'Pending Verification'], ['expired', 'Expired'], ['missing', 'Missing']].map(([k, l]) => `<option value="${k}" ${p.cert_status === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Issue Date</label>
+            <input id="m_sp_cert_iss" type="date" value="${esc(p.cert_issue_date || '')}">
+          </div>
+          <div>
+            <label>Expiration Date</label>
+            <input id="m_sp_cert_exp" type="date" value="${esc(p.cert_expiration_date || '')}">
+          </div>
+          <div>
+            <label>State License # (BCBA / BCaBA)</label>
+            <input id="m_sp_state_lic" value="${esc(p.state_license_number || '')}" placeholder="Optional">
+          </div>
+          <div>
+            <label>License State &amp; Expiration</label>
+            <div style="display:flex;gap:6px">
+              <input id="m_sp_state_st" value="${esc(p.state_license_state || '')}" placeholder="IL" style="width:68px">
+              <input id="m_sp_state_exp" type="date" value="${esc(p.state_license_expiration || '')}" style="flex:1">
+            </div>
+          </div>
+        </div>
+
+        <h4 style="margin:12px 0 8px">Qualifications, Payer Identifiers &amp; Supervision</h4>
+        <div class="row">
+          <div>
+            <label>CPR / First Aid Status</label>
+            <select id="m_sp_cpr_st">
+              ${[['active_verified', 'Current / Verified'], ['pending_verification', 'Pending Verification'], ['expired', 'Expired'], ['missing', 'Missing']].map(([k, l]) => `<option value="${k}" ${p.cpr_status === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>CPR Expiration Date</label>
+            <input id="m_sp_cpr_exp" type="date" value="${esc(p.cpr_expiration_date || '')}">
+          </div>
+          <div>
+            <label>Background Clearance</label>
+            <select id="m_sp_bg_st">
+              ${[['active_verified', 'Verified / Clear'], ['pending_verification', 'Pending Verification'], ['expired', 'Expired'], ['missing', 'Missing']].map(([k, l]) => `<option value="${k}" ${p.background_status === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Competency Assessment</label>
+            <select id="m_sp_comp_st">
+              ${[['active_verified', 'Verified'], ['pending_verification', 'Pending Verification'], ['expired', 'Expired'], ['missing', 'Missing']].map(([k, l]) => `<option value="${k}" ${p.competency_status === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>NPI Number (If Applicable)</label>
+            <input id="m_sp_npi" value="${esc(p.npi_number || '')}" placeholder="10-digit NPI">
+          </div>
+          <div>
+            <label>Payer Enrollment Status (Separate from Cert)</label>
+            <select id="m_sp_payer_st">
+              ${[['enrolled_active', 'Enrolled / Active'], ['pending_enrollment', 'Pending Enrollment'], ['not_required', 'Not Required'], ['lapsed', 'Lapsed']].map(([k, l]) => `<option value="${k}" ${p.payer_enrollment_status === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Assigned Supervising BCBA</label>
+            <select id="m_sp_sup_bcba">
+              <option value="">— None / Independent —</option>
+              ${bcbas.filter((b) => Number(b.id) !== Number(p.user_id)).map((b) => `<option value="${b.id}" ${Number(p.supervising_bcba_id) === Number(b.id) ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Primary Service CPT &amp; Approved CPTs</label>
+            <div style="display:flex;gap:6px">
+              <input id="m_sp_pri_cpt" value="${esc(p.primary_service_code || '97153')}" style="width:90px" placeholder="97153">
+              <input id="m_sp_all_cpt" value="${esc(p.approved_service_codes || '97153')}" style="flex:1" placeholder="97153, 97155">
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Supervision Requirement Note</label>
+            <input id="m_sp_sup_note" value="${esc(p.supervision_requirement_note || '')}">
+          </div>
+          <div>
+            <label>Verification Note</label>
+            <input id="m_sp_ver_note" value="${esc(p.verification_note || '')}" placeholder="e.g., Verified on BACB Registry">
+          </div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;margin:10px 0 14px;font-size:0.84rem;font-weight:600;color:#065f46;cursor:pointer">
+          <input id="m_sp_mark_ver" type="checkbox" style="width:16px;height:16px;margin:0">
+          Record verification stamp (saves reviewer name &amp; timestamp to audit log)
+        </label>
+
+        <div class="flex-between" style="padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Cancel</button>
+          <button type="button" class="ok" onclick="act.saveStaffProfile(${Number(p.user_id)})">Save Staff Profile</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'upload_staff_doc') {
+    const uid = Number(activeModal.userId);
+    const docTypes = activeModal.docTypes || {};
+    const canVerify = Boolean(me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
+    const canHr = Boolean(me && ['OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:540px;width:95%">
+        <div class="flex-between" style="padding-bottom:10px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
+          <h2 style="margin:0;font-size:1.2rem">Upload Credential / Training Document</h2>
+          <button type="button" class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+        <label>Document Type</label>
+        <select id="m_sd_type">
+          ${Object.entries(docTypes).filter(([, meta]) => !meta.restricted || canHr).map(([k, meta]) => `<option value="${esc(k)}">${esc(meta.label)}</option>`).join('')}
+        </select>
+        <label>Document Title</label>
+        <input id="m_sd_title" placeholder="e.g., 2027 BACB RBT Renewal Certificate">
+        <div class="row">
+          <div>
+            <label>Issue Date</label>
+            <input id="m_sd_iss" type="date">
+          </div>
+          <div>
+            <label>Expiration Date (if applicable)</label>
+            <input id="m_sd_exp" type="date">
+          </div>
+        </div>
+        <label>Attach File (PDF, PNG, JPEG — max 350 KB, optional)</label>
+        <input id="m_sd_file" type="file" accept=".pdf,image/png,image/jpeg,image/webp,text/plain" onchange="act.handleStaffDocFileSelect(this)">
+        <div id="m_sd_file_status" style="font-size:0.76rem;color:var(--slate-500);margin:-4px 0 8px">Optional — metadata &amp; verification record will save even without an uploaded binary.</div>
+        <label>Verification / Evidence Note</label>
+        <input id="m_sd_note" placeholder="e.g., Checked against BACB Registry / Red Cross eCard">
+        ${canVerify ? `
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0 12px;font-size:0.84rem;font-weight:600;color:#065f46;cursor:pointer">
+          <input id="m_sd_verify" type="checkbox" style="width:16px;height:16px;margin:0">
+          Mark Verified immediately
+        </label>` : ''}
+        <div class="flex-between" style="padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Cancel</button>
+          <button type="button" class="ok" onclick="act.uploadStaffDocument(${uid})">Save Document</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'compliance_settings') {
+    const cfg = activeModal.config || { reminder_days: [90, 60, 30], compatibility_rules: {} };
+    const rules = cfg.compatibility_rules || {};
+    const ruleRows = [
+      ['credential_expired', 'Expired / missing professional credential'],
+      ['qualification_lapsed', 'Lapsed CPR/First Aid or background clearance'],
+      ['payer_not_enrolled', 'Pending or lapsed payer enrollment'],
+      ['missing_supervisor', 'RBT / BCaBA missing supervising BCBA'],
+      ['role_service_mismatch', 'Role does not match scheduled CPT code'],
+      ['auth_exhausted', 'Missing or exhausted client authorization units']
+    ];
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:600px;width:95%">
+        <div class="flex-between" style="padding-bottom:10px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
+          <h2 style="margin:0;font-size:1.2rem">Compliance Reminders &amp; Assignment Compatibility Policy</h2>
+          <button type="button" class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+        <label>Expiration Reminder Thresholds (comma-separated days before expiry)</label>
+        <input id="m_cc_days" value="${esc((cfg.reminder_days || [90, 60, 30]).join(', '))}" placeholder="90, 60, 30">
+        <h4 style="margin:12px 0 6px">Assignment Compatibility Checks (Warning vs Hard Stop)</h4>
+        <p style="margin:0 0 10px;font-size:0.79rem;color:var(--slate-500)">Hard stops block scheduling unless overridden by an authorized administrator (logged to HIPAA audit trail).</p>
+        ${ruleRows.map(([k, lbl]) => `
+          <div class="flex-between" style="padding:7px 0;border-bottom:1px solid #edf2ef;gap:10px">
+            <span style="font-size:0.84rem;color:#071710">${esc(lbl)}</span>
+            <select id="m_cc_rule_${k}" style="width:140px;margin:0;min-height:32px;font-size:0.8rem">
+              <option value="warning" ${(rules[k] || 'warning') === 'warning' ? 'selected' : ''}>Warning</option>
+              <option value="hard_stop" ${rules[k] === 'hard_stop' ? 'selected' : ''}>Hard Stop</option>
+            </select>
+          </div>
+        `).join('')}
+        <div style="font-size:0.74rem;color:var(--slate-500);margin:10px 0 14px">
+          Important: Rules are operational safeguards and must be validated against state law, BACB guidelines, and payer contracts.
+        </div>
+        <div class="flex-between" style="padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Cancel</button>
+          <button type="button" class="ok" onclick="act.saveComplianceSettings()">Save Policy</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (activeModal.type === 'client_assign_team') {
+    const cid = Number(activeModal.clientId);
+    const staff = activeModal.staff || [];
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:580px;width:95%">
+        <div class="flex-between" style="padding-bottom:10px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
+          <div>
+            <h2 style="margin:0;font-size:1.2rem">Assign Clinical Team — ${esc(activeModal.clientName || 'Client')}</h2>
+            <div style="font-size:0.8rem;color:var(--slate-500)">Selected RBTs and BCBAs immediately see this client on their Clinical Profile &amp; KPI dashboard.</div>
+          </div>
+          <button type="button" class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+        <div style="max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+          ${staff.map((s) => `
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #e2e8e4;border-radius:10px;background:#f8faf9;cursor:pointer;margin:0">
+              <div style="display:flex;align-items:center;gap:10px">
+                <input type="checkbox" class="m_cat_chk" value="${Number(s.id)}" ${s.is_assigned ? 'checked' : ''} style="width:17px;height:17px;margin:0">
+                <div>
+                  <div style="font-weight:600;font-size:0.86rem;color:#071710">${esc(s.name)} <span style="font-weight:500;color:var(--slate-500)">(${esc(s.role)})</span></div>
+                  <div style="font-size:0.75rem;color:var(--slate-500)">${esc(s.credential_type || s.role)} · ${s.assigned_clients_count || 0} client${s.assigned_clients_count === 1 ? '' : 's'}${s.cert_expiration_date ? ` · Exp ${stpFmtDate(s.cert_expiration_date)}` : ''}</div>
+                </div>
+              </div>
+              ${stpCompliancePill(s.compliance_status, s.compliance_label)}
+            </label>
+          `).join('')}
+        </div>
+        <div class="flex-between" style="padding-top:10px;border-top:1px solid var(--slate-200)">
+          <button type="button" class="sec" onclick="act.closeModal()">Cancel</button>
+          <button type="button" class="ok" onclick="act.saveClientAssignTeam(${cid})">Save Team Assignments</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   return '';
 }
 
 // ---------- Actions ----------
 const act = {
+  setTeamTab: (tab) => {
+    teamActiveTab = tab === 'compliance' ? 'compliance' : 'directory';
+    render();
+  },
+  setTeamFilter: (field, value) => {
+    if (field === 'search') teamSearchQuery = String(value || '');
+    else if (field === 'role') teamRoleFilter = String(value || 'ALL');
+    else if (field === 'status') teamStatusFilter = String(value || 'all');
+    else if (field === 'location') teamLocationFilter = String(value || 'all');
+    else if (field === 'cred') teamCredFilter = String(value || 'all');
+    else if (field === 'exp') teamExpWindowFilter = String(value || '0');
+    render();
+  },
+  resetTeamFilters: () => {
+    teamSearchQuery = '';
+    teamRoleFilter = 'ALL';
+    teamStatusFilter = 'all';
+    teamLocationFilter = 'all';
+    teamCredFilter = 'all';
+    teamExpWindowFilter = '0';
+    render();
+  },
+  toggleRevealStaffSecret: (userId) => {
+    const uid = Number(userId);
+    if (teamRevealedSecretIds.has(uid)) teamRevealedSecretIds.delete(uid);
+    else teamRevealedSecretIds.add(uid);
+    render();
+  },
+  openEditStaffProfileModal: safe(async (userId) => {
+    const res = await api('GET', `/api/staff/${Number(userId)}/profile`);
+    activeModal = { type: 'edit_staff_profile', profile: res.profile, bcbas: res.bcbas || [] };
+    render();
+  }),
+  saveStaffProfile: safe(async (userId) => {
+    const payload = {
+      role_template: val('m_sp_tpl'),
+      job_title: val('m_sp_title'),
+      employment_status: val('m_sp_emp_status'),
+      employment_type: val('m_sp_emp_type'),
+      hire_date: val('m_sp_hire'),
+      work_locations: val('m_sp_loc'),
+      phone: val('m_sp_phone'),
+      staff_code: val('m_sp_code'),
+      credential_type: val('m_sp_cred_type'),
+      issuing_org: val('m_sp_issuer'),
+      cert_number: val('m_sp_cert_num'),
+      cert_status: val('m_sp_cert_st'),
+      cert_issue_date: val('m_sp_cert_iss'),
+      cert_expiration_date: val('m_sp_cert_exp'),
+      state_license_number: val('m_sp_state_lic'),
+      state_license_state: val('m_sp_state_st'),
+      state_license_expiration: val('m_sp_state_exp'),
+      cpr_status: val('m_sp_cpr_st'),
+      cpr_expiration_date: val('m_sp_cpr_exp'),
+      background_status: val('m_sp_bg_st'),
+      competency_status: val('m_sp_comp_st'),
+      npi_number: val('m_sp_npi'),
+      payer_enrollment_status: val('m_sp_payer_st'),
+      supervising_bcba_id: val('m_sp_sup_bcba') ? Number(val('m_sp_sup_bcba')) : null,
+      primary_service_code: val('m_sp_pri_cpt'),
+      approved_service_codes: val('m_sp_all_cpt'),
+      supervision_requirement_note: val('m_sp_sup_note'),
+      verification_note: val('m_sp_ver_note'),
+      mark_verified: Boolean(document.getElementById('m_sp_mark_ver') && document.getElementById('m_sp_mark_ver').checked)
+    };
+    await api('PUT', `/api/staff/${Number(userId)}/profile`, payload);
+    activeModal = null;
+    calShowScheduleToast('Clinical Staff Profile updated.');
+    render();
+  }),
+  openUploadStaffDocModal: safe(async (userId) => {
+    const res = await api('GET', `/api/staff/${Number(userId)}/profile`);
+    activeModal = { type: 'upload_staff_doc', userId: Number(userId), docTypes: res.docTypes || {}, pendingFile: null };
+    render();
+  }),
+  handleStaffDocFileSelect: (inputEl) => {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    const stEl = document.getElementById('m_sd_file_status');
+    if (!file) {
+      if (activeModal) activeModal.pendingFile = null;
+      return;
+    }
+    if (file.size > 350 * 1024) {
+      if (stEl) stEl.textContent = 'File exceeds 350 KB limit — please choose a smaller PDF or image.';
+      if (activeModal) activeModal.pendingFile = null;
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (activeModal && activeModal.type === 'upload_staff_doc') {
+        activeModal.pendingFile = { name: file.name, type: file.type || 'application/pdf', dataUrl: String(reader.result || '') };
+      }
+      if (stEl) stEl.textContent = `Ready to upload: ${file.name} (${Math.round(file.size / 1024)} KB)`;
+    };
+    reader.readAsDataURL(file);
+  },
+  uploadStaffDocument: safe(async (userId) => {
+    const pf = (activeModal && activeModal.pendingFile) || null;
+    const payload = {
+      doc_type: val('m_sd_type'),
+      title: val('m_sd_title') || undefined,
+      issue_date: val('m_sd_iss'),
+      expiration_date: val('m_sd_exp'),
+      file_name: pf ? pf.name : `${val('m_sd_type') || 'credential'}.pdf`,
+      mime_type: pf ? pf.type : 'application/pdf',
+      file_data_url: pf ? pf.dataUrl : '',
+      review_note: val('m_sd_note'),
+      mark_verified: Boolean(document.getElementById('m_sd_verify') && document.getElementById('m_sd_verify').checked)
+    };
+    await api('POST', `/api/staff/${Number(userId)}/documents`, payload);
+    activeModal = null;
+    calShowScheduleToast('Document saved to Clinical Staff Profile.');
+    render();
+  }),
+  verifyStaffDocument: safe(async (userId, docId, status = 'active_verified') => {
+    const note = prompt('Optional verification note (evidence reviewed):', 'Verified against issuing registry / certificate');
+    if (note === null) return;
+    await api('PUT', `/api/staff/${Number(userId)}/documents/${Number(docId)}/verify`, { status, review_note: note });
+    calShowScheduleToast('Credential document verified and logged.');
+    render();
+  }),
+  deleteStaffDocument: safe(async (userId, docId, title = 'document') => {
+    if (!confirm(`Remove "${title}" from this staff profile?`)) return;
+    await api('DELETE', `/api/staff/${Number(userId)}/documents/${Number(docId)}`);
+    calShowScheduleToast('Document removed.');
+    render();
+  }),
+  openComplianceSettingsModal: safe(async () => {
+    const dash = await api('GET', '/api/staff/compliance');
+    activeModal = { type: 'compliance_settings', config: dash.config || { reminder_days: [90, 60, 30], compatibility_rules: {} } };
+    render();
+  }),
+  saveComplianceSettings: safe(async () => {
+    const days = String(val('m_cc_days') || '90, 60, 30')
+      .split(',')
+      .map((s) => Math.round(Number(s.trim())))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const ruleKeys = ['credential_expired', 'qualification_lapsed', 'payer_not_enrolled', 'missing_supervisor', 'role_service_mismatch', 'auth_exhausted'];
+    const compatibility_rules = {};
+    ruleKeys.forEach((k) => {
+      const el = document.getElementById(`m_cc_rule_${k}`);
+      if (el) compatibility_rules[k] = el.value;
+    });
+    await api('PUT', '/api/staff/compliance/config', { reminder_days: days.length ? days : [90, 60, 30], compatibility_rules });
+    activeModal = null;
+    calShowScheduleToast('Credential compliance & compatibility policy saved.');
+    render();
+  }),
+  exportComplianceCsv: safe(async () => {
+    const res = await api('GET', '/api/staff/compliance/export-csv');
+    const blob = new Blob([res.csv || ''], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = res.filename || 'Clinical_Staff_Credential_Compliance.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    calShowScheduleToast(`Exported ${res.rowCount || 0} staff compliance records.`);
+  }),
+  openClientAssignTeamModal: safe(async (clientId, clientName = '') => {
+    const res = await api('GET', `/api/clients/${Number(clientId)}/assignments`);
+    activeModal = { type: 'client_assign_team', clientId: Number(clientId), clientName: clientName || res.client_name, staff: res.staff || [] };
+    render();
+  }),
+  saveClientAssignTeam: safe(async (clientId) => {
+    const checked = Array.from(document.querySelectorAll('.m_cat_chk:checked')).map((el) => Number(el.value)).filter(Boolean);
+    await api('PUT', `/api/clients/${Number(clientId)}/assignments`, { user_ids: checked });
+    activeModal = null;
+    calShowScheduleToast('Clinical team assignments saved — synced to clinician profiles & KPIs.');
+    render();
+  }),
   toggleMobileNav: () => {
     mobileNavOpen = !mobileNavOpen;
     render();
@@ -20496,6 +21654,7 @@ async function render() {
     if (route === 'dashboard') html = await dashboardView();
     else if (route === 'clients') html = await clientsView();
     else if (route === 'client') html = await clientView(id);
+    else if (route === 'team') html = await teamView(id);
     else if (route === 'assessments') html = await assessmentCenterView(id);
     else if (route === 'schedule') html = await scheduleView();
     else if (route === 'session') html = await sessionView(id);

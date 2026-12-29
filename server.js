@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS client_assessments(id INTEGER PRIMARY KEY, client_id 
 CREATE TABLE IF NOT EXISTS assessment_findings(id INTEGER PRIMARY KEY, client_id INTEGER, assessment_id INTEGER, assessment_name TEXT, domain TEXT, finding_text TEXT, result_value TEXT DEFAULT '', evidence_source TEXT DEFAULT '', context TEXT DEFAULT '', strengths TEXT DEFAULT '', support_needs TEXT DEFAULT '', missing_info_flag TEXT DEFAULT '', priority_status TEXT DEFAULT 'priority_goal', entered_by TEXT DEFAULT '', created_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS smart_goal_drafts(id INTEGER PRIMARY KEY, client_id INTEGER, finding_id INTEGER, goal_type TEXT DEFAULT 'skill_acquisition', raw_goal_text TEXT DEFAULT '', refined_goal_text TEXT DEFAULT '', domain TEXT DEFAULT 'Skill Acquisition', operational_definition TEXT DEFAULT '', onset_criteria TEXT DEFAULT '', offset_criteria TEXT DEFAULT '', episode_rule TEXT DEFAULT '', examples TEXT DEFAULT '', non_examples TEXT DEFAULT '', exclusions TEXT DEFAULT '', primary_measurement TEXT DEFAULT 'trial_by_trial', secondary_measurement TEXT DEFAULT '', measurement_rationale TEXT DEFAULT '', data_fields_json TEXT DEFAULT '[]', sample_rows_json TEXT DEFAULT '[]', clarity_json TEXT DEFAULT '{}', baseline_data TEXT DEFAULT '', mastery_criteria TEXT DEFAULT '', status TEXT DEFAULT 'draft', created_by TEXT DEFAULT '', approved_by TEXT DEFAULT '', approved_at TEXT DEFAULT '', activated_entity_type TEXT DEFAULT '', activated_entity_id INTEGER, created_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS reauth_reports(id INTEGER PRIMARY KEY, client_id INTEGER, clinic_id INTEGER DEFAULT 1, report_type TEXT DEFAULT 'reassessment_update', title TEXT DEFAULT '', report_date TEXT DEFAULT '', period_start TEXT DEFAULT '', period_end TEXT DEFAULT '', next_review_date TEXT DEFAULT '', assessment_tool TEXT DEFAULT 'ABLLS-R', status TEXT DEFAULT 'draft', bcba_signed_by TEXT DEFAULT '', bcba_signed_at TEXT DEFAULT '', submitted_at TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT '', updated_at TEXT DEFAULT '', version INTEGER DEFAULT 1, data_json TEXT DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS staff_profiles(id INTEGER PRIMARY KEY, user_id INTEGER UNIQUE, clinic_id INTEGER DEFAULT 1, staff_code TEXT DEFAULT '', job_title TEXT DEFAULT '', role_template TEXT DEFAULT 'RBT', phone TEXT DEFAULT '', employment_status TEXT DEFAULT 'Active', employment_type TEXT DEFAULT 'Full-Time', hire_date TEXT DEFAULT '', work_locations TEXT DEFAULT 'Clinic, Home, School', credential_type TEXT DEFAULT 'BACB RBT', issuing_org TEXT DEFAULT 'BACB', cert_number TEXT DEFAULT '', cert_status TEXT DEFAULT 'pending_verification', cert_issue_date TEXT DEFAULT '', cert_expiration_date TEXT DEFAULT '', state_license_number TEXT DEFAULT '', state_license_state TEXT DEFAULT '', state_license_expiration TEXT DEFAULT '', cpr_status TEXT DEFAULT 'pending_verification', cpr_expiration_date TEXT DEFAULT '', background_status TEXT DEFAULT 'pending_verification', background_verified_date TEXT DEFAULT '', competency_status TEXT DEFAULT 'pending_verification', competency_date TEXT DEFAULT '', required_trainings_json TEXT DEFAULT '[]', npi_number TEXT DEFAULT '', payer_enrollment_status TEXT DEFAULT 'not_required', payer_enrollment_effective_date TEXT DEFAULT '', payer_notes TEXT DEFAULT '', supervising_bcba_id INTEGER, primary_service_code TEXT DEFAULT '97153', approved_service_codes TEXT DEFAULT '97153', supervision_requirement_pct INTEGER DEFAULT 5, supervision_requirement_note TEXT DEFAULT 'Configured by agency (5% BACB monthly minimum)', caseload_capacity INTEGER DEFAULT 4, verified_by TEXT DEFAULT '', verified_at TEXT DEFAULT '', verification_note TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS staff_documents(id INTEGER PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, doc_type TEXT DEFAULT 'rbt_certification', title TEXT DEFAULT '', file_name TEXT DEFAULT '', mime_type TEXT DEFAULT '', file_data_url TEXT DEFAULT '', version INTEGER DEFAULT 1, status TEXT DEFAULT 'pending_verification', issue_date TEXT DEFAULT '', expiration_date TEXT DEFAULT '', uploaded_by TEXT DEFAULT '', uploaded_at TEXT DEFAULT '', reviewer_name TEXT DEFAULT '', reviewed_at TEXT DEFAULT '', review_note TEXT DEFAULT '');
 `);
 try { db.exec("ALTER TABLE users ADD COLUMN firebase_uid TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
@@ -1377,6 +1379,14 @@ function stripSuperAdminFromClientSnapshot(snapshot) {
       cleanTables.reauth_reports = rows.filter((r) => r && (Number(r.clinic_id) || 1) === 1);
       return;
     }
+    if (tName === 'staff_profiles') {
+      cleanTables.staff_profiles = rows.filter((r) => r && (Number(r.clinic_id) || 1) === 1);
+      return;
+    }
+    if (tName === 'staff_documents') {
+      cleanTables.staff_documents = rows.filter((r) => r && (Number(r.clinic_id) || 1) === 1);
+      return;
+    }
     cleanTables[tName] = rows;
   });
   return signVaultPayload({ ...snapshot, tables: cleanTables });
@@ -1389,6 +1399,961 @@ if (!get('SELECT COUNT(*) c FROM users').c) {
   }
 }
 enforceSuperAdminPolicy();
+
+// ---------- Clinical Staff Profiles, Credential Compliance & Assignment Compatibility Engine ----------
+const DEFAULT_COMPLIANCE_CONFIG = {
+  reminder_days: [90, 60, 30],
+  compatibility_rules: {
+    credential_expired: 'warning',
+    qualification_lapsed: 'warning',
+    payer_not_enrolled: 'warning',
+    missing_supervisor: 'warning',
+    role_service_mismatch: 'warning',
+    auth_exhausted: 'warning'
+  }
+};
+
+const STAFF_DOC_TYPES = {
+  rbt_certification: { label: 'RBT Certification', category: 'credential', restricted: false },
+  bcba_certification: { label: 'BCBA / BCaBA Certification', category: 'credential', restricted: false },
+  state_license: { label: 'State License', category: 'credential', restricted: false },
+  cpr_first_aid: { label: 'CPR / First Aid Certification', category: 'qualification', restricted: false },
+  background_clearance: { label: 'Background Clearance Documentation', category: 'qualification', restricted: false },
+  competency_assessment: { label: 'Competency Assessment', category: 'qualification', restricted: false },
+  training_certificate: { label: 'Training Certificate', category: 'training', restricted: false },
+  payer_credentialing: { label: 'Payer Enrollment / Credentialing Letter', category: 'payer', restricted: false },
+  employment_document: { label: 'Employment Document', category: 'hr', restricted: true }
+};
+
+const STAFF_ROLE_TEMPLATES = {
+  RBT: {
+    label: 'RBT',
+    job_title: 'Registered Behavior Technician',
+    credential_type: 'BACB RBT',
+    issuing_org: 'BACB',
+    primary_service_code: '97153',
+    approved_service_codes: '97153',
+    supervision_requirement_pct: 5,
+    supervision_requirement_note: 'Configured by agency (5% BACB monthly minimum)',
+    caseload_capacity: 4,
+    requires_supervisor: true,
+    requires_state_license: false,
+    requires_npi: false
+  },
+  BCBA: {
+    label: 'BCBA',
+    job_title: 'Board Certified Behavior Analyst',
+    credential_type: 'BACB BCBA',
+    issuing_org: 'BACB',
+    primary_service_code: '97155',
+    approved_service_codes: '97151, 97155, 97156',
+    supervision_requirement_pct: 0,
+    supervision_requirement_note: 'Clinical Supervisor (provides BACB 5% oversight)',
+    caseload_capacity: 12,
+    requires_supervisor: false,
+    requires_state_license: true,
+    requires_npi: true
+  },
+  BCaBA: {
+    label: 'BCaBA',
+    job_title: 'Board Certified Assistant Behavior Analyst',
+    credential_type: 'BACB BCaBA',
+    issuing_org: 'BACB',
+    primary_service_code: '97155',
+    approved_service_codes: '97153, 97155',
+    supervision_requirement_pct: 5,
+    supervision_requirement_note: 'Requires ongoing BCBA supervision per BACB guidelines',
+    caseload_capacity: 8,
+    requires_supervisor: true,
+    requires_state_license: true,
+    requires_npi: true
+  },
+  ADMIN: {
+    label: 'Clinical Director / Administrator',
+    job_title: 'Clinical Operations Administrator',
+    credential_type: 'Clinical Director / Admin',
+    issuing_org: 'Agency Governance',
+    primary_service_code: 'Admin',
+    approved_service_codes: 'Clinical Governance, Scheduling, Compliance',
+    supervision_requirement_pct: 0,
+    supervision_requirement_note: 'Administrative / clinical governance oversight',
+    caseload_capacity: 0,
+    requires_supervisor: false,
+    requires_state_license: false,
+    requires_npi: false
+  }
+};
+
+function getComplianceConfig(clinicId = 1) {
+  const cid = Math.max(1, Number(clinicId) || 1);
+  const key = `compliance_config_c${cid}`;
+  const row = get('SELECT * FROM meta WHERE key=?', key);
+  const raw = row ? (parse(row.value_json) || {}) : {};
+  const reminderDays = Array.isArray(raw.reminder_days) && raw.reminder_days.length
+    ? [...new Set(raw.reminder_days.map((d) => Math.max(1, Math.min(365, Math.round(Number(d) || 0)))).filter(Boolean))].sort((a, b) => b - a)
+    : [...DEFAULT_COMPLIANCE_CONFIG.reminder_days];
+  const rules = { ...DEFAULT_COMPLIANCE_CONFIG.compatibility_rules };
+  if (raw.compatibility_rules && typeof raw.compatibility_rules === 'object') {
+    Object.keys(rules).forEach((k) => {
+      const v = String(raw.compatibility_rules[k] || '').toLowerCase();
+      if (v === 'hard_stop' || v === 'warning') rules[k] = v;
+    });
+  }
+  return {
+    clinic_id: cid,
+    reminder_days: reminderDays,
+    compatibility_rules: rules,
+    updated_at: raw.updated_at || '',
+    updated_by: raw.updated_by || ''
+  };
+}
+
+function saveComplianceConfig(cfg, clinicId = 1, actorName = '') {
+  const cid = Math.max(1, Number(clinicId) || 1);
+  const key = `compliance_config_c${cid}`;
+  const nowIso = new Date().toISOString();
+  const payload = {
+    reminder_days: Array.isArray(cfg.reminder_days) && cfg.reminder_days.length
+      ? [...new Set(cfg.reminder_days.map((d) => Math.max(1, Math.min(365, Math.round(Number(d) || 0)))).filter(Boolean))].sort((a, b) => b - a)
+      : [90, 60, 30],
+    compatibility_rules: { ...DEFAULT_COMPLIANCE_CONFIG.compatibility_rules, ...(cfg.compatibility_rules || {}) },
+    updated_at: nowIso,
+    updated_by: actorName || cfg.updated_by || ''
+  };
+  const ex = get('SELECT id FROM meta WHERE key=?', key);
+  if (ex) {
+    run('UPDATE meta SET value_json=?, updated_at=? WHERE key=?', JSON.stringify(payload), nowIso, key);
+  } else {
+    run('INSERT INTO meta(key, value_json, updated_at) VALUES(?,?,?)', key, JSON.stringify(payload), nowIso);
+  }
+  return getComplianceConfig(cid);
+}
+
+function maskSensitiveCode(val, allowFull = false) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (allowFull) return s;
+  if (s.length <= 4) return '••••';
+  return `••••-${s.slice(-4)}`;
+}
+
+function daysUntilIsoDate(isoDate, asOfIso = '') {
+  const target = String(isoDate || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(target)) return null;
+  const ref = /^\d{4}-\d{2}-\d{2}$/.test(String(asOfIso || '').slice(0, 10))
+    ? String(asOfIso).slice(0, 10)
+    : getLocalDate();
+  const tMs = new Date(`${target}T00:00:00Z`).getTime();
+  const rMs = new Date(`${ref}T00:00:00Z`).getTime();
+  if (!Number.isFinite(tMs) || !Number.isFinite(rMs)) return null;
+  return Math.round((tMs - rMs) / 86400000);
+}
+
+function staffDateOffsetIso(daysOffset) {
+  return getLocalDate(new Date(Date.now() + Number(daysOffset || 0) * 86400000));
+}
+
+function defaultRoleTemplateForUser(userRow) {
+  const role = String((userRow && userRow.role) || 'RBT').toUpperCase();
+  if (role === 'BCBA') return 'BCBA';
+  if (role === 'RBT') return 'RBT';
+  if (role === 'BCABA') return 'BCaBA';
+  return 'ADMIN';
+}
+
+function getOrCreateStaffProfileRow(userRow) {
+  if (!userRow || !userRow.id) return null;
+  const existing = get('SELECT * FROM staff_profiles WHERE user_id=?', Number(userRow.id));
+  if (existing) return existing;
+  const tplKey = defaultRoleTemplateForUser(userRow);
+  const tpl = STAFF_ROLE_TEMPLATES[tplKey] || STAFF_ROLE_TEMPLATES.RBT;
+  const uClinic = Number(userRow.clinic_id) || 1;
+  const clinicBcba = all('SELECT id,role,clinic_id FROM users').find((u) =>
+    (Number(u.clinic_id) || 1) === uClinic && u.role === 'BCBA' && Number(u.id) !== Number(userRow.id)
+  );
+  const nowIso = new Date().toISOString();
+  const hireDate = String(userRow.created_at || nowIso).slice(0, 10);
+  const code = `STF-${String(userRow.id).padStart(3, '0')}`;
+  const isOwner = String(userRow.role || '').toUpperCase() === 'OWNER';
+  const jobTitle = isOwner ? 'Clinical Director / Practice Owner' : tpl.job_title;
+  run(
+    `INSERT INTO staff_profiles(
+      user_id, clinic_id, staff_code, job_title, role_template, phone,
+      employment_status, employment_type, hire_date, work_locations,
+      credential_type, issuing_org, cert_number, cert_status, cert_issue_date, cert_expiration_date,
+      state_license_number, state_license_state, state_license_expiration,
+      cpr_status, cpr_expiration_date, background_status, background_verified_date,
+      competency_status, competency_date, required_trainings_json,
+      npi_number, payer_enrollment_status, payer_enrollment_effective_date, payer_notes,
+      supervising_bcba_id, primary_service_code, approved_service_codes,
+      supervision_requirement_pct, supervision_requirement_note, caseload_capacity,
+      verified_by, verified_at, verification_note, updated_by, updated_at
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    Number(userRow.id), uClinic, code, jobTitle, tplKey, '',
+    'Active', 'Full-Time', hireDate, 'Clinic, Home, School',
+    tpl.credential_type, tpl.issuing_org, '', 'pending_verification', '', '',
+    '', '', '',
+    'pending_verification', '', 'pending_verification', '',
+    'pending_verification', '', JSON.stringify([
+      { name: 'HIPAA Privacy & Security Annual Training', status: 'active_verified', completed_date: hireDate, expiration_date: staffDateOffsetIso(300) },
+      { name: 'Crisis De-Escalation & Safety Care', status: 'pending_verification', completed_date: '', expiration_date: '' }
+    ]),
+    '', tplKey === 'ADMIN' ? 'not_required' : 'pending_enrollment', '', '',
+    tpl.requires_supervisor && clinicBcba ? Number(clinicBcba.id) : null,
+    tpl.primary_service_code, tpl.approved_service_codes,
+    tpl.supervision_requirement_pct, tpl.supervision_requirement_note, tpl.caseload_capacity,
+    '', '', '', 'System', nowIso
+  );
+  return get('SELECT * FROM staff_profiles WHERE user_id=?', Number(userRow.id));
+}
+
+function ensureStaffProfilesSeeded() {
+  const staffUsers = all('SELECT * FROM users').filter((u) => ['RBT', 'BCBA', 'OWNER', 'ADMIN'].includes(String(u.role || '').toUpperCase()));
+  if (!staffUsers.length) return;
+  const primaryBcba = staffUsers.find((u) => u.email === 'bcba@eba.test') || staffUsers.find((u) => u.role === 'BCBA');
+  const nowIso = new Date().toISOString();
+  const todayIso = getLocalDate();
+
+  staffUsers.forEach((usr) => {
+    const existing = get('SELECT * FROM staff_profiles WHERE user_id=?', Number(usr.id));
+    if (existing) return;
+    const em = String(usr.email || '').toLowerCase();
+    const uClinic = Number(usr.clinic_id) || 1;
+
+    if (em === 'bcba@eba.test') {
+      run(
+        `INSERT INTO staff_profiles(
+          user_id, clinic_id, staff_code, job_title, role_template, phone,
+          employment_status, employment_type, hire_date, work_locations,
+          credential_type, issuing_org, cert_number, cert_status, cert_issue_date, cert_expiration_date,
+          state_license_number, state_license_state, state_license_expiration,
+          cpr_status, cpr_expiration_date, background_status, background_verified_date,
+          competency_status, competency_date, required_trainings_json,
+          npi_number, payer_enrollment_status, payer_enrollment_effective_date, payer_notes,
+          supervising_bcba_id, primary_service_code, approved_service_codes,
+          supervision_requirement_pct, supervision_requirement_note, caseload_capacity,
+          verified_by, verified_at, verification_note, updated_by, updated_at
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        usr.id, uClinic, 'STF-001', 'Board Certified Behavior Analyst', 'BCBA', '(555) 204-8190',
+        'Active', 'Full-Time', '2024-02-12', 'Clinic, Home, School',
+        'BACB BCBA', 'BACB', '1-21-54829', 'active_verified', '2025-06-01', staffDateOffsetIso(380),
+        'LBA-IL-09421', 'IL', staffDateOffsetIso(320),
+        'active_verified', staffDateOffsetIso(290), 'active_verified', '2025-02-10',
+        'active_verified', '2025-08-15', JSON.stringify([
+          { name: 'BACB 8-Hour Supervision Training', status: 'active_verified', completed_date: '2025-01-20', expiration_date: staffDateOffsetIso(420) },
+          { name: 'HIPAA Privacy & Security Annual Training', status: 'active_verified', completed_date: '2026-01-15', expiration_date: staffDateOffsetIso(300) },
+          { name: 'Safety-Care Behavioral Safety Training', status: 'active_verified', completed_date: '2026-02-01', expiration_date: staffDateOffsetIso(310) }
+        ]),
+        '1942817503', 'enrolled_active', '2024-03-01', 'Credentialed with BCBS, Aetna, Cigna, Optum Commercial PPO',
+        null, '97155', '97151, 97155, 97156',
+        0, 'Clinical Supervisor (BACB 5% RBT oversight & protocol direction)', 12,
+        'Sarah Jenkins (OWNER)', nowIso, 'Verified directly on BACB Registry & IDFPR state portal', 'Sarah Jenkins', nowIso
+      );
+      if (!get('SELECT id FROM staff_documents WHERE user_id=?', usr.id)) {
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'bcba_certification', 'BACB BCBA Active Certificate', 'Dr_Dana_Rivera_BCBA_Cert.pdf', 'application/pdf', 1, 'active_verified', '2025-06-01', staffDateOffsetIso(380), 'Sarah Jenkins', nowIso, 'Sarah Jenkins (OWNER)', nowIso, 'Matched BACB Cert #1-21-54829');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'state_license', 'Illinois Licensed Behavior Analyst (LBA)', 'Dr_Dana_Rivera_IL_LBA.pdf', 'application/pdf', 1, 'active_verified', '2025-05-01', staffDateOffsetIso(320), 'Sarah Jenkins', nowIso, 'Sarah Jenkins (OWNER)', nowIso, 'Active in good standing');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'cpr_first_aid', 'AHA BLS / Pediatric CPR & First Aid', 'Dr_Dana_Rivera_CPR.pdf', 'application/pdf', 1, 'active_verified', '2025-10-01', staffDateOffsetIso(290), 'Dr. Dana Rivera, BCBA', nowIso, 'Marcus Vance (ADMIN)', nowIso, 'AHA eCard verified');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'background_clearance', 'FBI Fingerprint & State Clearance', 'Dr_Dana_Rivera_Clearance.pdf', 'application/pdf', 1, 'active_verified', '2025-02-10', '', 'Sarah Jenkins', nowIso, 'Sarah Jenkins (OWNER)', nowIso, 'Clear — no findings');
+      }
+      return;
+    }
+
+    if (em === 'rbt@eba.test') {
+      run(
+        `INSERT INTO staff_profiles(
+          user_id, clinic_id, staff_code, job_title, role_template, phone,
+          employment_status, employment_type, hire_date, work_locations,
+          credential_type, issuing_org, cert_number, cert_status, cert_issue_date, cert_expiration_date,
+          state_license_number, state_license_state, state_license_expiration,
+          cpr_status, cpr_expiration_date, background_status, background_verified_date,
+          competency_status, competency_date, required_trainings_json,
+          npi_number, payer_enrollment_status, payer_enrollment_effective_date, payer_notes,
+          supervising_bcba_id, primary_service_code, approved_service_codes,
+          supervision_requirement_pct, supervision_requirement_note, caseload_capacity,
+          verified_by, verified_at, verification_note, updated_by, updated_at
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        usr.id, uClinic, 'STF-002', 'Registered Behavior Technician', 'RBT', '(555) 391-4420',
+        'Active', 'Full-Time', '2026-01-15', 'Clinic, Home, School',
+        'BACB RBT', 'BACB', 'RBT-24-381904', 'active_verified', '2025-07-01', staffDateOffsetIso(210),
+        '', '', '',
+        'active_verified', staffDateOffsetIso(280), 'active_verified', '2026-01-10',
+        'active_verified', '2026-01-14', JSON.stringify([
+          { name: '40-Hour RBT Initial Training Certificate', status: 'active_verified', completed_date: '2025-06-12', expiration_date: '' },
+          { name: 'HIPAA Privacy & Security Annual Training', status: 'active_verified', completed_date: '2026-01-16', expiration_date: staffDateOffsetIso(300) },
+          { name: 'Mandated Reporter & Safety Care', status: 'active_verified', completed_date: '2026-01-18', expiration_date: staffDateOffsetIso(305) }
+        ]),
+        '1487920341', 'enrolled_active', '2026-02-01', 'Active under supervising BCBA group enrollment (BCBS / Aetna)',
+        primaryBcba ? primaryBcba.id : null, '97153', '97153',
+        5, 'Configured by agency (5% BACB monthly minimum · 2 contacts/mo)', 4,
+        'Dr. Dana Rivera, BCBA', nowIso, 'BACB RBT Registry + Competency Assessment verified', 'Dr. Dana Rivera, BCBA', nowIso
+      );
+      if (!get('SELECT id FROM staff_documents WHERE user_id=?', usr.id)) {
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'rbt_certification', 'BACB RBT Certification', 'Sam_Lee_RBT_Certificate.pdf', 'application/pdf', 1, 'active_verified', '2025-07-01', staffDateOffsetIso(210), 'Sam Lee, RBT', nowIso, 'Dr. Dana Rivera, BCBA', nowIso, 'Active on BACB Registry');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'cpr_first_aid', 'Pediatric CPR & First Aid Card', 'Sam_Lee_CPR_Card.pdf', 'application/pdf', 1, 'active_verified', '2025-10-15', staffDateOffsetIso(280), 'Sam Lee, RBT', nowIso, 'Marcus Vance (ADMIN)', nowIso, 'Current Red Cross card verified');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'background_clearance', 'Background & DCFS Clearance', 'Sam_Lee_Background_Clearance.pdf', 'application/pdf', 1, 'active_verified', '2026-01-10', '', 'Marcus Vance', nowIso, 'Sarah Jenkins (OWNER)', nowIso, 'Cleared for home & school placement');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'training_certificate', '40-Hour RBT & Safety Care Certificates', 'Sam_Lee_Training_Packet.pdf', 'application/pdf', 1, 'active_verified', '2026-01-16', staffDateOffsetIso(300), 'Sam Lee, RBT', nowIso, 'Dr. Dana Rivera, BCBA', nowIso, 'All agency onboarding trainings completed');
+      }
+      return;
+    }
+
+    if (em === 'rbt2@eba.test') {
+      run(
+        `INSERT INTO staff_profiles(
+          user_id, clinic_id, staff_code, job_title, role_template, phone,
+          employment_status, employment_type, hire_date, work_locations,
+          credential_type, issuing_org, cert_number, cert_status, cert_issue_date, cert_expiration_date,
+          state_license_number, state_license_state, state_license_expiration,
+          cpr_status, cpr_expiration_date, background_status, background_verified_date,
+          competency_status, competency_date, required_trainings_json,
+          npi_number, payer_enrollment_status, payer_enrollment_effective_date, payer_notes,
+          supervising_bcba_id, primary_service_code, approved_service_codes,
+          supervision_requirement_pct, supervision_requirement_note, caseload_capacity,
+          verified_by, verified_at, verification_note, updated_by, updated_at
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        usr.id, uClinic, 'STF-003', 'Registered Behavior Technician', 'RBT', '(555) 482-7731',
+        'Active', 'Part-Time', '2025-05-05', 'Clinic, Home',
+        'BACB RBT', 'BACB', 'RBT-25-419283', 'active_verified', '2025-05-01', staffDateOffsetIso(22),
+        '', '', '',
+        'active_verified', staffDateOffsetIso(50), 'active_verified', '2025-04-28',
+        'pending_verification', todayIso, JSON.stringify([
+          { name: '40-Hour RBT Initial Training Certificate', status: 'active_verified', completed_date: '2025-04-10', expiration_date: '' },
+          { name: 'HIPAA Privacy & Security Annual Training', status: 'active_verified', completed_date: '2026-01-12', expiration_date: staffDateOffsetIso(295) }
+        ]),
+        '1528491032', 'enrolled_active', '2025-06-01', 'Credentialed for Home & Clinic 97153 sessions',
+        primaryBcba ? primaryBcba.id : null, '97153', '97153',
+        5, 'Configured by agency (5% BACB monthly minimum)', 3,
+        'Dr. Dana Rivera, BCBA', nowIso, 'RBT renewal due within 30 days — competency reassessment submitted', 'Dr. Dana Rivera, BCBA', nowIso
+      );
+      if (!get('SELECT id FROM staff_documents WHERE user_id=?', usr.id)) {
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'rbt_certification', 'BACB RBT Certification (Renewal Due)', 'Jo_Park_RBT_Cert.pdf', 'application/pdf', 1, 'active_verified', '2025-05-01', staffDateOffsetIso(22), 'Jo Park, RBT', nowIso, 'Dr. Dana Rivera, BCBA', nowIso, 'Renewal window open (22 days remaining)');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'cpr_first_aid', 'CPR / First Aid Certification', 'Jo_Park_CPR.pdf', 'application/pdf', 1, 'active_verified', '2025-02-15', staffDateOffsetIso(50), 'Jo Park, RBT', nowIso, 'Marcus Vance (ADMIN)', nowIso, '60-day renewal reminder active');
+        run('INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          usr.id, uClinic, 'competency_assessment', '2027 RBT Renewal Competency Assessment', 'Jo_Park_Renewal_Comp.pdf', 'application/pdf', 1, 'pending_verification', todayIso, '', 'Jo Park, RBT', nowIso, '', '', 'Awaiting supervising BCBA verification');
+      }
+      return;
+    }
+
+    if (em === 'owner@eba.test' || em === 'admin@eba.test') {
+      const isOwner = em === 'owner@eba.test';
+      run(
+        `INSERT INTO staff_profiles(
+          user_id, clinic_id, staff_code, job_title, role_template, phone,
+          employment_status, employment_type, hire_date, work_locations,
+          credential_type, issuing_org, cert_number, cert_status, cert_issue_date, cert_expiration_date,
+          state_license_number, state_license_state, state_license_expiration,
+          cpr_status, cpr_expiration_date, background_status, background_verified_date,
+          competency_status, competency_date, required_trainings_json,
+          npi_number, payer_enrollment_status, payer_enrollment_effective_date, payer_notes,
+          supervising_bcba_id, primary_service_code, approved_service_codes,
+          supervision_requirement_pct, supervision_requirement_note, caseload_capacity,
+          verified_by, verified_at, verification_note, updated_by, updated_at
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        usr.id, uClinic, isOwner ? 'STF-004' : 'STF-005',
+        isOwner ? 'Clinical Director / Practice Owner' : 'Clinical Operations Administrator', 'ADMIN',
+        isOwner ? '(555) 201-9000' : '(555) 201-9044',
+        'Active', 'Full-Time', '2024-01-02', 'Clinic',
+        'Clinical Director / Admin', 'Agency Governance', isOwner ? 'DIR-001' : 'ADM-002', 'active_verified', '2024-01-02', '',
+        '', '', '',
+        'active_verified', staffDateOffsetIso(310), 'active_verified', '2024-01-02',
+        'active_verified', '2024-01-02', JSON.stringify([
+          { name: 'HIPAA Security Officer & BAA Governance', status: 'active_verified', completed_date: '2026-01-05', expiration_date: staffDateOffsetIso(330) }
+        ]),
+        '', 'not_required', '', 'Administrative leadership role',
+        null, 'Admin', isOwner ? 'Clinical Governance, Oversight, Billing' : 'Scheduling, Compliance, Claims',
+        0, 'Administrative / governance oversight', 0,
+        'System Governance', nowIso, 'Leadership onboarding verified', 'System', nowIso
+      );
+      return;
+    }
+
+    getOrCreateStaffProfileRow(usr);
+  });
+}
+
+function classifyCredentialItem({ key, label, category, rawStatus, expirationDate, required = true, reminderDays = [90, 60, 30], asOfDate = '' }) {
+  const cleanRaw = String(rawStatus || '').trim().toLowerCase();
+  const daysLeft = expirationDate ? daysUntilIsoDate(expirationDate, asOfDate) : null;
+  const maxRem = reminderDays.length ? Math.max(...reminderDays) : 90;
+  let status = 'active_verified';
+  let bucket = null;
+
+  if (!required && (cleanRaw === 'not_required' || (!cleanRaw && !expirationDate))) {
+    return { key, label, category, status: 'not_required', statusLabel: 'Not Required', expirationDate: '', daysLeft: null, reminderBucket: null };
+  }
+  if (cleanRaw === 'expired' || (daysLeft !== null && daysLeft < 0)) {
+    status = 'expired';
+  } else if (cleanRaw === 'missing' || (!cleanRaw && !expirationDate)) {
+    status = 'missing';
+  } else if (cleanRaw === 'pending_verification' || cleanRaw === 'pending_enrollment') {
+    status = 'pending_verification';
+  } else if (daysLeft !== null && daysLeft <= maxRem) {
+    status = 'expiring_soon';
+    const sortedAsc = [...reminderDays].sort((a, b) => a - b);
+    bucket = sortedAsc.find((d) => daysLeft <= d) || maxRem;
+  } else if (cleanRaw === 'lapsed' || cleanRaw === 'suspended') {
+    status = 'expired';
+  } else {
+    status = 'active_verified';
+  }
+
+  const labelMap = {
+    active_verified: 'Active / Verified',
+    expiring_soon: bucket ? `Expiring in ${daysLeft}d (${bucket}d alert)` : `Expiring in ${daysLeft}d`,
+    expired: daysLeft !== null ? `Expired (${Math.abs(daysLeft)}d ago)` : 'Expired',
+    pending_verification: 'Pending Verification',
+    missing: 'Missing'
+  };
+  return {
+    key,
+    label,
+    category,
+    status,
+    statusLabel: labelMap[status] || status,
+    expirationDate: expirationDate || '',
+    daysLeft,
+    reminderBucket: bucket
+  };
+}
+
+function computeStaffCompliance(profileRow, docs = [], complianceCfg = DEFAULT_COMPLIANCE_CONFIG, asOfDate = '') {
+  const tplKey = (profileRow && profileRow.role_template) || 'RBT';
+  const tpl = STAFF_ROLE_TEMPLATES[tplKey] || STAFF_ROLE_TEMPLATES.RBT;
+  const remDays = (complianceCfg && Array.isArray(complianceCfg.reminder_days)) ? complianceCfg.reminder_days : [90, 60, 30];
+
+  const items = [
+    classifyCredentialItem({
+      key: 'professional_cert',
+      label: profileRow.credential_type || tpl.credential_type,
+      category: 'credential',
+      rawStatus: profileRow.cert_status,
+      expirationDate: profileRow.cert_expiration_date,
+      required: true,
+      reminderDays: remDays,
+      asOfDate
+    }),
+    classifyCredentialItem({
+      key: 'cpr_first_aid',
+      label: 'CPR / First Aid',
+      category: 'qualification',
+      rawStatus: profileRow.cpr_status,
+      expirationDate: profileRow.cpr_expiration_date,
+      required: true,
+      reminderDays: remDays,
+      asOfDate
+    }),
+    classifyCredentialItem({
+      key: 'background_clearance',
+      label: 'Background Clearance',
+      category: 'qualification',
+      rawStatus: profileRow.background_status,
+      expirationDate: '',
+      required: true,
+      reminderDays: remDays,
+      asOfDate
+    })
+  ];
+
+  if (tpl.requires_state_license || profileRow.state_license_number || profileRow.state_license_expiration) {
+    items.push(classifyCredentialItem({
+      key: 'state_license',
+      label: `State License${profileRow.state_license_state ? ` (${profileRow.state_license_state})` : ''}`,
+      category: 'credential',
+      rawStatus: profileRow.state_license_number ? (profileRow.cert_status === 'active_verified' ? 'active_verified' : 'pending_verification') : 'missing',
+      expirationDate: profileRow.state_license_expiration,
+      required: Boolean(tpl.requires_state_license),
+      reminderDays: remDays,
+      asOfDate
+    }));
+  }
+
+  if (tplKey === 'RBT' || tplKey === 'BCaBA') {
+    items.push(classifyCredentialItem({
+      key: 'competency_assessment',
+      label: 'Competency Assessment',
+      category: 'qualification',
+      rawStatus: profileRow.competency_status,
+      expirationDate: '',
+      required: true,
+      reminderDays: remDays,
+      asOfDate
+    }));
+  }
+
+  const payerRaw = String(profileRow.payer_enrollment_status || 'not_required');
+  const payerItem = classifyCredentialItem({
+    key: 'payer_enrollment',
+    label: 'Payer Enrollment / Credentialing',
+    category: 'payer',
+    rawStatus: payerRaw === 'enrolled_active' ? 'active_verified' : (payerRaw === 'lapsed' ? 'expired' : (payerRaw === 'pending_enrollment' ? 'pending_verification' : payerRaw)),
+    expirationDate: '',
+    required: tplKey !== 'ADMIN',
+    reminderDays: remDays,
+    asOfDate
+  });
+  if (payerRaw === 'enrolled_active') payerItem.statusLabel = 'Enrolled / Active';
+  else if (payerRaw === 'pending_enrollment') payerItem.statusLabel = 'Pending Enrollment';
+  else if (payerRaw === 'lapsed') payerItem.statusLabel = 'Payer Lapsed';
+
+  const requiredItems = items.filter((i) => i.status !== 'not_required');
+  const expiredItems = requiredItems.filter((i) => i.status === 'expired');
+  const missingItems = requiredItems.filter((i) => i.status === 'missing');
+  const expiringItems = requiredItems.filter((i) => i.status === 'expiring_soon');
+  const pendingItems = requiredItems.filter((i) => i.status === 'pending_verification');
+
+  const docStatuses = (docs || []).map((d) => {
+    const computed = classifyCredentialItem({
+      key: `doc_${d.id}`,
+      label: d.title || (STAFF_DOC_TYPES[d.doc_type] && STAFF_DOC_TYPES[d.doc_type].label) || d.doc_type,
+      category: 'document',
+      rawStatus: d.status,
+      expirationDate: d.expiration_date,
+      required: true,
+      reminderDays: remDays,
+      asOfDate
+    });
+    return { ...d, computed_status: computed.status, computed_label: computed.statusLabel, days_left: computed.daysLeft, reminder_bucket: computed.reminderBucket };
+  });
+
+  let overallStatus = 'active_verified';
+  let overallLabel = 'Active / Verified';
+  if (expiredItems.length) {
+    overallStatus = 'expired';
+    overallLabel = `Expired (${expiredItems[0].label})`;
+  } else if (missingItems.length) {
+    overallStatus = 'missing';
+    overallLabel = `Missing (${missingItems[0].label})`;
+  } else if (expiringItems.length) {
+    overallStatus = 'expiring_soon';
+    const soonest = [...expiringItems].sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999))[0];
+    overallLabel = `Expiring Soon (${soonest.daysLeft}d)`;
+  } else if (pendingItems.length) {
+    overallStatus = 'pending_verification';
+    overallLabel = 'Pending Verification';
+  }
+
+  return {
+    overall_status: overallStatus,
+    overall_label: overallLabel,
+    items,
+    payer_item: payerItem,
+    expired_items: expiredItems,
+    expiring_items: expiringItems,
+    pending_items: pendingItems,
+    missing_items: missingItems,
+    documents: docStatuses,
+    next_expiration_date: requiredItems
+      .filter((i) => i.expirationDate)
+      .sort((a, b) => String(a.expirationDate).localeCompare(String(b.expirationDate)))[0]?.expirationDate || ''
+  };
+}
+
+function summarizeAvailabilityForProfile(schedCfg, userId) {
+  const avail = getStaffAvailabilityEntry(schedCfg, userId);
+  const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const days = [];
+  let weeklyHours = 0;
+  for (let d = 1; d <= 7; d++) {
+    const dow = d % 7;
+    const rule = avail.workingHours[String(dow)];
+    if (rule && rule.enabled) {
+      const sM = parseTimeToMin(rule.start) ?? 480;
+      const eM = parseTimeToMin(rule.end) ?? 1020;
+      const hrs = Math.max(0, (eM - sM) / 60);
+      weeklyHours += hrs;
+      days.push({ dow, label: DAY_SHORT[dow], enabled: true, start: rule.start, end: rule.end, hours: +hrs.toFixed(1) });
+    } else {
+      days.push({ dow, label: DAY_SHORT[dow], enabled: false, start: '', end: '', hours: 0 });
+    }
+  }
+  const activeDays = days.filter((x) => x.enabled);
+  return {
+    weeklyHours: +weeklyHours.toFixed(1),
+    days,
+    summaryText: activeDays.length ? `${activeDays.map((x) => x.label).join(', ')} (${+weeklyHours.toFixed(0)}h/wk)` : 'No active hours set'
+  };
+}
+
+function hydrateStaffProfile(viewer, userRow, { includeAudit = false, includeDocuments = true, asOfDate = '' } = {}) {
+  if (!userRow) return null;
+  const uClinic = Number(userRow.clinic_id) || 1;
+  const prof = getOrCreateStaffProfileRow(userRow);
+  const compCfg = getComplianceConfig(uClinic);
+  const schedCfg = getScheduleConfig(uClinic);
+  const viewerRole = String((viewer && viewer.role) || '').toUpperCase();
+  const isSelf = Boolean(viewer && Number(viewer.id) === Number(userRow.id));
+  const isPrivileged = ['OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(viewerRole);
+  const isSupervisor = viewerRole === 'BCBA';
+
+  let docs = includeDocuments
+    ? all('SELECT * FROM staff_documents WHERE user_id=? ORDER BY id DESC', Number(userRow.id))
+    : [];
+  if (!isPrivileged && !isSelf) {
+    docs = docs.filter((d) => !(STAFF_DOC_TYPES[d.doc_type] && STAFF_DOC_TYPES[d.doc_type].restricted));
+  }
+  const compliance = computeStaffCompliance(prof, docs, compCfg, asOfDate);
+
+  const clinicClients = all('SELECT id,name,diagnosis,school,clinic_id FROM clients').filter((c) => (Number(c.clinic_id) || 1) === uClinic);
+  const clinicClientMap = Object.fromEntries(clinicClients.map((c) => [Number(c.id), c]));
+  const clinicUsers = all('SELECT id,name,email,role,clinic_id FROM users').filter((u) => (Number(u.clinic_id) || 1) === uClinic && ['RBT', 'BCBA', 'OWNER', 'ADMIN'].includes(u.role));
+  const clinicUserMap = Object.fromEntries(clinicUsers.map((u) => [Number(u.id), u]));
+  const allAsgn = all('SELECT client_id,user_id FROM assignments');
+
+  const explicitClientIds = new Set(
+    allAsgn.filter((a) => Number(a.user_id) === Number(userRow.id) && clinicClientMap[Number(a.client_id)]).map((a) => Number(a.client_id))
+  );
+  const assignedClientsMap = new Map();
+  explicitClientIds.forEach((cid) => {
+    const c = clinicClientMap[cid];
+    if (c) assignedClientsMap.set(cid, { id: c.id, name: c.name, diagnosis: c.diagnosis || '', school: c.school || '', directAssignment: true });
+  });
+
+  let supervisingBcba = null;
+  if (prof.supervising_bcba_id && clinicUserMap[Number(prof.supervising_bcba_id)]) {
+    const supU = clinicUserMap[Number(prof.supervising_bcba_id)];
+    const supP = getOrCreateStaffProfileRow(supU);
+    const supComp = computeStaffCompliance(supP, [], compCfg, asOfDate);
+    supervisingBcba = {
+      id: supU.id,
+      name: supU.name,
+      role: supU.role,
+      job_title: supP.job_title || 'Board Certified Behavior Analyst',
+      compliance_status: supComp.overall_status,
+      compliance_label: supComp.overall_label
+    };
+  }
+
+  const supervisees = [];
+  if (userRow.role === 'BCBA' || prof.role_template === 'BCBA') {
+    clinicUsers.filter((cu) => cu.role === 'RBT' || cu.id !== userRow.id).forEach((cu) => {
+      if (Number(cu.id) === Number(userRow.id)) return;
+      const cp = getOrCreateStaffProfileRow(cu);
+      if (cp && Number(cp.supervising_bcba_id) === Number(userRow.id)) {
+        const cComp = computeStaffCompliance(cp, [], compCfg, asOfDate);
+        const rbtClients = allAsgn
+          .filter((a) => Number(a.user_id) === Number(cu.id) && clinicClientMap[Number(a.client_id)])
+          .map((a) => clinicClientMap[Number(a.client_id)]);
+        rbtClients.forEach((c) => {
+          if (!assignedClientsMap.has(Number(c.id))) {
+            assignedClientsMap.set(Number(c.id), { id: c.id, name: c.name, diagnosis: c.diagnosis || '', school: c.school || '', directAssignment: false });
+          }
+        });
+        supervisees.push({
+          id: cu.id,
+          name: cu.name,
+          role: cu.role,
+          job_title: cp.job_title || 'Registered Behavior Technician',
+          employment_status: cp.employment_status || 'Active',
+          compliance_status: cComp.overall_status,
+          compliance_label: cComp.overall_label,
+          cert_expiration_date: cp.cert_expiration_date || '',
+          assigned_clients_count: rbtClients.length
+        });
+      }
+    });
+    if (!assignedClientsMap.size) {
+      clinicClients.forEach((c) => {
+        assignedClientsMap.set(Number(c.id), { id: c.id, name: c.name, diagnosis: c.diagnosis || '', school: c.school || '', directAssignment: false });
+      });
+    }
+  }
+
+  const monthPrefix = getLocalDate().slice(0, 7);
+  const myMonthSessions = all('SELECT * FROM sessions WHERE user_id=? AND start LIKE ?', Number(userRow.id), `${monthPrefix}%`).filter((s) => Boolean(s.end));
+  const myDirectMin = myMonthSessions.reduce((sum, s) => sum + ((Number(s.units) || 0) * 15), 0);
+  const mySupMin = userRow.role === 'RBT'
+    ? all('SELECT minutes FROM supervision_logs WHERE rbt_id=? AND ts LIKE ?', Number(userRow.id), `${monthPrefix}%`).reduce((sum, s) => sum + (Number(s.minutes) || 0), 0)
+    : all('SELECT minutes FROM supervision_logs WHERE bcba_id=? AND ts LIKE ?', Number(userRow.id), `${monthPrefix}%`).reduce((sum, s) => sum + (Number(s.minutes) || 0), 0);
+  const supPct = myDirectMin > 0 ? Math.round((mySupMin / myDirectMin) * 100) : (userRow.role === 'RBT' ? 0 : 100);
+
+  const allowFullSecrets = isPrivileged || isSelf;
+  const trainings = parse(prof.required_trainings_json);
+  const auditHistory = includeAudit && (isPrivileged || isSupervisor || isSelf)
+    ? all('SELECT id,ts,user_name,user_role,action,details FROM audit_logs ORDER BY id DESC')
+        .filter((l) => (l.entity_type === 'staff_profile' || l.entity_type === 'staff_document' || String(l.action || '').startsWith('STAFF_') || String(l.action || '') === 'ASSIGNMENT_COMPATIBILITY_OVERRIDE') && Number(l.entity_id) === Number(userRow.id))
+        .slice(0, 20)
+    : [];
+
+  return {
+    id: Number(userRow.id),
+    user_id: Number(userRow.id),
+    profile_id: Number(prof.id),
+    clinic_id: uClinic,
+    name: userRow.name,
+    email: userRow.email,
+    role: userRow.role,
+    staff_code: prof.staff_code || `STF-${String(userRow.id).padStart(3, '0')}`,
+    job_title: prof.job_title || (STAFF_ROLE_TEMPLATES[prof.role_template] && STAFF_ROLE_TEMPLATES[prof.role_template].job_title) || userRow.role,
+    role_template: prof.role_template || defaultRoleTemplateForUser(userRow),
+    phone: prof.phone || '',
+    employment_status: prof.employment_status || 'Active',
+    employment_type: prof.employment_type || 'Full-Time',
+    hire_date: prof.hire_date || '',
+    work_locations: prof.work_locations || 'Clinic',
+    credential_type: prof.credential_type || '',
+    issuing_org: prof.issuing_org || 'BACB',
+    cert_number_masked: maskSensitiveCode(prof.cert_number, false),
+    cert_number: allowFullSecrets ? (prof.cert_number || '') : maskSensitiveCode(prof.cert_number, false),
+    has_cert_number: Boolean(prof.cert_number),
+    cert_status: prof.cert_status || 'pending_verification',
+    cert_issue_date: prof.cert_issue_date || '',
+    cert_expiration_date: prof.cert_expiration_date || '',
+    state_license_number: allowFullSecrets ? (prof.state_license_number || '') : maskSensitiveCode(prof.state_license_number, false),
+    state_license_state: prof.state_license_state || '',
+    state_license_expiration: prof.state_license_expiration || '',
+    cpr_status: prof.cpr_status || 'pending_verification',
+    cpr_expiration_date: prof.cpr_expiration_date || '',
+    background_status: prof.background_status || 'pending_verification',
+    background_verified_date: prof.background_verified_date || '',
+    competency_status: prof.competency_status || 'pending_verification',
+    competency_date: prof.competency_date || '',
+    required_trainings: Array.isArray(trainings) ? trainings : [],
+    npi_number: allowFullSecrets ? (prof.npi_number || '') : maskSensitiveCode(prof.npi_number, false),
+    payer_enrollment_status: prof.payer_enrollment_status || 'not_required',
+    payer_enrollment_effective_date: prof.payer_enrollment_effective_date || '',
+    payer_notes: prof.payer_notes || '',
+    supervising_bcba_id: prof.supervising_bcba_id ? Number(prof.supervising_bcba_id) : null,
+    supervising_bcba: supervisingBcba,
+    supervisees,
+    assigned_clients: Array.from(assignedClientsMap.values()),
+    assigned_clients_count: assignedClientsMap.size,
+    primary_service_code: prof.primary_service_code || (userRow.role === 'BCBA' ? '97155' : '97153'),
+    approved_service_codes: prof.approved_service_codes || (userRow.role === 'BCBA' ? '97151, 97155, 97156' : '97153'),
+    supervision_requirement_pct: Number(prof.supervision_requirement_pct) || 0,
+    supervision_requirement_note: prof.supervision_requirement_note || '',
+    caseload_capacity: Number(prof.caseload_capacity) || 0,
+    supervision_mtd: {
+      directHours: +(myDirectMin / 60).toFixed(1),
+      supervisionHours: +(mySupMin / 60).toFixed(1),
+      supPct,
+      compliant: userRow.role !== 'RBT' || myDirectMin === 0 || supPct >= (Number(prof.supervision_requirement_pct) || 5)
+    },
+    availability: summarizeAvailabilityForProfile(schedCfg, userRow.id),
+    compliance_status: compliance.overall_status,
+    compliance_label: compliance.overall_label,
+    compliance_items: compliance.items,
+    payer_compliance: compliance.payer_item,
+    next_expiration_date: compliance.next_expiration_date,
+    documents: compliance.documents.map((d) => ({
+      ...d,
+      has_file: Boolean(d.file_data_url),
+      file_data_url: includeAudit ? (d.file_data_url || '') : ''
+    })),
+    verified_by: prof.verified_by || '',
+    verified_at: prof.verified_at || '',
+    verification_note: prof.verification_note || '',
+    updated_by: prof.updated_by || '',
+    updated_at: prof.updated_at || '',
+    audit_history: auditHistory,
+    can_edit: isPrivileged || isSupervisor,
+    can_verify: isPrivileged || isSupervisor,
+    can_manage_hr_docs: isPrivileged
+  };
+}
+
+function buildAgencyComplianceDashboard(viewer, clinicId) {
+  const uClinic = Number(clinicId) || 1;
+  const isSuper = viewer && viewer.role === 'SUPER_ADMIN';
+  const compCfg = getComplianceConfig(uClinic);
+  const staffRows = all('SELECT id,name,email,role,clinic_id,created_at FROM users')
+    .filter((usr) => ['RBT', 'BCBA', 'OWNER', 'ADMIN'].includes(usr.role) && (isSuper || (Number(usr.clinic_id) || 1) === uClinic));
+
+  const profiles = staffRows.map((usr) => hydrateStaffProfile(viewer, usr, { includeAudit: false, includeDocuments: true }));
+  const counts = {
+    total: profiles.length,
+    active_verified: 0,
+    expiring_soon: 0,
+    expired: 0,
+    pending_verification: 0,
+    missing: 0
+  };
+  const alerts = [];
+
+  profiles.forEach((p) => {
+    if (counts[p.compliance_status] !== undefined) counts[p.compliance_status]++;
+    (p.compliance_items || []).forEach((it) => {
+      if (['expired', 'expiring_soon', 'pending_verification', 'missing'].includes(it.status)) {
+        alerts.push({
+          user_id: p.user_id,
+          staff_name: p.name,
+          role: p.role,
+          role_template: p.role_template,
+          work_locations: p.work_locations,
+          item_key: it.key,
+          item_label: it.label,
+          category: it.category,
+          status: it.status,
+          status_label: it.statusLabel,
+          expiration_date: it.expirationDate,
+          days_left: it.daysLeft,
+          reminder_bucket: it.reminderBucket,
+          verified_by: p.verified_by,
+          verified_at: p.verified_at
+        });
+      }
+    });
+    if (p.payer_compliance && ['expired', 'pending_verification', 'missing'].includes(p.payer_compliance.status)) {
+      alerts.push({
+        user_id: p.user_id,
+        staff_name: p.name,
+        role: p.role,
+        role_template: p.role_template,
+        work_locations: p.work_locations,
+        item_key: 'payer_enrollment',
+        item_label: 'Payer Enrollment / Credentialing',
+        category: 'payer',
+        status: p.payer_compliance.status,
+        status_label: p.payer_compliance.statusLabel,
+        expiration_date: '',
+        days_left: null,
+        reminder_bucket: null,
+        verified_by: p.verified_by,
+        verified_at: p.verified_at
+      });
+    }
+  });
+
+  const sevRank = { expired: 0, missing: 1, expiring_soon: 2, pending_verification: 3 };
+  alerts.sort((a, b) => {
+    const rA = sevRank[a.status] ?? 9;
+    const rB = sevRank[b.status] ?? 9;
+    if (rA !== rB) return rA - rB;
+    return (a.days_left ?? 9999) - (b.days_left ?? 9999);
+  });
+
+  return {
+    config: compCfg,
+    summary: counts,
+    alerts,
+    profiles
+  };
+}
+
+function evaluateAssignmentCompatibility({ clientId, staffId, bcbaId = null, serviceDate = '', startTime = '09:00', endTime = '12:00', setting = 'Clinic', serviceCode = '', clinicId = 1, excludeApptIds = new Set() }) {
+  const cid = Math.max(1, Number(clinicId) || 1);
+  const compCfg = getComplianceConfig(cid);
+  const rules = compCfg.compatibility_rules || DEFAULT_COMPLIANCE_CONFIG.compatibility_rules;
+  const staff = get('SELECT * FROM users WHERE id=?', Number(staffId));
+  if (!staff) {
+    return { status: 'hard_stop', hardStops: [{ key: 'staff', message: 'Assigned clinician not found.' }], warnings: [], checks: [], disclaimer: '' };
+  }
+  const prof = getOrCreateStaffProfileRow(staff);
+  const comp = computeStaffCompliance(prof, [], compCfg, serviceDate || getLocalDate());
+  const effServiceCode = serviceCode || (staff.role === 'BCBA' ? '97155' : '97153');
+  const checks = [];
+  const hardStops = [];
+  const warnings = [];
+
+  const pushResult = (key, title, ok, detail, ruleKey = '') => {
+    let severity = 'passed';
+    if (!ok) {
+      const configured = rules[ruleKey] || 'warning';
+      severity = configured === 'hard_stop' ? 'hard_stop' : 'warning';
+      if (severity === 'hard_stop') hardStops.push({ key, title, message: detail });
+      else warnings.push({ key, title, message: detail });
+    }
+    checks.push({ key, title, status: severity, detail });
+  };
+
+  // 1. Role & qualifications
+  const approvedCodes = String(prof.approved_service_codes || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const roleMatchesCode = !approvedCodes.length || approvedCodes.includes(effServiceCode) || (staff.role === 'BCBA' && ['97151', '97155', '97156', '97153'].includes(effServiceCode));
+  const qualIssues = comp.items.filter((i) => i.category === 'qualification' && ['expired', 'missing'].includes(i.status));
+  if (!roleMatchesCode) {
+    pushResult('role_qualifications', 'Role & qualifications', false, `${staff.name} (${staff.role}) is not configured for service code ${effServiceCode} (approved: ${approvedCodes.join(', ') || 'None'}).`, 'role_service_mismatch');
+  } else if (qualIssues.length) {
+    pushResult('role_qualifications', 'Role & qualifications', false, `Qualification attention required: ${qualIssues.map((q) => `${q.label} (${q.statusLabel})`).join(', ')}.`, 'qualification_lapsed');
+  } else {
+    pushResult('role_qualifications', 'Role & qualifications', true, `${staff.role} role matches CPT ${effServiceCode}; CPR/First Aid & background clearance active.`);
+  }
+
+  // 2. Professional credential status as of service date
+  const credItems = comp.items.filter((i) => i.category === 'credential');
+  const expiredCreds = credItems.filter((i) => i.status === 'expired' || i.status === 'missing');
+  const expiringCreds = credItems.filter((i) => i.status === 'expiring_soon' || i.status === 'pending_verification');
+  if (expiredCreds.length) {
+    pushResult('credential_status', 'Professional credential status', false, `${expiredCreds.map((c) => `${c.label}: ${c.statusLabel}`).join('; ')} on service date ${serviceDate || getLocalDate()}.`, 'credential_expired');
+  } else if (expiringCreds.length) {
+    pushResult('credential_status', 'Professional credential status', false, `${expiringCreds.map((c) => `${c.label}: ${c.statusLabel}`).join('; ')}.`, 'qualification_lapsed');
+  } else {
+    pushResult('credential_status', 'Professional credential status', true, `${prof.credential_type || staff.role} verified${prof.cert_expiration_date ? ` through ${prof.cert_expiration_date}` : ''}.`);
+  }
+
+  // 3. Payer enrollment status (tracked separate from professional certification)
+  const payerSt = String(prof.payer_enrollment_status || 'not_required');
+  if (prof.role_template !== 'ADMIN' && (payerSt === 'lapsed' || payerSt === 'pending_enrollment')) {
+    pushResult('payer_status', 'Payer enrollment status', false, `Payer credentialing is ${payerSt === 'lapsed' ? 'lapsed' : 'pending enrollment'} (tracked separately from BACB certification).`, 'payer_not_enrolled');
+  } else {
+    pushResult('payer_status', 'Payer enrollment status', true, payerSt === 'enrolled_active' ? `Enrolled & active${prof.payer_enrollment_effective_date ? ` since ${prof.payer_enrollment_effective_date}` : ''}.` : 'Payer enrollment not required or verified.');
+  }
+
+  // 4. Supervision arrangement
+  const needsSup = staff.role === 'RBT' || prof.role_template === 'BCaBA';
+  const effSupId = Number(bcbaId || prof.supervising_bcba_id || 0);
+  const supUser = effSupId ? get('SELECT * FROM users WHERE id=?', effSupId) : null;
+  if (needsSup && !supUser) {
+    pushResult('supervision_arrangement', 'Supervision arrangement', false, `No supervising BCBA linked to ${staff.name}. Assign a supervising BCBA on their Clinical Staff Profile.`, 'missing_supervisor');
+  } else if (needsSup && supUser) {
+    const supProf = getOrCreateStaffProfileRow(supUser);
+    const supComp = computeStaffCompliance(supProf, [], compCfg, serviceDate || getLocalDate());
+    const supExpired = supComp.items.some((i) => i.category === 'credential' && i.status === 'expired');
+    if (supExpired) {
+      pushResult('supervision_arrangement', 'Supervision arrangement', false, `Supervising BCBA ${supUser.name} has an expired credential.`, 'credential_expired');
+    } else {
+      pushResult('supervision_arrangement', 'Supervision arrangement', true, `Supervising BCBA: ${supUser.name} (credential status verified · ${prof.supervision_requirement_pct || 5}% monthly target).`);
+    }
+  } else {
+    pushResult('supervision_arrangement', 'Supervision arrangement', true, 'Independent clinical supervisor (BCBA / leadership role).');
+  }
+
+  // 5. Availability & conflicts
+  const schedCfg = getScheduleConfig(cid);
+  const existingAppts = all('SELECT a.*, c.name client, u.name staff FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id');
+  const sg = evaluateAppointmentSafeguards(
+    { client_id: clientId, user_id: staff.id, date: serviceDate || getLocalDate(), start_time: startTime, end_time: endTime, setting, supervision_overlap: staff.role === 'BCBA' },
+    existingAppts,
+    schedCfg,
+    null,
+    excludeApptIds instanceof Set ? excludeApptIds : new Set()
+  );
+  if (!sg.ok) {
+    checks.push({ key: 'availability_conflicts', title: 'Availability & conflicts', status: 'warning', detail: sg.conflicts.map((c) => c.message).join('; ') });
+    warnings.push({ key: 'availability_conflicts', title: 'Availability & conflicts', message: sg.conflicts.map((c) => c.message).join('; ') });
+  } else {
+    checks.push({ key: 'availability_conflicts', title: 'Availability & conflicts', status: 'passed', detail: 'Within clinician availability with no blocking schedule conflict.' });
+  }
+
+  // 6. Authorization context
+  const authSum = clientId ? computeClientAuthSummary(clientId) : { hasConfirmedAuth: false, remainingUnits: 0, totalAuthorizedUnits: 0 };
+  const durMin = Math.max(0, (parseTimeToMin(endTime) ?? 720) - (parseTimeToMin(startTime) ?? 540));
+  const estUnits = G.calcUnits(durMin);
+  if (!authSum.hasConfirmedAuth) {
+    pushResult('authorization_context', 'Authorization context', false, 'No confirmed payer authorization on file for this client.', 'auth_exhausted');
+  } else if (authSum.remainingUnits < estUnits) {
+    pushResult('authorization_context', 'Authorization context', false, `Remaining authorized units (${authSum.remainingUnits}) are below estimated session units (${estUnits}).`, 'auth_exhausted');
+  } else {
+    pushResult('authorization_context', 'Authorization context', true, `${authSum.remainingUnits} of ${authSum.totalAuthorizedUnits} authorized units remaining (~${estUnits} units for session).`);
+  }
+
+  const overall = hardStops.length ? 'hard_stop' : (warnings.length ? 'warning' : 'passed');
+  return {
+    status: overall,
+    statusLabel: overall === 'passed' ? 'Assignment checks passed' : (overall === 'hard_stop' ? `${hardStops.length} hard stop(s) detected` : `${warnings.length} compatibility warning(s)`),
+    hardStops,
+    warnings,
+    checks,
+    disclaimer: 'Agency-configured eligibility checks are operational guides and should be validated against applicable state law, BACB rules, and payer contracts.'
+  };
+}
 
 function upgradeExistingData() {
   enforceSuperAdminPolicy();
@@ -1981,6 +2946,7 @@ function upgradeExistingData() {
       }
     }
   }
+  ensureStaffProfilesSeeded();
 }
 upgradeExistingData();
 if (ON_VERCEL && ALLOW_CLIENT_VAULT) FB.loadVaultSnapshot(db);
@@ -2427,7 +3393,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261228_03';
+const EBA_SERVER_BUILD = '20261228_04';
 const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
@@ -4490,6 +5456,9 @@ route('GET', '/api/dashboard', (u) => {
 
   const allAssignments = all('SELECT a.client_id, a.user_id, c.name client_name FROM assignments a JOIN clients c ON c.id=a.client_id');
   const staffUsers = allUsers.filter(usr => usr.role === 'BCBA' || usr.role === 'RBT');
+  const agencyCompliance = buildAgencyComplianceDashboard(u, uClinic);
+  const staffProfileById = Object.fromEntries((agencyCompliance.profiles || []).map((p) => [Number(p.user_id), p]));
+
   const staffProductivity = staffUsers.map(uStaff => {
     const staffSess = completedThisMonth.filter(s => s.user_id === uStaff.id);
     const uUnits = staffSess.reduce((sum, s) => sum + (s.units || 0), 0);
@@ -4497,12 +5466,16 @@ route('GET', '/api/dashboard', (u) => {
     const targetHours = uStaff.role === 'BCBA' ? 25 * 4 : 30 * 4;
     const utilPct = Math.min(100, Math.round((uHours / targetHours) * 100));
 
-    // Determine assigned clients (BCBAs oversee all clients; RBTs have explicit assignments + any session clients)
     const assignedMap = new Map();
+    const explicitForStaff = allAssignments.filter(a => Number(a.user_id) === Number(uStaff.id) && clinicClientIds.has(Number(a.client_id)));
     if (uStaff.role === 'BCBA') {
-      allClients.forEach(c => assignedMap.set(c.id, { id: c.id, name: c.name, units: 0, hours: 0 }));
+      if (explicitForStaff.length) {
+        explicitForStaff.forEach(a => assignedMap.set(a.client_id, { id: a.client_id, name: a.client_name, units: 0, hours: 0 }));
+      } else {
+        allClients.forEach(c => assignedMap.set(c.id, { id: c.id, name: c.name, units: 0, hours: 0 }));
+      }
     } else {
-      allAssignments.filter(a => a.user_id === uStaff.id).forEach(a => {
+      explicitForStaff.forEach(a => {
         assignedMap.set(a.client_id, { id: a.client_id, name: a.client_name, units: 0, hours: 0 });
       });
     }
@@ -4516,11 +5489,19 @@ route('GET', '/api/dashboard', (u) => {
     });
     const clients = Array.from(assignedMap.values());
     const clientNames = clients.map(c => c.name).join(', ') || 'Unassigned';
+    const sp = staffProfileById[Number(uStaff.id)] || null;
 
     return {
       id: uStaff.id,
       name: uStaff.name,
       role: uStaff.role,
+      jobTitle: sp ? sp.job_title : uStaff.role,
+      employmentStatus: sp ? sp.employment_status : 'Active',
+      credentialType: sp ? sp.credential_type : uStaff.role,
+      certExpirationDate: sp ? sp.cert_expiration_date : '',
+      complianceStatus: sp ? sp.compliance_status : 'active_verified',
+      complianceLabel: sp ? sp.compliance_label : 'Active / Verified',
+      supervisingBcbaName: sp && sp.supervising_bcba ? sp.supervising_bcba.name : '',
       clients,
       clientNames,
       billableUnits: uUnits,
@@ -4555,6 +5536,11 @@ route('GET', '/api/dashboard', (u) => {
       utilizationPct: caseloadUtilizationPct
     },
     staffProductivity,
+    credentialCompliance: {
+      summary: agencyCompliance.summary,
+      alerts: agencyCompliance.alerts.slice(0, 8),
+      reminderDays: agencyCompliance.config.reminder_days
+    },
     payerPipeline: {
       totalAuthorizedUnits: totalAuthUnits,
       totalUsedUnits: totalUsedAuthUnits,
@@ -4714,7 +5700,14 @@ route('GET', '/api/dashboard', (u) => {
     };
   });
 
+  const currentBcbaUser = u.role === 'BCBA' ? u : (allUsers.find((x) => x.role === 'BCBA') || null);
+  const bcbaSelfProfile = currentBcbaUser ? (staffProfileById[Number(currentBcbaUser.id)] || hydrateStaffProfile(u, currentBcbaUser)) : null;
+
   const bcbaKpi = {
+    staffProfile: bcbaSelfProfile,
+    teamProfiles: (agencyCompliance.profiles || []).filter((p) => ['RBT', 'BCBA'].includes(p.role)),
+    complianceSummary: agencyCompliance.summary,
+    complianceAlerts: agencyCompliance.alerts.slice(0, 6),
     todaySessions: bcbaTodaySessions,
     clientProfiles: bcbaClientProfiles,
     clientProgress: {
@@ -4800,9 +5793,14 @@ route('GET', '/api/dashboard', (u) => {
     ? computeDriveTimeReport(u, {})
     : null;
 
+  const rbtSelfProfile = currentRbtUser && currentRbtUser.id
+    ? (staffProfileById[Number(currentRbtUser.id)] || hydrateStaffProfile(u, currentRbtUser))
+    : null;
+
   const rbtKpi = {
     rbtId: currentRbtId,
     rbtName: currentRbtUser.name || 'RBT',
+    staffProfile: rbtSelfProfile,
     todayDate: day,
     weekStart: weekStartIso,
     weekEnd: weekEndIso,
@@ -4918,7 +5916,11 @@ route('GET', '/api/dashboard', (u) => {
       auditFlagsCount: 0,
       clientBillingSnapshots
     },
-    clientBillingSnapshots
+    clientBillingSnapshots,
+    credentialCompliance: {
+      summary: agencyCompliance.summary,
+      alerts: agencyCompliance.alerts.slice(0, 8)
+    }
   };
 
   const driveTimeSummary = canViewDriveTime && monthDrive
@@ -5181,7 +6183,24 @@ route('GET', '/api/clients/:id', (u, b, p) => {
   let stories = all('SELECT * FROM stories WHERE client_id=?', c.id).map(hydrateStoryRecord).sort((a, b) => Number(b.id) - Number(a.id));
   if (isParent) { plans = []; stories = stories.filter((s) => s.status === 'shared'); }
   const auths = isParent ? [] : all('SELECT * FROM authorizations WHERE client_id=?', c.id);
-  const assigned = ['BCBA', 'OWNER', 'ADMIN'].includes(u.role) ? all('SELECT u.id,u.name FROM assignments a JOIN users u ON u.id=a.user_id WHERE a.client_id=?', c.id) : [];
+  const rawAssigned = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN', 'RBT'].includes(u.role)
+    ? all('SELECT u.id,u.name,u.email,u.role,u.clinic_id FROM assignments a JOIN users u ON u.id=a.user_id WHERE a.client_id=?', c.id)
+    : [];
+  const compCfgClient = getComplianceConfig(Number(c.clinic_id) || 1);
+  const assigned = rawAssigned.map((usr) => {
+    const sp = getOrCreateStaffProfileRow(usr);
+    const cp = computeStaffCompliance(sp, [], compCfgClient);
+    return {
+      id: usr.id,
+      name: usr.name,
+      role: usr.role,
+      job_title: sp ? sp.job_title : usr.role,
+      credential_type: sp ? sp.credential_type : usr.role,
+      cert_expiration_date: sp ? sp.cert_expiration_date : '',
+      compliance_status: cp.overall_status,
+      compliance_label: cp.overall_label
+    };
+  });
   
   // ABC logs & analytics (unified clinical hub)
   const rawAbc = isParent ? [] : all('SELECT * FROM abc_logs WHERE client_id=? ORDER BY id DESC', c.id);
@@ -6242,6 +7261,91 @@ route('PUT', '/api/clients/:id', (u, b, p) => {
   run(`UPDATE clients SET ${f.map((x) => x + '=?').join(',')} WHERE id=?`, ...f.map((x) => b[x] ?? ''), +p.id);
   logAudit(u, { client_id: +p.id, entity_type: 'client', entity_id: +p.id, action: 'UPDATE_CLIENT_VITALS', details: `Updated Client 360 profile for ${b.name || 'Client'}` });
   return {};
+});
+
+route('GET', '/api/clients/:id/assignments', (u, _b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cid = Number(p.id);
+  clientOr403(u, cid);
+  const c = get('SELECT * FROM clients WHERE id=?', cid);
+  if (!c) bad(404, 'Client not found');
+  const cClinic = Number(c.clinic_id) || getUserClinicId(u) || 1;
+  const assignedIds = new Set(all('SELECT user_id FROM assignments WHERE client_id=?', cid).map((a) => Number(a.user_id)));
+  const staff = all('SELECT id,name,email,role,clinic_id,created_at FROM users')
+    .filter((usr) => ['RBT', 'BCBA'].includes(usr.role) && (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === cClinic))
+    .map((usr) => {
+      const prof = hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: false });
+      return {
+        id: usr.id,
+        name: usr.name,
+        role: usr.role,
+        job_title: prof.job_title,
+        employment_status: prof.employment_status,
+        credential_type: prof.credential_type,
+        cert_expiration_date: prof.cert_expiration_date,
+        compliance_status: prof.compliance_status,
+        compliance_label: prof.compliance_label,
+        supervising_bcba: prof.supervising_bcba,
+        assigned_clients_count: prof.assigned_clients_count,
+        is_assigned: assignedIds.has(Number(usr.id))
+      };
+    });
+  return { client_id: cid, client_name: c.name, assigned_user_ids: Array.from(assignedIds), staff };
+});
+
+route('PUT', '/api/clients/:id/assignments', (u, b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cid = Number(p.id);
+  clientOr403(u, cid);
+  const c = get('SELECT * FROM clients WHERE id=?', cid);
+  if (!c) bad(404, 'Client not found');
+  const cClinic = Number(c.clinic_id) || getUserClinicId(u) || 1;
+  const incomingIds = Array.isArray(b.user_ids) ? [...new Set(b.user_ids.map(Number).filter(Boolean))] : [];
+  const validStaff = incomingIds
+    .map((uid) => get('SELECT id,name,email,role,clinic_id FROM users WHERE id=?', uid))
+    .filter((usr) => usr && ['RBT', 'BCBA'].includes(usr.role) && (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === cClinic));
+
+  run('DELETE FROM assignments WHERE client_id=?', cid);
+  validStaff.forEach((usr) => {
+    run('INSERT INTO assignments VALUES(?,?)', cid, usr.id);
+  });
+
+  const primaryAssignedBcba = validStaff.find((s) => s.role === 'BCBA');
+  if (primaryAssignedBcba) {
+    validStaff.filter((s) => s.role === 'RBT').forEach((rbtUsr) => {
+      const sp = getOrCreateStaffProfileRow(rbtUsr);
+      if (sp && !sp.supervising_bcba_id) {
+        run('UPDATE staff_profiles SET supervising_bcba_id=?, updated_by=?, updated_at=? WHERE id=?',
+          primaryAssignedBcba.id, u.name, new Date().toISOString(), sp.id);
+      }
+    });
+  }
+
+  logAudit(u, {
+    client_id: cid,
+    entity_type: 'client_assignments',
+    entity_id: cid,
+    action: 'UPDATE_CLIENT_ASSIGNMENTS',
+    details: `Updated clinical team for ${c.name}: ${validStaff.map((s) => `${s.name} (${s.role})`).join(', ') || 'None'}`
+  });
+
+  const updatedProfiles = validStaff.map((usr) => hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: false }));
+  return {
+    ok: true,
+    client_id: cid,
+    client_name: c.name,
+    assigned_user_ids: validStaff.map((s) => s.id),
+    assigned: updatedProfiles.map((p) => ({
+      id: p.user_id,
+      name: p.name,
+      role: p.role,
+      job_title: p.job_title,
+      compliance_status: p.compliance_status,
+      compliance_label: p.compliance_label,
+      cert_expiration_date: p.cert_expiration_date,
+      assigned_clients_count: p.assigned_clients_count
+    }))
+  };
 });
 route('POST', '/api/clients/:id/goals', (u, b, p) => {
   clientOr403(u, p.id);
@@ -8766,8 +9870,26 @@ route('GET', '/api/appointments/:id/details', (u, b, p) => {
   if (!raw) bad(404, 'Appointment not found');
   clientOr403(u, raw.client_id);
   const client = get('SELECT * FROM clients WHERE id=?', raw.client_id);
-  const assignedStaff = get('SELECT id,name,email,role FROM users WHERE id=?', raw.user_id);
-  const supervisingBcba = raw.bcba_id ? get('SELECT id,name,email,role FROM users WHERE id=?', raw.bcba_id) : null;
+  const assignedStaff = get('SELECT id,name,email,role,clinic_id,created_at FROM users WHERE id=?', raw.user_id);
+  const assignedStaffRow = assignedStaff ? getOrCreateStaffProfileRow(assignedStaff) : null;
+  const effSupId = raw.bcba_id || (assignedStaffRow && assignedStaffRow.supervising_bcba_id) || null;
+  const supervisingBcba = effSupId ? get('SELECT id,name,email,role,clinic_id,created_at FROM users WHERE id=?', effSupId) : null;
+  const apptClinic = (client && Number(client.clinic_id)) || getUserClinicId(u) || 1;
+  const assignedStaffProfile = assignedStaff ? hydrateStaffProfile(u, assignedStaff, { includeAudit: false, includeDocuments: false, asOfDate: String(raw.start || '').slice(0, 10) }) : null;
+  const supervisingBcbaProfile = supervisingBcba ? hydrateStaffProfile(u, supervisingBcba, { includeAudit: false, includeDocuments: false, asOfDate: String(raw.start || '').slice(0, 10) }) : null;
+  const serviceCode = (raw.role === 'BCBA' || (assignedStaff && assignedStaff.role === 'BCBA')) ? '97155' : '97153';
+  const compatibility = assignedStaff ? evaluateAssignmentCompatibility({
+    clientId: raw.client_id,
+    staffId: raw.user_id,
+    bcbaId: effSupId,
+    serviceDate: String(raw.start || '').slice(0, 10),
+    startTime: String(raw.start || '').slice(11, 16) || '09:00',
+    endTime: String(raw.end || '').slice(11, 16) || '12:00',
+    setting: raw.setting || 'Clinic',
+    serviceCode,
+    clinicId: apptClinic,
+    excludeApptIds: new Set([Number(raw.id)])
+  }) : null;
   const enriched = enrichScheduleAppointments(u, [{
     ...raw,
     client: (client && client.name) || '',
@@ -8794,8 +9916,36 @@ route('GET', '/api/appointments/:id/details', (u, b, p) => {
   return {
     appointment: enriched,
     client,
-    assignedStaff,
-    supervisingBcba,
+    assignedStaff: assignedStaff ? { id: assignedStaff.id, name: assignedStaff.name, email: assignedStaff.email, role: assignedStaff.role } : null,
+    supervisingBcba: supervisingBcba ? { id: supervisingBcba.id, name: supervisingBcba.name, email: supervisingBcba.email, role: supervisingBcba.role } : null,
+    assignedStaffProfile: assignedStaffProfile ? {
+      user_id: assignedStaffProfile.user_id,
+      name: assignedStaffProfile.name,
+      role: assignedStaffProfile.role,
+      job_title: assignedStaffProfile.job_title,
+      credential_type: assignedStaffProfile.credential_type,
+      cert_expiration_date: assignedStaffProfile.cert_expiration_date,
+      compliance_status: assignedStaffProfile.compliance_status,
+      compliance_label: assignedStaffProfile.compliance_label,
+      payer_compliance: assignedStaffProfile.payer_compliance,
+      supervision_requirement_pct: assignedStaffProfile.supervision_requirement_pct,
+      supervision_requirement_note: assignedStaffProfile.supervision_requirement_note,
+      supervision_mtd: assignedStaffProfile.supervision_mtd,
+      can_view_profile: u.role !== 'RBT' || Number(u.id) === Number(assignedStaffProfile.user_id)
+    } : null,
+    supervisingBcbaProfile: supervisingBcbaProfile ? {
+      user_id: supervisingBcbaProfile.user_id,
+      name: supervisingBcbaProfile.name,
+      role: supervisingBcbaProfile.role,
+      job_title: supervisingBcbaProfile.job_title,
+      credential_type: supervisingBcbaProfile.credential_type,
+      cert_expiration_date: supervisingBcbaProfile.cert_expiration_date,
+      compliance_status: supervisingBcbaProfile.compliance_status,
+      compliance_label: supervisingBcbaProfile.compliance_label,
+      can_view_profile: u.role !== 'RBT'
+    } : null,
+    serviceCode,
+    compatibility,
     session: enriched.session,
     activeGoals,
     approvedPlans,
@@ -8881,6 +10031,30 @@ route('POST', '/api/appointments', (u, b) => {
     }
   }
 
+  const compatibility = evaluateAssignmentCompatibility({
+    clientId: effClientId,
+    staffId: staff.id,
+    bcbaId,
+    serviceDate: startVal.slice(0, 10),
+    startTime: startVal.slice(11, 16),
+    endTime: endVal.slice(11, 16),
+    setting: settingVal,
+    serviceCode: staff.role === 'BCBA' ? '97155' : '97153',
+    clinicId: uClinic
+  });
+  if (compatibility.hardStops.length && !b.force_book) {
+    bad(409, `Assignment compatibility hard stop: ${compatibility.hardStops.map((h) => h.message).join('; ')}`);
+  }
+  if (compatibility.hardStops.length && b.force_book) {
+    logAudit(u, {
+      client_id: effClientId,
+      entity_type: 'staff_profile',
+      entity_id: staff.id,
+      action: 'ASSIGNMENT_COMPATIBILITY_OVERRIDE',
+      details: `Overrode compatibility hard stop(s) booking ${staff.name} on ${startVal.slice(0, 10)}: ${compatibility.hardStops.map((h) => h.message).join('; ')}`
+    });
+  }
+
   const nowIso = new Date().toISOString();
   const r = run('INSERT INTO appointments(client_id,user_id,start,end,role,setting,bcba_id,status,series_id,series_meta_json,buffer_min,address,location_detail,meeting_point,notes,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     effClientId, staff.id, startVal, endVal, staff.role, settingVal, bcbaId, 'scheduled', b.series_id || '', '{}', bufferMin, addressVal, locationDetailVal, meetingPointVal, notesVal, u.name, nowIso, u.name, nowIso);
@@ -8929,6 +10103,7 @@ route('POST', '/api/appointments', (u, b) => {
     buffer_min: bufferMin,
     status: 'scheduled',
     warnings: safeguard ? safeguard.warnings : [],
+    compatibility,
     session_id: startedSessionId,
     session_view: startedSessionView
   };
@@ -9142,6 +10317,38 @@ route('PUT', '/api/appointments/:id', (u, b, p) => {
     }
   }
 
+  let compatibility = null;
+  if (newStatus === 'scheduled' && targets.length) {
+    const firstT = targets[0];
+    const checkDate = (scope === 'single' && reqSingleDate) ? reqSingleDate : String(firstT.start || '').slice(0, 10);
+    const checkSt = reqStartTime || String(firstT.start || '').slice(11, 16) || '09:00';
+    const checkEn = reqEndTime || String(firstT.end || '').slice(11, 16) || '12:00';
+    compatibility = evaluateAssignmentCompatibility({
+      clientId: ex.client_id,
+      staffId: staff.id,
+      bcbaId: newBcbaId,
+      serviceDate: checkDate,
+      startTime: checkSt,
+      endTime: checkEn,
+      setting: newSetting,
+      serviceCode: staff.role === 'BCBA' ? '97155' : '97153',
+      clinicId: getUserClinicId(u),
+      excludeApptIds: excludeSet
+    });
+    if (compatibility.hardStops.length && !b.force_book) {
+      bad(409, `Assignment compatibility hard stop: ${compatibility.hardStops.map((h) => h.message).join('; ')}`);
+    }
+    if (compatibility.hardStops.length && b.force_book) {
+      logAudit(u, {
+        client_id: ex.client_id,
+        entity_type: 'staff_profile',
+        entity_id: staff.id,
+        action: 'ASSIGNMENT_COMPATIBILITY_OVERRIDE',
+        details: `Overrode compatibility hard stop(s) updating appt #${ex.id} for ${staff.name}: ${compatibility.hardStops.map((h) => h.message).join('; ')}`
+      });
+    }
+  }
+
   let updatedCount = 0;
   let primaryStart = ex.start;
   let primaryEnd = ex.end;
@@ -9189,7 +10396,8 @@ route('PUT', '/api/appointments/:id', (u, b, p) => {
     location_detail: newLocationDetail,
     meeting_point: newMeetingPoint,
     status: newStatus,
-    buffer_min: newBuffer
+    buffer_min: newBuffer,
+    compatibility
   };
 });
 
@@ -9855,6 +11063,410 @@ route('GET', '/api/staff', (u) => {
     .filter((usr) => isSuper || (Number(usr.clinic_id) || 1) === uClinic)
     .map(({ id, name, email, role, clinic_id }) => ({ id, name, email, role, clinic_id: Number(clinic_id) || 1 }));
 });
+
+route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
+  need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
+  const uClinic = getUserClinicId(u);
+  const isSuper = u.role === 'SUPER_ADMIN';
+  const q = (ctx && ctx.q) || {};
+  const roleFilter = String(q.role || '').trim().toUpperCase();
+  const statusFilter = String(q.status || '').trim().toLowerCase();
+  const locFilter = String(q.location || '').trim().toLowerCase();
+  const credFilter = String(q.credential_type || '').trim().toLowerCase();
+  const search = String(q.search || '').trim().toLowerCase();
+  const expWithin = Number(q.expiring_within) || 0;
+
+  let staffUsers = all('SELECT id,name,email,role,clinic_id,created_at FROM users')
+    .filter((usr) => ['RBT', 'BCBA', 'ADMIN', 'OWNER'].includes(usr.role) && (isSuper || (Number(usr.clinic_id) || 1) === uClinic));
+  if (u.role === 'RBT') {
+    staffUsers = staffUsers.filter((usr) => Number(usr.id) === Number(u.id));
+  }
+
+  let profiles = staffUsers.map((usr) => hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: true }));
+  if (roleFilter && roleFilter !== 'ALL') {
+    profiles = profiles.filter((p) => String(p.role || '').toUpperCase() === roleFilter || String(p.role_template || '').toUpperCase() === roleFilter);
+  }
+  if (statusFilter && statusFilter !== 'all') {
+    profiles = profiles.filter((p) => p.compliance_status === statusFilter || String(p.employment_status || '').toLowerCase() === statusFilter);
+  }
+  if (locFilter && locFilter !== 'all') {
+    profiles = profiles.filter((p) => String(p.work_locations || '').toLowerCase().includes(locFilter));
+  }
+  if (credFilter && credFilter !== 'all') {
+    profiles = profiles.filter((p) => String(p.credential_type || '').toLowerCase().includes(credFilter));
+  }
+  if (expWithin > 0) {
+    profiles = profiles.filter((p) => (p.compliance_items || []).some((it) => it.daysLeft !== null && it.daysLeft <= expWithin));
+  }
+  if (search) {
+    profiles = profiles.filter((p) =>
+      `${p.name} ${p.email} ${p.job_title} ${p.staff_code} ${p.credential_type} ${p.work_locations} ${(p.assigned_clients || []).map((c) => c.name).join(' ')}`.toLowerCase().includes(search)
+    );
+  }
+
+  const bcbas = all('SELECT id,name,role,clinic_id FROM users')
+    .filter((usr) => usr.role === 'BCBA' && (isSuper || (Number(usr.clinic_id) || 1) === uClinic))
+    .map(({ id, name }) => ({ id, name }));
+
+  const compliance = u.role === 'RBT' ? null : buildAgencyComplianceDashboard(u, uClinic);
+  return {
+    profiles,
+    bcbas,
+    docTypes: STAFF_DOC_TYPES,
+    roleTemplates: STAFF_ROLE_TEMPLATES,
+    complianceSummary: compliance ? compliance.summary : null,
+    complianceAlerts: compliance ? compliance.alerts : [],
+    complianceConfig: getComplianceConfig(uClinic),
+    canManageCompliance: ['OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role),
+    canEditProfiles: ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role)
+  };
+});
+
+route('GET', '/api/staff/compliance', (u) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const uClinic = getUserClinicId(u);
+  return buildAgencyComplianceDashboard(u, uClinic);
+});
+
+route('PUT', '/api/staff/compliance/config', (u, b) => {
+  need(u, 'OWNER', 'ADMIN');
+  const uClinic = getUserClinicId(u);
+  const updated = saveComplianceConfig(b || {}, uClinic, u.name);
+  logAudit(u, {
+    entity_type: 'compliance_config',
+    entity_id: uClinic,
+    action: 'UPDATE_COMPLIANCE_CONFIG',
+    details: `Updated credential compliance reminders (${updated.reminder_days.join('/')}d) and compatibility rules`
+  });
+  return { ok: true, config: updated };
+});
+
+route('GET', '/api/staff/compliance/export-csv', (u) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const uClinic = getUserClinicId(u);
+  const dash = buildAgencyComplianceDashboard(u, uClinic);
+  const csvEsc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const header = ['Staff ID', 'Name', 'Role', 'Job Title', 'Employment Status', 'Work Locations', 'Credential Type', 'Cert Expiration', 'State License Exp', 'CPR Status', 'CPR Expiration', 'Background Clearance', 'Payer Enrollment', 'Supervising BCBA', 'Assigned Clients', 'Compliance Status', 'Verified By', 'Verified At'];
+  const rows = dash.profiles.map((p) => [
+    p.staff_code,
+    p.name,
+    p.role,
+    p.job_title,
+    p.employment_status,
+    p.work_locations,
+    p.credential_type,
+    p.cert_expiration_date || 'N/A',
+    p.state_license_expiration || 'N/A',
+    p.cpr_status,
+    p.cpr_expiration_date || 'N/A',
+    p.background_status,
+    p.payer_enrollment_status,
+    p.supervising_bcba ? p.supervising_bcba.name : '',
+    (p.assigned_clients || []).map((c) => c.name).join('; '),
+    p.compliance_label,
+    p.verified_by || '',
+    p.verified_at || ''
+  ]);
+  const csv = [header.map(csvEsc).join(','), ...rows.map((r) => r.map(csvEsc).join(','))].join('\n');
+  logAudit(u, {
+    entity_type: 'staff_compliance',
+    entity_id: uClinic,
+    action: 'STAFF_COMPLIANCE_EXPORT',
+    details: `Exported clinical staff credential compliance CSV (${rows.length} staff rows)`
+  });
+  return {
+    filename: `Clinical_Staff_Credential_Compliance_${getLocalDate()}.csv`,
+    rowCount: rows.length,
+    csv
+  };
+});
+
+route('GET', '/api/staff/:id/profile', (u, _b, p, ctx) => {
+  need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
+  const targetId = Number(p.id);
+  const targetUser = get('SELECT id,name,email,role,clinic_id,created_at FROM users WHERE id=?', targetId);
+  if (!targetUser || !['RBT', 'BCBA', 'ADMIN', 'OWNER'].includes(targetUser.role)) bad(404, 'Clinical staff member not found');
+  const uClinic = getUserClinicId(u);
+  if (u.role !== 'SUPER_ADMIN' && (Number(targetUser.clinic_id) || 1) !== uClinic) {
+    bad(403, 'Not allowed to access staff profiles from another clinic');
+  }
+  if (u.role === 'RBT' && Number(u.id) !== targetId) {
+    bad(403, 'RBTs can only view their own Clinical Staff Profile');
+  }
+  const profile = hydrateStaffProfile(u, targetUser, { includeAudit: true, includeDocuments: true });
+  const bcbas = all('SELECT id,name,role,clinic_id FROM users')
+    .filter((usr) => usr.role === 'BCBA' && (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === (Number(targetUser.clinic_id) || 1)))
+    .map(({ id, name }) => ({ id, name }));
+  logAudit(u, {
+    entity_type: 'staff_profile',
+    entity_id: targetId,
+    action: 'STAFF_PROFILE_READ',
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `${u.role} viewed Clinical Staff Profile for ${targetUser.name}`
+  });
+  return { profile, bcbas, docTypes: STAFF_DOC_TYPES, roleTemplates: STAFF_ROLE_TEMPLATES };
+});
+
+route('PUT', '/api/staff/:id/profile', (u, b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const targetId = Number(p.id);
+  const targetUser = get('SELECT id,name,email,role,clinic_id,created_at FROM users WHERE id=?', targetId);
+  if (!targetUser || !['RBT', 'BCBA', 'ADMIN', 'OWNER'].includes(targetUser.role)) bad(404, 'Clinical staff member not found');
+  const uClinic = getUserClinicId(u);
+  if (u.role !== 'SUPER_ADMIN' && (Number(targetUser.clinic_id) || 1) !== uClinic) {
+    bad(403, 'Not allowed to edit staff profiles from another clinic');
+  }
+  const prof = getOrCreateStaffProfileRow(targetUser);
+  const cleanStr = (v, fallback = '') => (v === undefined ? fallback : String(v ?? '').trim());
+  const validRoleTpl = ['RBT', 'BCBA', 'BCaBA', 'ADMIN'].includes(b.role_template) ? b.role_template : prof.role_template;
+  const validEmpStatus = ['Active', 'Onboarding', 'On Leave', 'Inactive'].includes(b.employment_status) ? b.employment_status : prof.employment_status;
+  const validEmpType = ['Full-Time', 'Part-Time', 'Contractor', 'Per Diem'].includes(b.employment_type) ? b.employment_type : prof.employment_type;
+  const validCredStatuses = new Set(['active_verified', 'pending_verification', 'missing', 'expired', 'suspended']);
+  const validPayerStatuses = new Set(['enrolled_active', 'pending_enrollment', 'not_required', 'lapsed']);
+
+  const certStatus = validCredStatuses.has(b.cert_status) ? b.cert_status : prof.cert_status;
+  const cprStatus = validCredStatuses.has(b.cpr_status) ? b.cpr_status : prof.cpr_status;
+  const bgStatus = validCredStatuses.has(b.background_status) ? b.background_status : prof.background_status;
+  const compStatus = validCredStatuses.has(b.competency_status) ? b.competency_status : prof.competency_status;
+  const payerStatus = validPayerStatuses.has(b.payer_enrollment_status) ? b.payer_enrollment_status : prof.payer_enrollment_status;
+
+  let supBcbaId = prof.supervising_bcba_id;
+  if (b.supervising_bcba_id !== undefined) {
+    if (b.supervising_bcba_id === null || b.supervising_bcba_id === '') {
+      supBcbaId = null;
+    } else {
+      const supU = get('SELECT id,role,clinic_id FROM users WHERE id=?', Number(b.supervising_bcba_id));
+      if (!supU || supU.role !== 'BCBA' || (u.role !== 'SUPER_ADMIN' && (Number(supU.clinic_id) || 1) !== (Number(targetUser.clinic_id) || 1))) {
+        bad(400, 'Selected supervising BCBA is invalid for this clinic');
+      }
+      supBcbaId = Number(supU.id);
+    }
+  }
+
+  const trainingsJson = Array.isArray(b.required_trainings)
+    ? JSON.stringify(b.required_trainings.slice(0, 20).map((t) => ({
+        name: String(t.name || '').trim(),
+        status: validCredStatuses.has(t.status) ? t.status : 'pending_verification',
+        completed_date: String(t.completed_date || '').slice(0, 10),
+        expiration_date: String(t.expiration_date || '').slice(0, 10)
+      })).filter((t) => t.name))
+    : prof.required_trainings_json;
+
+  const nowIso = new Date().toISOString();
+  const markVerified = Boolean(b.mark_verified || (certStatus === 'active_verified' && prof.cert_status !== 'active_verified'));
+  const verifiedBy = markVerified ? `${u.name} (${u.role})` : prof.verified_by;
+  const verifiedAt = markVerified ? nowIso : prof.verified_at;
+  const verificationNote = b.verification_note !== undefined ? cleanStr(b.verification_note) : prof.verification_note;
+
+  const keepOrUpdateSecret = (incoming, current) => {
+    if (incoming === undefined) return current || '';
+    const s = String(incoming ?? '').trim();
+    if (s.startsWith('••••')) return current || '';
+    return s;
+  };
+
+  run(
+    `UPDATE staff_profiles SET
+      staff_code=?, job_title=?, role_template=?, phone=?,
+      employment_status=?, employment_type=?, hire_date=?, work_locations=?,
+      credential_type=?, issuing_org=?, cert_number=?, cert_status=?, cert_issue_date=?, cert_expiration_date=?,
+      state_license_number=?, state_license_state=?, state_license_expiration=?,
+      cpr_status=?, cpr_expiration_date=?, background_status=?, background_verified_date=?,
+      competency_status=?, competency_date=?, required_trainings_json=?,
+      npi_number=?, payer_enrollment_status=?, payer_enrollment_effective_date=?, payer_notes=?,
+      supervising_bcba_id=?, primary_service_code=?, approved_service_codes=?,
+      supervision_requirement_pct=?, supervision_requirement_note=?, caseload_capacity=?,
+      verified_by=?, verified_at=?, verification_note=?, updated_by=?, updated_at=?
+    WHERE id=?`,
+    cleanStr(b.staff_code, prof.staff_code),
+    cleanStr(b.job_title, prof.job_title),
+    validRoleTpl,
+    cleanStr(b.phone, prof.phone),
+    validEmpStatus,
+    validEmpType,
+    cleanStr(b.hire_date, prof.hire_date).slice(0, 10),
+    cleanStr(b.work_locations, prof.work_locations),
+    cleanStr(b.credential_type, prof.credential_type),
+    cleanStr(b.issuing_org, prof.issuing_org),
+    keepOrUpdateSecret(b.cert_number, prof.cert_number),
+    certStatus,
+    cleanStr(b.cert_issue_date, prof.cert_issue_date).slice(0, 10),
+    cleanStr(b.cert_expiration_date, prof.cert_expiration_date).slice(0, 10),
+    keepOrUpdateSecret(b.state_license_number, prof.state_license_number),
+    cleanStr(b.state_license_state, prof.state_license_state).slice(0, 8),
+    cleanStr(b.state_license_expiration, prof.state_license_expiration).slice(0, 10),
+    cprStatus,
+    cleanStr(b.cpr_expiration_date, prof.cpr_expiration_date).slice(0, 10),
+    bgStatus,
+    cleanStr(b.background_verified_date, prof.background_verified_date).slice(0, 10),
+    compStatus,
+    cleanStr(b.competency_date, prof.competency_date).slice(0, 10),
+    trainingsJson,
+    keepOrUpdateSecret(b.npi_number, prof.npi_number),
+    payerStatus,
+    cleanStr(b.payer_enrollment_effective_date, prof.payer_enrollment_effective_date).slice(0, 10),
+    cleanStr(b.payer_notes, prof.payer_notes),
+    supBcbaId,
+    cleanStr(b.primary_service_code, prof.primary_service_code),
+    cleanStr(b.approved_service_codes, prof.approved_service_codes),
+    b.supervision_requirement_pct !== undefined ? Math.max(0, Math.min(100, Number(b.supervision_requirement_pct) || 0)) : prof.supervision_requirement_pct,
+    cleanStr(b.supervision_requirement_note, prof.supervision_requirement_note),
+    b.caseload_capacity !== undefined ? Math.max(0, Math.min(100, Number(b.caseload_capacity) || 0)) : prof.caseload_capacity,
+    verifiedBy,
+    verifiedAt,
+    verificationNote,
+    u.name,
+    nowIso,
+    prof.id
+  );
+
+  logAudit(u, {
+    entity_type: 'staff_profile',
+    entity_id: targetId,
+    action: markVerified ? 'STAFF_CREDENTIAL_VERIFY' : 'STAFF_PROFILE_UPDATE',
+    details: `${markVerified ? 'Verified credentials and updated' : 'Updated'} Clinical Staff Profile for ${targetUser.name} (cert=${certStatus}, exp=${cleanStr(b.cert_expiration_date, prof.cert_expiration_date) || 'none'}, payer=${payerStatus})`
+  });
+
+  return { ok: true, profile: hydrateStaffProfile(u, targetUser, { includeAudit: true, includeDocuments: true }) };
+});
+
+route('POST', '/api/staff/:id/documents', (u, b, p) => {
+  need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
+  const targetId = Number(p.id);
+  const targetUser = get('SELECT id,name,email,role,clinic_id,created_at FROM users WHERE id=?', targetId);
+  if (!targetUser || !['RBT', 'BCBA', 'ADMIN', 'OWNER'].includes(targetUser.role)) bad(404, 'Clinical staff member not found');
+  const uClinic = getUserClinicId(u);
+  if (u.role !== 'SUPER_ADMIN' && (Number(targetUser.clinic_id) || 1) !== uClinic) {
+    bad(403, 'Not allowed to upload documents for another clinic');
+  }
+  if (u.role === 'RBT' && Number(u.id) !== targetId) {
+    bad(403, 'RBTs may only upload documents to their own profile');
+  }
+  const docType = STAFF_DOC_TYPES[b.doc_type] ? b.doc_type : 'training_certificate';
+  if (STAFF_DOC_TYPES[docType].restricted && !['OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role)) {
+    bad(403, 'Employment documents are restricted to Practice Owners and Administrators');
+  }
+  const title = String(b.title || STAFF_DOC_TYPES[docType].label).trim();
+  const fileName = String(b.file_name || `${docType}.pdf`).trim().slice(0, 140);
+  const mimeType = String(b.mime_type || 'application/pdf').trim().slice(0, 80);
+  const dataUrl = String(b.file_data_url || '').trim();
+  if (dataUrl) {
+    if (dataUrl.length > 500000) bad(400, 'Document file exceeds 350 KB upload limit');
+    if (!/^data:(application\/pdf|image\/(png|jpeg|jpg|webp)|text\/plain);base64,/i.test(dataUrl)) {
+      bad(400, 'Unsupported document format. Upload PDF, PNG, JPEG, WebP, or plain text.');
+    }
+  }
+  const existingSame = all('SELECT version FROM staff_documents WHERE user_id=? AND doc_type=?', targetId, docType);
+  const nextVersion = existingSame.reduce((m, r) => Math.max(m, Number(r.version) || 0), 0) + 1;
+  const canInstantVerify = ['OWNER', 'ADMIN', 'BCBA', 'SUPER_ADMIN'].includes(u.role) && b.mark_verified === true;
+  const status = canInstantVerify ? 'active_verified' : 'pending_verification';
+  const nowIso = new Date().toISOString();
+  const issueDate = String(b.issue_date || '').slice(0, 10);
+  const expDate = String(b.expiration_date || '').slice(0, 10);
+  const reviewNote = String(b.review_note || '').trim();
+
+  const res = run(
+    'INSERT INTO staff_documents(user_id,clinic_id,doc_type,title,file_name,mime_type,file_data_url,version,status,issue_date,expiration_date,uploaded_by,uploaded_at,reviewer_name,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    targetId, Number(targetUser.clinic_id) || 1, docType, title, fileName, mimeType, dataUrl, nextVersion, status,
+    issueDate, expDate, `${u.name} (${u.role})`, nowIso,
+    canInstantVerify ? `${u.name} (${u.role})` : '',
+    canInstantVerify ? nowIso : '',
+    reviewNote
+  );
+  logAudit(u, {
+    entity_type: 'staff_document',
+    entity_id: targetId,
+    action: 'STAFF_DOCUMENT_UPLOAD',
+    details: `Uploaded ${title} v${nextVersion} (${fileName}) for ${targetUser.name} [status=${status}]`
+  });
+  return {
+    ok: true,
+    document_id: Number(res.lastInsertRowid),
+    version: nextVersion,
+    status,
+    profile: hydrateStaffProfile(u, targetUser, { includeAudit: true, includeDocuments: true })
+  };
+});
+
+route('PUT', '/api/staff/:id/documents/:docId/verify', (u, b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const targetId = Number(p.id);
+  const docId = Number(p.docId);
+  const targetUser = get('SELECT id,name,email,role,clinic_id,created_at FROM users WHERE id=?', targetId);
+  if (!targetUser) bad(404, 'Staff member not found');
+  const uClinic = getUserClinicId(u);
+  if (u.role !== 'SUPER_ADMIN' && (Number(targetUser.clinic_id) || 1) !== uClinic) {
+    bad(403, 'Not allowed to verify documents for another clinic');
+  }
+  const doc = get('SELECT * FROM staff_documents WHERE id=? AND user_id=?', docId, targetId);
+  if (!doc) bad(404, 'Document not found');
+  const nextStatus = ['active_verified', 'pending_verification', 'expired', 'missing'].includes(b.status) ? b.status : 'active_verified';
+  const nextExp = b.expiration_date !== undefined ? String(b.expiration_date || '').slice(0, 10) : (doc.expiration_date || '');
+  const reviewNote = String(b.review_note || '').trim() || `Verified by ${u.name}`;
+  const nowIso = new Date().toISOString();
+
+  run(
+    'UPDATE staff_documents SET status=?, expiration_date=?, reviewer_name=?, reviewed_at=?, review_note=? WHERE id=?',
+    nextStatus, nextExp, `${u.name} (${u.role})`, nowIso, reviewNote, doc.id
+  );
+
+  const prof = getOrCreateStaffProfileRow(targetUser);
+  if (prof) {
+    if (doc.doc_type === 'rbt_certification' || doc.doc_type === 'bcba_certification') {
+      run('UPDATE staff_profiles SET cert_status=?, cert_expiration_date=?, verified_by=?, verified_at=?, verification_note=?, updated_by=?, updated_at=? WHERE id=?',
+        nextStatus, nextExp || prof.cert_expiration_date, `${u.name} (${u.role})`, nowIso, reviewNote, u.name, nowIso, prof.id);
+    } else if (doc.doc_type === 'state_license') {
+      run('UPDATE staff_profiles SET state_license_expiration=?, verified_by=?, verified_at=?, updated_by=?, updated_at=? WHERE id=?',
+        nextExp || prof.state_license_expiration, `${u.name} (${u.role})`, nowIso, u.name, nowIso, prof.id);
+    } else if (doc.doc_type === 'cpr_first_aid') {
+      run('UPDATE staff_profiles SET cpr_status=?, cpr_expiration_date=?, updated_by=?, updated_at=? WHERE id=?',
+        nextStatus, nextExp || prof.cpr_expiration_date, u.name, nowIso, prof.id);
+    } else if (doc.doc_type === 'background_clearance') {
+      run('UPDATE staff_profiles SET background_status=?, background_verified_date=?, updated_by=?, updated_at=? WHERE id=?',
+        nextStatus, nextStatus === 'active_verified' ? getLocalDate() : prof.background_verified_date, u.name, nowIso, prof.id);
+    } else if (doc.doc_type === 'competency_assessment') {
+      run('UPDATE staff_profiles SET competency_status=?, competency_date=?, updated_by=?, updated_at=? WHERE id=?',
+        nextStatus, nextStatus === 'active_verified' ? getLocalDate() : prof.competency_date, u.name, nowIso, prof.id);
+    } else if (doc.doc_type === 'payer_credentialing') {
+      const pSt = nextStatus === 'active_verified' ? 'enrolled_active' : (nextStatus === 'expired' ? 'lapsed' : 'pending_enrollment');
+      run('UPDATE staff_profiles SET payer_enrollment_status=?, updated_by=?, updated_at=? WHERE id=?',
+        pSt, u.name, nowIso, prof.id);
+    }
+  }
+
+  logAudit(u, {
+    entity_type: 'staff_document',
+    entity_id: targetId,
+    action: 'STAFF_CREDENTIAL_VERIFY',
+    details: `${u.name} (${u.role}) marked ${doc.title} v${doc.version} as ${nextStatus}${nextExp ? ` (exp ${nextExp})` : ''} — ${reviewNote}`
+  });
+
+  return { ok: true, profile: hydrateStaffProfile(u, targetUser, { includeAudit: true, includeDocuments: true }) };
+});
+
+route('DELETE', '/api/staff/:id/documents/:docId', (u, _b, p) => {
+  need(u, 'OWNER', 'ADMIN');
+  const targetId = Number(p.id);
+  const docId = Number(p.docId);
+  const targetUser = get('SELECT id,name,clinic_id FROM users WHERE id=?', targetId);
+  if (!targetUser) bad(404, 'Staff member not found');
+  const uClinic = getUserClinicId(u);
+  if (u.role !== 'SUPER_ADMIN' && (Number(targetUser.clinic_id) || 1) !== uClinic) {
+    bad(403, 'Not allowed to delete documents for another clinic');
+  }
+  const doc = get('SELECT * FROM staff_documents WHERE id=? AND user_id=?', docId, targetId);
+  if (!doc) bad(404, 'Document not found');
+  run('DELETE FROM staff_documents WHERE id=?', doc.id);
+  logAudit(u, {
+    entity_type: 'staff_document',
+    entity_id: targetId,
+    action: 'STAFF_DOCUMENT_DELETE',
+    details: `Removed document ${doc.title} v${doc.version} for ${targetUser.name}`
+  });
+  return { deleted: true, id: doc.id };
+});
+
 route('POST', '/api/staff', (u, b) => {
   need(u, 'OWNER', 'ADMIN', 'BCBA');
   if (!b.name || !b.email) bad(400, 'Name and email required');
@@ -9872,6 +11484,8 @@ route('POST', '/api/staff', (u, b) => {
   const emailClean = String(b.email).trim().toLowerCase();
   if (get('SELECT id FROM users WHERE email=?', emailClean)) bad(409, 'A user with this email already exists');
   const r = run('INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)', String(b.name).trim(), emailClean, hash(b.password || crypto.randomBytes(10).toString('hex')), role, FB.generateFirebaseUid(emailClean), new Date().toISOString(), uClinic);
+  const newUser = get('SELECT * FROM users WHERE id=?', Number(r.lastInsertRowid));
+  if (newUser) getOrCreateStaffProfileRow(newUser);
   return { id: Number(r.lastInsertRowid), name: b.name, email: emailClean, role, clinic_id: uClinic };
 });
 
