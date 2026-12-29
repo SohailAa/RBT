@@ -13,6 +13,20 @@ jobs:
   verify-clinical-and-hipaa:
     name: SQLite, MemoryDB, Security Hygiene, HIPAA Production Mode & Container Check
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: eba_test
+          POSTGRES_PASSWORD: eba_test
+          POSTGRES_DB: eba_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U eba_test -d eba_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -68,53 +82,18 @@ jobs:
           VERCEL: '1'
         run: node test.js
 
-      - name: Verify fail-closed boot when EBA_PRODUCTION_MODE=1 lacks DATABASE_URL
-        run: |
-          node -e "
-            const { spawnSync } = require('child_process');
-            const r = spawnSync(process.execPath, ['-e', \"require('./server')\"], {
-              env: { ...process.env, EBA_PRODUCTION_MODE: '1', DATABASE_URL: '', SESSION_SECRET: 'ci-production-secret-minimum-32-chars-ok', EBA_MFA_ENCRYPTION_KEY: 'ci-mfa-key-separate-minimum-32-chars-ok', EBA_ALLOW_NON_PG_PROD_TEST: '' },
-              encoding: 'utf8'
-            });
-            if (r.status === 0 || !String(r.stderr || '').includes('DATABASE_URL')) {
-              console.error('FAIL: Server should fail closed without DATABASE_URL in production mode', r);
-              process.exit(1);
-            }
-            console.log('PASS: Server fails closed when DATABASE_URL is missing in production mode');
-          "
-
-      - name: Verify strict EBA_PRODUCTION_MODE=1 boot & guardrails
+      - name: Verify strict EBA_PRODUCTION_MODE=1 on PostgreSQL
         env:
-          VERCEL: '1'
           EBA_PRODUCTION_MODE: '1'
-          EBA_ALLOW_NON_PG_PROD_TEST: '1'
           EBA_DISABLE_NETWORK_FIREBASE: '1'
           SESSION_SECRET: 'ci-production-secret-minimum-32-chars-ok'
           EBA_MFA_ENCRYPTION_KEY: 'ci-mfa-key-separate-minimum-32-chars-ok'
           EBA_SUPER_ADMIN_EMAIL: 'founder@ebaplatform.test'
           EBA_SUPER_ADMIN_PASSWORD: 'StrongProdPassword!2026'
+          DATABASE_URL: postgresql://eba_test:eba_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/eba_test
         run: |
-          node -e "
-            const http = require('http');
-            const handler = require('./server');
-            (async () => {
-              const s = http.createServer(handler);
-              await new Promise(r => s.listen(0, '127.0.0.1', r));
-              const base = 'http://127.0.0.1:' + s.address().port;
-              const health = await (await fetch(base + '/api/health')).json();
-              const demoLogin = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email: 'owner@eba.test', password: 'password' }) });
-              const pubReg = await fetch(base + '/api/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Rand', email: 'rand@test.com', password: 'StrongPassword!123', role: 'BCBA' }) });
-              const fbAuthProd = await fetch(base + '/api/auth/firebase', { method: 'POST', body: JSON.stringify({ idToken: 'fake' }) });
-              const saLogin = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email: 'founder@ebaplatform.test', password: 'StrongProdPassword!2026' }) });
-              const saJson = await saLogin.json();
-              s.close();
-              if (!health.ok || !health.productionMode || !health.hipaa.clientVaultDisabled || health.database || demoLogin.status !== 401 || pubReg.status !== 403 || fbAuthProd.status !== 403 || saLogin.status !== 200 || saJson.role !== 'SUPER_ADMIN') {
-                console.error('Production guardrail check failed:', { health, demoStatus: demoLogin.status, pubRegStatus: pubReg.status, fbAuthProdStatus: fbAuthProd.status, saStatus: saLogin.status });
-                process.exit(1);
-              }
-              console.log('PASS: Production HIPAA mode boot and guardrails verified');
-            })();
-          "
+          npm install --include=optional --no-package-lock --no-audit --no-fund
+          node scripts/test-production-access.js
 
       - name: Verify HIPAA Production Docker image builds cleanly
         run: docker build -t eba-clinical-ci:latest .

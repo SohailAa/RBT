@@ -1554,6 +1554,27 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
      migFiles.length >= 1 && migFiles[0].sql.includes('trg_audit_logs_immutable'),
      'PostgreSQL Production Adapter: Translates SQLite placeholders, quotes "end", appends RETURNING id, enforces TLS, and loads immutable HIPAA migration SQL');
 
+  const { spawnSync } = require('node:child_process');
+  for (const [databaseUrl, disablePostgres, scenario] of [
+    ['', '0', 'missing DATABASE_URL'],
+    ['postgresql://localhost/eba_test', '1', 'PostgreSQL explicitly disabled']
+  ]) {
+    const boot = spawnSync(process.execPath, ['-e', "require('./server')"], {
+      cwd: __dirname,
+      env: {
+        ...process.env,
+        EBA_PRODUCTION_MODE: '1',
+        SESSION_SECRET: 'test-production-session-secret-32-chars',
+        DATABASE_URL: databaseUrl,
+        EBA_DISABLE_POSTGRES: disablePostgres
+      },
+      encoding: 'utf8',
+      timeout: 5000
+    });
+    ok(boot.status === 1 && boot.stderr.includes('EBA_PRODUCTION_MODE=1 requires PostgreSQL'),
+       `Production refuses database fallback with ${scenario}`);
+  }
+
   // 3. Super-Admin Availability Lockdown + White-Glove HIPAA Pilot Clinic Provisioning + Owner Invite Acceptance
   const pubCfgRes = await fetch(base + '/api/config/public').then(async (x) => ({ s: x.status, j: await x.json() }));
   const demoSaBlocked = await fetch(base + '/api/login', {
@@ -3808,7 +3829,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       const cDetail1 = await ownA('GET', `/api/clients/${cid1}`);
       const rbtBlockedUnassigned = await rbtA('GET', `/api/clients/${cid1}`);
       const crossAssignBlocked = await ownA('PUT', `/api/clients/${cid1}/assignments`, { rbt_ids: [rbtBAcc.j.id] });
-      const assignOk = await ownA('PUT', `/api/clients/${cid1}/assignments`, { rbt_ids: [rbtAAcc.j.id], parent_id: parAAcc.j.id });
+      const legacyCaregiverBlocked = await ownA('PUT', `/api/clients/${cid1}/assignments`, { parent_id: parAAcc.j.id });
+      const assignOk = await ownA('PUT', `/api/clients/${cid1}/assignments`, { rbt_ids: [rbtAAcc.j.id] });
+      const caregiverGrant = await ownA('PUT', `/api/clients/${cid1}/caregiver`, { email: 'parent@cedaraba.test', authority_verified: true });
       const rbtAllowedAssigned = await rbtA('GET', `/api/clients/${cid1}`);
       const parAllowedChild = await parA('GET', '/api/clients');
       ok(cCreate.s === 200 &&
@@ -3817,7 +3840,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
          Array.isArray(cDetail1.j.auths) && cDetail1.j.auths.length === 0 &&
          rbtBlockedUnassigned.s === 403 &&
          crossAssignBlocked.s === 403 &&
-         assignOk.s === 200 &&
+         legacyCaregiverBlocked.s === 400 && assignOk.s === 200 && caregiverGrant.s === 200 &&
          rbtAllowedAssigned.s === 200 &&
          Array.isArray(parAllowedChild.j) && parAllowedChild.j.length === 1 && Number(parAllowedChild.j[0].id) === Number(cid1),
          'Stage 3 Minimum Necessary & Zero Demo Leaks: No auto-assign RBTs, no fake auths/peak windows, explicit Care Team assignment & cross-clinic block verified');

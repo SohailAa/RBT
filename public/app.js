@@ -73,6 +73,7 @@ let showSessionNotesBox = false;
 let loginAuthTab = 'signin';
 let publicAppConfig = { productionMode: false, demoMode: true, superAdminDemoVisible: false, superAdminConfigured: false, allowClientVault: true, hipaaIdleTimeoutMin: 15, dbEngine: 'sqlite', paymentsEnabled: false };
 let publicConfigLoaded = false;
+let allowLocalBehaviorTimers = false;
 let pendingInviteToken = '';
 let pendingInviteInfo = null;
 let pendingResetToken = '';
@@ -2190,7 +2191,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261229_01';
+const EBA_CLIENT_BUILD = '20261229_02';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -2351,7 +2352,7 @@ function consumePostLoginReturnHash(role) {
   return '';
 }
 function readAllPersistedBehTimers() {
-  if (typeof localStorage === 'undefined') return {};
+  if (!allowLocalBehaviorTimers || typeof localStorage === 'undefined') return {};
   try {
     const raw = localStorage.getItem(ACTIVE_BEH_TIMERS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
@@ -2359,7 +2360,7 @@ function readAllPersistedBehTimers() {
   } catch { return {}; }
 }
 function savePersistedBehTimers(sessionId) {
-  if (!sessionId || typeof localStorage === 'undefined') return;
+  if (!allowLocalBehaviorTimers || !sessionId || typeof localStorage === 'undefined') return;
   const sidKey = String(Number(sessionId));
   const store = readAllPersistedBehTimers();
   const entries = {};
@@ -2934,6 +2935,29 @@ window.go = (r, id) => {
 };
 
 // ---------- Views ----------
+
+function mandatoryMfaGateView() {
+  const recoveryCodes = lastMfaRecoveryCodes || [];
+  return `
+    <div class="login-container"><div class="login-box">
+      <h2>Set up staff MFA</h2>
+      ${recoveryCodes.length ? `
+        <p>Save these one-time recovery codes in a secure place before continuing.</p>
+        <ul>${recoveryCodes.map((code) => `<li><code>${esc(code)}</code></li>`).join('')}</ul>
+        <button class="ok" onclick="act.finishStaffMfaEnrollment()">Continue to workspace</button>
+      ` : pendingMfaSetup ? `
+        <p>Add this setup key to your authenticator app as a time-based account for ${esc(me.email)}.</p>
+        <p><code>${esc(pendingMfaSetup.secret)}</code></p>
+        <label for="staff_mfa_code">Authenticator code</label>
+        <input id="staff_mfa_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+        <button class="ok" onclick="act.enableStaffMfa()">Verify and activate MFA</button>
+      ` : `
+        <p>Register an authenticator app to access the clinical workspace.</p>
+        <button class="ok" onclick="act.startStaffMfaEnrollment()">Get setup key</button>
+      `}
+      <button class="sec" onclick="act.logout()">Sign out</button>
+    </div></div>`;
+}
 
 function loginView(err, notice = '') {
   const isProd = Boolean(publicAppConfig && publicAppConfig.productionMode);
@@ -4738,7 +4762,7 @@ async function clientView(id) {
     abcLogs = [], abcSummary = { functions: {}, total: 0 }, supervisionLogs = [],
     behaviorPrograms = [], behaviorEvents = [], behaviorSummary = {},
     taskAnalyses = [], fidelityIoaLogs = [], auditLogs = [], billingSnapshot = null,
-    reauthReports = []
+    reauthReports = [], caregiverLinked = false
   } = data;
   const B = me.role === 'BCBA', P = me.role === 'PARENT';
   const canOpenReauth = ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN', 'RBT'].includes(me.role);
@@ -5923,6 +5947,16 @@ async function clientView(id) {
       </div>
       ${canEditProfile ? `<button class="ok" onclick="act.saveClient(${c.id})">Save Clinical Vitals</button>` : ''}
     </div>
+    ${publicAppConfig.productionMode && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) ? `
+      <div class="card">
+        <h3>Caregiver portal access</h3>
+        <p>${caregiverLinked ? 'A verified caregiver has access.' : 'No verified caregiver is linked.'}</p>
+        <label for="caregiver_email">Email of caregiver who accepted a clinic invitation</label>
+        <input id="caregiver_email" type="email">
+        <label><input id="caregiver_authority" type="checkbox"> I verified this caregiver’s authority to access this child’s record.</label>
+        <button class="ok" onclick="act.linkCaregiver(${c.id})">Grant access</button>
+        ${caregiverLinked ? `<button class="sec" onclick="act.revokeCaregiver(${c.id})">Revoke access</button>` : ''}
+      </div>` : ''}
     ${careTeam ? `
       <div class="card">
         <h3 style="margin:0 0 4px">Care Team &amp; Parent Portal Access (HIPAA Minimum Necessary)</h3>
@@ -5939,7 +5973,7 @@ async function clientView(id) {
           </div>
         </div>
         <div class="row" style="align-items:flex-end">
-          <div style="max-width:360px">
+          ${publicAppConfig.productionMode ? '' : `<div style="max-width:360px">
             <label>Linked Parent / Caregiver Portal Account</label>
             <select id="ct_parent_id">
               <option value="">— No parent account linked —</option>
@@ -5947,7 +5981,7 @@ async function clientView(id) {
                 <option value="${pu.id}" ${Number(careTeam.parent_id) === Number(pu.id) ? 'selected' : ''}>${esc(pu.name)} (${esc(pu.email)})</option>
               `).join('')}
             </select>
-          </div>
+          </div>`}
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="ok" onclick="act.saveClientCareTeam(${c.id})">Save Care Team Assignments</button>
             <button type="button" class="sec" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Manage RBT &amp; BCBA Profiles</button>
@@ -6453,7 +6487,8 @@ function storyCard(s, B, clientId = null) {
       <div style="padding-top:12px;border-top:1px solid var(--slate-100);display:flex;flex-direction:column;gap:10px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           ${s.status === 'draft' ? `<button class="ok story-btn-ico" onclick="act.approveStory(${s.id})">${storyIco('check', 14)}<span>BCBA Approve Story</span></button>` : ''}
-          ${s.status !== 'draft' ? `<button class="story-btn-ico" onclick="act.shareStory(${s.id})">${storyIco('home', 14)}<span>${s.status === 'shared' ? 'View Parent Link & PIN' : 'Share with Family'}</span></button>` : ''}
+          ${s.status !== 'draft' ? `<button class="story-btn-ico" onclick="act.shareStory(${s.id})">${storyIco('home', 14)}<span>${publicAppConfig.productionMode ? 'Share in caregiver portal' : s.status === 'shared' ? 'View Parent Link & PIN' : 'Share with Family'}</span></button>` : ''}
+          ${publicAppConfig.productionMode && s.status === 'shared' ? `<button class="sec story-btn-ico" onclick="act.revokeStoryShare(${s.id})">Stop sharing</button>` : ''}
           <button type="button" class="sec story-btn-ico" style="padding:6px 11px;font-size:0.78rem" onclick="act.loadStoryIntoStudio(${s.id})">${storyIco('sliders', 13)}<span>Adjust &amp; Regenerate</span></button>
           <button type="button" class="sec story-btn-ico" style="padding:6px 11px;font-size:0.78rem;color:var(--bad);margin-left:auto" onclick="act.deleteStory(${s.id})">${storyIco('close', 13)}<span>Delete</span></button>
         </div>
@@ -10695,40 +10730,6 @@ function triggerFileDownload(filename, content, mimeType = 'text/plain;charset=u
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 100);
-}
-
-function mandatoryMfaGateView() {
-  return `
-  <div class="login-container" data-fx-contour>
-    <div class="login-box" style="max-width:520px">
-      <div class="login-brand">
-        ${brandEmblem('lg')}
-        <div>
-          <span class="badge sen" style="margin-bottom:4px">MANDATORY HIPAA 2FA ENROLLMENT</span>
-          <h2 style="margin:0;font-size:1.3rem;font-weight:700;color:var(--slate-900)">Secure Your Clinical Account</h2>
-          <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">${esc(me.name)} (${esc(me.role)}) · ${esc(me.email)}</div>
-        </div>
-      </div>
-      <p style="font-size:0.86rem;color:var(--slate-600);line-height:1.5;margin:10px 0 14px">
-        To protect real patient PHI under HIPAA §164.312(d), all clinic staff must enroll an authenticator app (Google Authenticator, Authy, 1Password, or Microsoft Authenticator) before accessing clinical records.
-      </p>
-      ${pendingMfaSetup ? `
-        <div style="background:#f8fafc;border:1.5px solid #94a3b8;border-radius:10px;padding:14px;margin-bottom:12px;font-size:0.83rem">
-          <div style="font-weight:700;margin-bottom:6px">Step 1: Add this secret key to your Authenticator App:</div>
-          <div style="font-family:var(--font-mono);font-size:0.96rem;background:#fff;padding:9px 10px;border-radius:8px;border:1px solid #cbd5e1;letter-spacing:2px;margin-bottom:8px;word-break:break-all">${esc(pendingMfaSetup.secret)}</div>
-          <div style="font-size:0.74rem;color:var(--slate-500);word-break:break-all;margin-bottom:10px">URI: <code>${esc(pendingMfaSetup.otpauthUrl)}</code></div>
-          <label>Step 2: Enter the 6-Digit Code Shown in Your App</label>
-          <div style="display:flex;gap:8px;margin-top:4px">
-            <input id="mfa_confirm_code" placeholder="123456" autocomplete="one-time-code" style="font-family:var(--font-mono);font-size:1.1rem;letter-spacing:3px;text-align:center;margin:0">
-            <button type="button" class="ok" style="white-space:nowrap" onclick="act.confirmMfaEnable()">✓ Activate 2FA</button>
-          </div>
-        </div>
-      ` : `
-        <button type="button" class="ok" style="width:100%;padding:12px;font-size:0.92rem" onclick="act.startMfaSetup()">Set Up 2FA Authenticator App →</button>
-      `}
-      <button type="button" class="sec" style="width:100%;margin-top:10px;padding:9px" onclick="act.logout()">Sign Out</button>
-    </div>
-  </div>`;
 }
 
 async function accountSecurityView() {
@@ -18231,6 +18232,25 @@ const act = {
       render();
     } catch (e) { $app.innerHTML = loginView(e.message); }
   }),
+  startStaffMfaEnrollment: safe(async () => {
+    pendingMfaSetup = await api('POST', '/api/auth/mfa/setup', {});
+    render();
+  }),
+  enableStaffMfa: safe(async () => {
+    const code = val('staff_mfa_code').trim();
+    if (!/^\d{6}$/.test(code)) throw new Error('Enter the six-digit authenticator code.');
+    const result = await api('POST', '/api/auth/mfa/enable', { code });
+    pendingMfaSetup = null;
+    lastMfaRecoveryCodes = result.recoveryCodes;
+    render();
+  }),
+  finishStaffMfaEnrollment: safe(async () => {
+    me = await api('GET', '/api/me');
+    lastMfaRecoveryCodes = null;
+    syncActiveRunningSessionsFromMe(me);
+    location.hash = consumePostLoginReturnHash(me.role) || getDefaultRouteForRole(me.role);
+    render();
+  }),
   verifyMfaLogin: safe(async () => {
     try {
       const code = val('mfa_login_code').trim();
@@ -18579,9 +18599,9 @@ const act = {
     const parentVal = val('ct_parent_id');
     await api('PUT', `/api/clients/${cid}/assignments`, {
       rbt_ids: rbtIds,
-      parent_id: parentVal ? Number(parentVal) : null
+      ...(publicAppConfig.productionMode ? {} : { parent_id: parentVal ? Number(parentVal) : null })
     });
-    alert('✓ Care team & parent portal access saved.');
+    alert('Care team assignments saved.');
     render();
   }),
   createStaffInvite: safe(async () => {
@@ -20550,7 +20570,25 @@ const act = {
     render();
   }),
   approveStory: safe(async (id) => { await api('POST', `/api/stories/${id}/approve`); render(); }),
-  shareStory: safe(async (id) => { const r = await api('POST', `/api/stories/${id}/share`); prompt('Parent Story Link (Share with family):', location.origin + r.url); render(); }),
+  shareStory: safe(async (id) => {
+    const result = await api('POST', `/api/stories/${id}/share`, {});
+    if (result.portal) alert(`Shared in the caregiver portal until ${new Date(result.expires_at).toLocaleDateString()}.`);
+    else prompt('Parent Story Link (Share with family):', location.origin + result.url);
+    render();
+  }),
+  revokeStoryShare: safe(async (id) => {
+    await api('POST', `/api/stories/${id}/revoke-share`, {});
+    render();
+  }),
+  linkCaregiver: safe(async (id) => {
+    if (!document.getElementById('caregiver_authority').checked) throw new Error('Confirm the caregiver’s authority before granting access.');
+    await api('PUT', `/api/clients/${id}/caregiver`, { email: val('caregiver_email'), authority_verified: true });
+    render();
+  }),
+  revokeCaregiver: safe(async (id) => {
+    await api('PUT', `/api/clients/${id}/caregiver`, { revoke: true });
+    render();
+  }),
   addAppt: safe(async (startNow = false) => {
     act.syncScheduleDateInputs();
     const acEl = document.getElementById('ac');
@@ -22312,7 +22350,11 @@ async function render() {
     publicConfigLoaded = true;
     try {
       const cfgRes = await fetch('/api/config/public');
-      if (cfgRes.ok) publicAppConfig = await cfgRes.json();
+      if (cfgRes.ok) {
+        publicAppConfig = await cfgRes.json();
+        allowLocalBehaviorTimers = !publicAppConfig.productionMode;
+        if (publicAppConfig.productionMode) clearClientPhiStorage();
+      }
     } catch {}
     try {
       const qs = new URLSearchParams(window.location.search);
@@ -22361,6 +22403,11 @@ async function render() {
       return;
     }
   }
+  if (me && me.mfa_enrollment_required) {
+    $app.innerHTML = mandatoryMfaGateView();
+    mountAppFx('mfa-gate');
+    return;
+  }
   if (!firebaseBootRestored && me && me.role !== 'PARENT' && isClientVaultAllowed()) {
     firebaseBootRestored = true;
     try {
@@ -22375,11 +22422,6 @@ async function render() {
   if (!me) {
     $app.innerHTML = loginView();
     mountAppFx('login');
-    return;
-  }
-  if (me.mfa_enrollment_required) {
-    $app.innerHTML = mandatoryMfaGateView();
-    mountAppFx('mfa-gate');
     return;
   }
   const defaultRoute = getDefaultRouteForRole(me.role);
