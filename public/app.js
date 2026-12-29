@@ -2185,7 +2185,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261228_04';
+const EBA_CLIENT_BUILD = '20261228_05';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -4297,8 +4297,9 @@ async function clientsView() {
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
-            <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">Schedule RBT</button>
+          ${['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) ? `
+            <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">Schedule RBT</button>
+            <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Assign Team</button>
           ` : ''}
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openClientBillingModal(${c.id})">Billing Snapshot</button>
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-Auth Report</button>
@@ -5838,7 +5839,7 @@ async function clientView(id) {
           <h4 style="margin:0 0 2px">Assigned Clinical Team (RBTs &amp; Supervising BCBAs)</h4>
           <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Assigned clinicians automatically sync with their Clinical Staff Profile and KPI dashboard.</p>
         </div>
-        ${B ? `<button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Manage Team Assignments</button>` : ''}
+        ${['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) ? `<button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Manage Team Assignments</button>` : ''}
       </div>
       ${assigned.length ? `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
@@ -9926,6 +9927,7 @@ async function teamView(targetUserId = '') {
   const alerts = data.complianceAlerts || [];
   const compCfg = data.complianceConfig || { reminder_days: [90, 60, 30] };
   const canManageComp = Boolean(data.canManageCompliance);
+  const canAddStaff = Boolean(me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
   const expiredAlerts = alerts.filter((a) => a.status === 'expired');
   const expiringAlerts = alerts.filter((a) => a.status === 'expiring_soon');
 
@@ -9940,6 +9942,7 @@ async function teamView(targetUserId = '') {
         <button type="button" class="stp-seg-btn ${teamActiveTab === 'directory' ? 'is-active' : ''}" onclick="act.setTeamTab('directory')">Staff Directory (${compSum.total || profiles.length})</button>
         <button type="button" class="stp-seg-btn ${teamActiveTab === 'compliance' ? 'is-active' : ''}" onclick="act.setTeamTab('compliance')">Credential Compliance${(compSum.expired + compSum.expiring_soon + compSum.pending_verification + compSum.missing) > 0 ? ` (${compSum.expired + compSum.expiring_soon + compSum.pending_verification + compSum.missing})` : ''}</button>
       </div>
+      ${canAddStaff ? `<button type="button" class="ok" style="padding:7px 14px;font-size:0.82rem;font-weight:600" onclick="act.openAddTeamMemberModal()">+ Add Team Member</button>` : ''}
       ${canManageComp ? `<button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openComplianceSettingsModal()">Reminder &amp; Rule Policy</button>` : ''}
       <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.exportComplianceCsv()">Export CSV</button>
     </div>
@@ -16112,6 +16115,161 @@ function renderModal() {
       </div>
     </div>`;
   }
+  if (activeModal.type === 'add_team_member') {
+    const d = activeModal.draft || {};
+    const bcbas = activeModal.bcbas || [];
+    const clients = activeModal.clients || [];
+    const roleVal = d.role || 'RBT';
+    const isAdminOrOwner = roleVal === 'ADMIN' || roleVal === 'OWNER';
+    const needsSupervisor = roleVal === 'RBT' || roleVal === 'BCaBA';
+    const showStateLic = roleVal === 'BCBA' || roleVal === 'BCaBA';
+    const canCreateOwner = Boolean(me && ['OWNER', 'SUPER_ADMIN'].includes(me.role));
+    return `
+    <div class="modal-bg" onclick="if(event.target===this)act.closeModal()">
+      <div class="modal-card" style="max-width:720px;width:96%">
+        <div class="flex-between" style="padding-bottom:10px;border-bottom:1px solid var(--slate-200);margin-bottom:12px">
+          <div>
+            <h2 style="margin:0;font-size:1.25rem">Add Clinical Team Member</h2>
+            <div style="font-size:0.8rem;color:var(--slate-500)">Creates the user account, initializes their Clinical Staff Profile, and optionally assigns clients.</div>
+          </div>
+          <button type="button" class="sec" style="padding:5px 10px" onclick="act.closeModal()">✕</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 14px">
+          <div>
+            <label>Full Name *</label>
+            <input id="m_atm_name" value="${esc(d.name || '')}" placeholder="e.g., Sarah Miller, RBT">
+          </div>
+          <div>
+            <label>Work Email *</label>
+            <input id="m_atm_email" type="email" value="${esc(d.email || '')}" placeholder="sarah.miller@clinic.org">
+          </div>
+          <div>
+            <label>Clinical / Team Role *</label>
+            <select id="m_atm_role" onchange="act.syncAddTeamMemberRole(this.value)">
+              <option value="RBT" ${roleVal === 'RBT' ? 'selected' : ''}>RBT — Registered Behavior Technician</option>
+              <option value="BCBA" ${roleVal === 'BCBA' ? 'selected' : ''}>BCBA — Board Certified Behavior Analyst</option>
+              <option value="BCaBA" ${roleVal === 'BCaBA' ? 'selected' : ''}>BCaBA — Assistant Behavior Analyst</option>
+              <option value="ADMIN" ${roleVal === 'ADMIN' ? 'selected' : ''}>Admin — Scheduling &amp; Operations Administrator</option>
+              ${canCreateOwner ? `<option value="OWNER" ${roleVal === 'OWNER' ? 'selected' : ''}>Owner — Practice Owner / Clinical Director</option>` : ''}
+            </select>
+          </div>
+          <div>
+            <label>Job Title</label>
+            <input id="m_atm_title" value="${esc(d.job_title || '')}" placeholder="Registered Behavior Technician">
+          </div>
+          <div>
+            <label>Employment Status</label>
+            <select id="m_atm_emp_status">
+              ${['Active', 'Onboarding', 'On Leave'].map((s) => `<option value="${s}" ${(d.employment_status || 'Active') === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Employment Type</label>
+            <select id="m_atm_emp_type">
+              ${['Full-Time', 'Part-Time', 'Contractor', 'Per Diem'].map((s) => `<option value="${s}" ${(d.employment_type || 'Full-Time') === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Hire Date</label>
+            <input id="m_atm_hire" type="date" value="${esc(d.hire_date || calTodayIso())}">
+          </div>
+          <div>
+            <label>Work Locations</label>
+            <input id="m_atm_loc" value="${esc(d.work_locations || 'Clinic, Home, School')}" placeholder="Clinic, Home, School">
+          </div>
+          <div>
+            <label>Phone (optional)</label>
+            <input id="m_atm_phone" value="${esc(d.phone || '')}" placeholder="(555) 000-0000">
+          </div>
+          <div>
+            <label>Temporary Password (optional, 8+ chars)</label>
+            <input id="m_atm_pw" type="password" value="${esc(d.password || '')}" placeholder="Leave blank to auto-generate">
+          </div>
+        </div>
+
+        <h4 style="margin:14px 0 8px">Credentials, Supervision &amp; Billing Identifiers</h4>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 14px">
+          <div>
+            <label>Credential Type</label>
+            <input id="m_atm_cred_type" value="${esc(d.credential_type || '')}" placeholder="BACB RBT / BACB BCBA">
+          </div>
+          <div>
+            <label>Certification / License # (Stored Securely)</label>
+            <input id="m_atm_cert_num" value="${esc(d.cert_number || '')}" placeholder="e.g., RBT-26-104829">
+          </div>
+          <div>
+            <label>Certification Expiration</label>
+            <input id="m_atm_cert_exp" type="date" value="${esc(d.cert_expiration_date || '')}">
+          </div>
+          <div>
+            <label>Credential Verification Status</label>
+            <select id="m_atm_cert_st">
+              <option value="pending_verification" ${(d.cert_status || 'pending_verification') === 'pending_verification' ? 'selected' : ''}>Pending Verification</option>
+              <option value="active_verified" ${d.cert_status === 'active_verified' ? 'selected' : ''}>Active / Verified</option>
+            </select>
+          </div>
+          ${needsSupervisor ? `
+          <div>
+            <label>Assigned Supervising BCBA</label>
+            <select id="m_atm_sup_bcba">
+              <option value="">— Assign later —</option>
+              ${bcbas.map((b) => `<option value="${b.id}" ${Number(d.supervising_bcba_id) === Number(b.id) ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
+            </select>
+          </div>` : ''}
+          ${showStateLic ? `
+          <div>
+            <label>State License # &amp; State</label>
+            <div style="display:flex;gap:6px">
+              <input id="m_atm_state_lic" value="${esc(d.state_license_number || '')}" placeholder="LBA-12345" style="flex:1">
+              <input id="m_atm_state_st" value="${esc(d.state_license_state || '')}" placeholder="IL" style="width:68px">
+            </div>
+          </div>` : ''}
+          <div>
+            <label>NPI Number (if applicable)</label>
+            <input id="m_atm_npi" value="${esc(d.npi_number || '')}" placeholder="10-digit NPI">
+          </div>
+          <div>
+            <label>Payer Enrollment Status (Separate from Cert)</label>
+            <select id="m_atm_payer_st">
+              ${[['pending_enrollment', 'Pending Enrollment'], ['enrolled_active', 'Enrolled / Active'], ['not_required', 'Not Required']].map(([k, l]) => `<option value="${k}" ${(d.payer_enrollment_status || (isAdminOrOwner ? 'not_required' : 'pending_enrollment')) === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>CPR / First Aid &amp; Background</label>
+            <div style="display:flex;gap:6px">
+              <select id="m_atm_cpr_st" style="flex:1">
+                <option value="pending_verification" ${(d.cpr_status || 'pending_verification') === 'pending_verification' ? 'selected' : ''}>CPR: Pending</option>
+                <option value="active_verified" ${d.cpr_status === 'active_verified' ? 'selected' : ''}>CPR: Current</option>
+              </select>
+              <select id="m_atm_bg_st" style="flex:1">
+                <option value="pending_verification" ${(d.background_status || 'pending_verification') === 'pending_verification' ? 'selected' : ''}>BG: Pending</option>
+                <option value="active_verified" ${d.background_status === 'active_verified' ? 'selected' : ''}>BG: Verified</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        ${!isAdminOrOwner && clients.length ? `
+        <h4 style="margin:12px 0 6px">Assign Initial Clients (optional)</h4>
+        <p style="margin:0 0 8px;font-size:0.78rem;color:var(--slate-500)">Selected clients will immediately appear on this clinician's Profile and KPI Dashboard.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px;max-height:130px;overflow-y:auto;margin-bottom:12px">
+          ${clients.map((cl) => `
+            <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #e2e8e4;border-radius:8px;background:#f8faf9;font-size:0.82rem;cursor:pointer;margin:0">
+              <input type="checkbox" class="m_atm_cl" value="${Number(cl.id)}" ${(d.client_ids || []).includes(Number(cl.id)) ? 'checked' : ''} style="width:15px;height:15px;margin:0">
+              <span style="font-weight:600;color:#071710">${esc(cl.name)}</span>
+            </label>
+          `).join('')}
+        </div>` : ''}
+
+        <div class="flex-between" style="padding-top:10px;border-top:1px solid var(--slate-200);margin-top:8px">
+          <button type="button" class="sec" onclick="act.closeModal()">Cancel</button>
+          <button type="button" class="ok" onclick="act.createTeamMember()">Create Team Member</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   if (activeModal.type === 'edit_staff_profile') {
     const p = activeModal.profile || {};
     const bcbas = activeModal.bcbas || [];
@@ -16437,6 +16595,109 @@ const act = {
     else teamRevealedSecretIds.add(uid);
     render();
   },
+  openAddTeamMemberModal: safe(async () => {
+    const [profRes, clientList] = await Promise.all([
+      api('GET', '/api/staff/profiles'),
+      api('GET', '/api/clients').catch(() => [])
+    ]);
+    const bcbas = (profRes && profRes.bcbas) || [];
+    const defaultSup = (me && me.role === 'BCBA') ? Number(me.id) : (bcbas[0] ? Number(bcbas[0].id) : '');
+    activeModal = {
+      type: 'add_team_member',
+      bcbas,
+      clients: Array.isArray(clientList) ? clientList : [],
+      draft: {
+        role: 'RBT',
+        job_title: 'Registered Behavior Technician',
+        credential_type: 'BACB RBT',
+        employment_status: 'Active',
+        employment_type: 'Full-Time',
+        hire_date: calTodayIso(),
+        work_locations: 'Clinic, Home, School',
+        cert_status: 'pending_verification',
+        payer_enrollment_status: 'pending_enrollment',
+        cpr_status: 'pending_verification',
+        background_status: 'pending_verification',
+        supervising_bcba_id: defaultSup,
+        client_ids: []
+      }
+    };
+    render();
+  }),
+  syncAddTeamMemberRole: (nextRole) => {
+    if (!activeModal || activeModal.type !== 'add_team_member') return;
+    const d = activeModal.draft || {};
+    const readIf = (id, fb = '') => (document.getElementById(id) ? val(id) : fb);
+    d.name = readIf('m_atm_name', d.name);
+    d.email = readIf('m_atm_email', d.email);
+    d.phone = readIf('m_atm_phone', d.phone);
+    d.password = readIf('m_atm_pw', d.password);
+    d.employment_status = readIf('m_atm_emp_status', d.employment_status || 'Active');
+    d.employment_type = readIf('m_atm_emp_type', d.employment_type || 'Full-Time');
+    d.hire_date = readIf('m_atm_hire', d.hire_date || calTodayIso());
+    d.work_locations = readIf('m_atm_loc', d.work_locations || 'Clinic, Home, School');
+    d.cert_number = readIf('m_atm_cert_num', d.cert_number);
+    d.cert_expiration_date = readIf('m_atm_cert_exp', d.cert_expiration_date);
+    d.cert_status = readIf('m_atm_cert_st', d.cert_status || 'pending_verification');
+    d.npi_number = readIf('m_atm_npi', d.npi_number);
+    d.cpr_status = readIf('m_atm_cpr_st', d.cpr_status || 'pending_verification');
+    d.background_status = readIf('m_atm_bg_st', d.background_status || 'pending_verification');
+    d.client_ids = Array.from(document.querySelectorAll('.m_atm_cl:checked')).map((el) => Number(el.value)).filter(Boolean);
+
+    const presets = {
+      RBT: { job_title: 'Registered Behavior Technician', credential_type: 'BACB RBT', payer_enrollment_status: 'pending_enrollment' },
+      BCBA: { job_title: 'Board Certified Behavior Analyst', credential_type: 'BACB BCBA', payer_enrollment_status: 'pending_enrollment' },
+      BCaBA: { job_title: 'Board Certified Assistant Behavior Analyst', credential_type: 'BACB BCaBA', payer_enrollment_status: 'pending_enrollment' },
+      ADMIN: { job_title: 'Clinical Operations Administrator', credential_type: 'Clinical Director / Admin', payer_enrollment_status: 'not_required' },
+      OWNER: { job_title: 'Clinical Director / Practice Owner', credential_type: 'Clinical Director / Admin', payer_enrollment_status: 'not_required' }
+    };
+    const pr = presets[nextRole] || presets.RBT;
+    d.role = nextRole;
+    d.job_title = pr.job_title;
+    d.credential_type = pr.credential_type;
+    d.payer_enrollment_status = pr.payer_enrollment_status;
+    activeModal.draft = d;
+    render();
+  },
+  createTeamMember: safe(async () => {
+    const name = val('m_atm_name').trim();
+    const email = val('m_atm_email').trim();
+    if (!name || !email) {
+      alert('Full Name and Work Email are required.');
+      return;
+    }
+    const role = val('m_atm_role') || 'RBT';
+    const clientIds = Array.from(document.querySelectorAll('.m_atm_cl:checked')).map((el) => Number(el.value)).filter(Boolean);
+    const payload = {
+      name,
+      email,
+      role,
+      role_template: role === 'OWNER' ? 'ADMIN' : role,
+      password: val('m_atm_pw') || undefined,
+      job_title: val('m_atm_title'),
+      employment_status: val('m_atm_emp_status'),
+      employment_type: val('m_atm_emp_type'),
+      hire_date: val('m_atm_hire'),
+      work_locations: val('m_atm_loc'),
+      phone: val('m_atm_phone'),
+      credential_type: val('m_atm_cred_type'),
+      cert_number: val('m_atm_cert_num'),
+      cert_expiration_date: val('m_atm_cert_exp'),
+      cert_status: val('m_atm_cert_st'),
+      state_license_number: document.getElementById('m_atm_state_lic') ? val('m_atm_state_lic') : '',
+      state_license_state: document.getElementById('m_atm_state_st') ? val('m_atm_state_st') : '',
+      npi_number: val('m_atm_npi'),
+      payer_enrollment_status: val('m_atm_payer_st'),
+      cpr_status: val('m_atm_cpr_st'),
+      background_status: val('m_atm_bg_st'),
+      supervising_bcba_id: document.getElementById('m_atm_sup_bcba') && val('m_atm_sup_bcba') ? Number(val('m_atm_sup_bcba')) : null,
+      client_ids: clientIds
+    };
+    const res = await api('POST', '/api/staff', payload);
+    activeModal = null;
+    calShowScheduleToast(`Added ${res.name} (${res.role_template || res.role}) to the clinical team.`);
+    go('team', res.id);
+  }),
   openEditStaffProfileModal: safe(async (userId) => {
     const res = await api('GET', `/api/staff/${Number(userId)}/profile`);
     activeModal = { type: 'edit_staff_profile', profile: res.profile, bcbas: res.bcbas || [] };

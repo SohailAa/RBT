@@ -3710,6 +3710,57 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       ? await b('GET', `/api/appointments/${forcedOverride.j.id}/details`)
       : { s: 0 };
 
+    // 5. Creating New Team Members (BCBA, Admin, Owner allowed; RBT/Parent blocked; only Owner can create Owner; initial client assignment syncs profile)
+    const admProf = await login('admin@eba.test');
+    const uniqTag = Date.now();
+    const admCreateRbt = await admProf('POST', '/api/staff', {
+      name: 'Sarah Miller, RBT',
+      email: `sarah.miller.${uniqTag}@eba.test`,
+      role: 'RBT',
+      job_title: 'Registered Behavior Technician',
+      cert_number: 'RBT-26-771234',
+      cert_expiration_date: '2027-06-30',
+      cert_status: 'active_verified',
+      cpr_status: 'active_verified',
+      background_status: 'active_verified',
+      supervising_bcba_id: bcbaProf && bcbaProf.user_id,
+      client_ids: [targetClient.id]
+    });
+    const bcbaCreateBcaba = await b('POST', '/api/staff', {
+      name: 'Jordan Hayes, BCaBA',
+      email: `jordan.hayes.${uniqTag}@eba.test`,
+      role: 'BCaBA',
+      supervising_bcba_id: bcbaProf && bcbaProf.user_id
+    });
+    const bcbaCreateAdmin = await b('POST', '/api/staff', {
+      name: 'Taylor Brooks',
+      email: `taylor.brooks.${uniqTag}@eba.test`,
+      role: 'ADMIN'
+    });
+    const admOwnerBlocked = await admProf('POST', '/api/staff', {
+      name: 'Blocked Owner',
+      email: `blocked.owner.${uniqTag}@eba.test`,
+      role: 'OWNER'
+    });
+    const rbtCreateBlocked = await r('POST', '/api/staff', {
+      name: 'Unauthorized Staff',
+      email: `unauth.rbt.${uniqTag}@eba.test`,
+      role: 'RBT'
+    });
+    const parCreateBlocked = await p('POST', '/api/staff', {
+      name: 'Unauthorized Parent Staff',
+      email: `unauth.par.${uniqTag}@eba.test`,
+      role: 'RBT'
+    });
+    const ownerCreateOwner = await oProf('POST', '/api/staff', {
+      name: 'Co-Owner Director',
+      email: `coowner.${uniqTag}@eba.test`,
+      role: 'OWNER'
+    });
+    const admAssignClient = await admProf('PUT', `/api/clients/${targetClient.id}/assignments`, {
+      user_ids: [admCreateRbt.j && admCreateRbt.j.id, bcbaProf && bcbaProf.user_id].filter(Boolean)
+    });
+
     // Cleanup temporary test mutations cleanly
     if (forcedOverride.j && forcedOverride.j.id) await b('DELETE', `/api/appointments/${forcedOverride.j.id}`);
     if (rbt2Prof) {
@@ -3742,14 +3793,22 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        blockedHardStop.s === 409 && /hard stop/i.test(String((blockedHardStop.j && blockedHardStop.j.error) || '')) &&
        forcedOverride.s === 200 && forcedOverride.j.compatibility && Array.isArray(forcedOverride.j.compatibility.checks) && forcedOverride.j.compatibility.checks.length === 6 &&
        apptDetP.s === 200 && apptDetP.j.assignedStaffProfile && apptDetP.j.compatibility && apptDetP.j.compatibility.checks.length === 6 &&
+       admCreateRbt.s === 200 && admCreateRbt.j.profile && (admCreateRbt.j.profile.assigned_clients || []).some((c) => Number(c.id) === Number(targetClient.id)) &&
+       bcbaCreateBcaba.s === 200 && bcbaCreateBcaba.j.role_template === 'BCaBA' &&
+       bcbaCreateAdmin.s === 200 && bcbaCreateAdmin.j.role === 'ADMIN' &&
+       admOwnerBlocked.s === 403 && rbtCreateBlocked.s === 403 && parCreateBlocked.s === 403 &&
+       ownerCreateOwner.s === 200 && ownerCreateOwner.j.role === 'OWNER' &&
+       admAssignClient.s === 200 &&
        fs.existsSync(mig4Path) &&
        stpAppJs.includes('async function teamView') &&
        stpAppJs.includes('renderKpiStaffProfileCard') &&
        stpAppJs.includes('openClientAssignTeamModal') &&
+       stpAppJs.includes('openAddTeamMemberModal') &&
+       stpAppJs.includes('+ Add Team Member') &&
        stpAppJs.includes('Staff-to-Client Assignment Compatibility') &&
        stpCss.includes('.stp-profile-grid') &&
        stpCss.includes('.appt-compat-box'),
-       'Clinical Staff Profiles, KPI Profile Sync, Client Assignments, Credential Compliance, 6-Point Compatibility & RBAC: Verified');
+       'Clinical Staff Profiles, Team Member Onboarding, KPI Profile Sync, Client Assignments, Credential Compliance, 6-Point Compatibility & RBAC: Verified');
   }
 
   server.close();

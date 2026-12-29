@@ -3393,7 +3393,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261228_04';
+const EBA_SERVER_BUILD = '20261228_05';
 const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
@@ -11470,7 +11470,20 @@ route('DELETE', '/api/staff/:id/documents/:docId', (u, _b, p) => {
 route('POST', '/api/staff', (u, b) => {
   need(u, 'OWNER', 'ADMIN', 'BCBA');
   if (!b.name || !b.email) bad(400, 'Name and email required');
-  const role = ['BCBA', 'RBT', 'ADMIN'].includes(b.role) ? b.role : 'RBT';
+  const rawRole = String(b.role || 'RBT').trim();
+  const upperRole = rawRole.toUpperCase();
+  if (upperRole === 'OWNER' && !['OWNER', 'SUPER_ADMIN'].includes(u.role)) {
+    bad(403, 'Only a Practice Owner can create another Owner account.');
+  }
+  const isBcaba = rawRole === 'BCaBA' || upperRole === 'BCABA' || String(b.role_template || '') === 'BCaBA';
+  const role = upperRole === 'OWNER'
+    ? 'OWNER'
+    : (isBcaba ? 'BCBA' : (['BCBA', 'RBT', 'ADMIN'].includes(upperRole) ? upperRole : 'RBT'));
+  const roleTemplate = isBcaba
+    ? 'BCaBA'
+    : (['RBT', 'BCBA', 'BCaBA', 'ADMIN'].includes(b.role_template)
+        ? b.role_template
+        : (role === 'BCBA' ? 'BCBA' : (role === 'RBT' ? 'RBT' : 'ADMIN')));
   const uClinic = u.role === 'SUPER_ADMIN' ? (Number(b.clinic_id) || 1) : getUserClinicId(u);
   const clinicLic = getClinicLicense(uClinic);
   if (clinicLic) {
@@ -11482,11 +11495,127 @@ route('POST', '/api/staff', (u, b) => {
     }
   }
   const emailClean = String(b.email).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) bad(400, 'Please enter a valid work email address');
   if (get('SELECT id FROM users WHERE email=?', emailClean)) bad(409, 'A user with this email already exists');
-  const r = run('INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)', String(b.name).trim(), emailClean, hash(b.password || crypto.randomBytes(10).toString('hex')), role, FB.generateFirebaseUid(emailClean), new Date().toISOString(), uClinic);
-  const newUser = get('SELECT * FROM users WHERE id=?', Number(r.lastInsertRowid));
-  if (newUser) getOrCreateStaffProfileRow(newUser);
-  return { id: Number(r.lastInsertRowid), name: b.name, email: emailClean, role, clinic_id: uClinic };
+  const rawPw = String(b.password || '').trim();
+  if (rawPw && rawPw.length < 8) bad(400, 'Password must be at least 8 characters (or leave blank to auto-generate).');
+  const tempPasswordGenerated = !rawPw;
+  const plainPw = rawPw || crypto.randomBytes(10).toString('hex');
+  const nowIso = new Date().toISOString();
+  const cleanName = String(b.name).trim();
+  const r = run(
+    'INSERT INTO users(name,email,pw,role,firebase_uid,created_at,clinic_id) VALUES(?,?,?,?,?,?,?)',
+    cleanName, emailClean, hash(plainPw), role, FB.generateFirebaseUid(emailClean), nowIso, uClinic
+  );
+  const newId = Number(r.lastInsertRowid);
+  const newUser = get('SELECT * FROM users WHERE id=?', newId);
+  const prof = newUser ? getOrCreateStaffProfileRow(newUser) : null;
+
+  if (prof) {
+    const tpl = STAFF_ROLE_TEMPLATES[roleTemplate] || STAFF_ROLE_TEMPLATES.RBT;
+    const validEmpStatus = ['Active', 'Onboarding', 'On Leave', 'Inactive'].includes(b.employment_status) ? b.employment_status : 'Active';
+    const validEmpType = ['Full-Time', 'Part-Time', 'Contractor', 'Per Diem'].includes(b.employment_type) ? b.employment_type : 'Full-Time';
+    const validCredStatuses = new Set(['active_verified', 'pending_verification', 'missing', 'expired', 'suspended']);
+    const validPayerStatuses = new Set(['enrolled_active', 'pending_enrollment', 'not_required', 'lapsed']);
+    const certStatus = validCredStatuses.has(b.cert_status) ? b.cert_status : prof.cert_status;
+    const cprStatus = validCredStatuses.has(b.cpr_status) ? b.cpr_status : prof.cpr_status;
+    const bgStatus = validCredStatuses.has(b.background_status) ? b.background_status : prof.background_status;
+    const payerStatus = validPayerStatuses.has(b.payer_enrollment_status)
+      ? b.payer_enrollment_status
+      : (roleTemplate === 'ADMIN' ? 'not_required' : prof.payer_enrollment_status);
+    let supBcbaId = prof.supervising_bcba_id;
+    if (b.supervising_bcba_id !== undefined) {
+      if (!b.supervising_bcba_id) {
+        supBcbaId = null;
+      } else {
+        const supU = get('SELECT id,role,clinic_id FROM users WHERE id=?', Number(b.supervising_bcba_id));
+        if (supU && supU.role === 'BCBA' && (u.role === 'SUPER_ADMIN' || (Number(supU.clinic_id) || 1) === uClinic)) {
+          supBcbaId = Number(supU.id);
+        }
+      }
+    }
+    const jobTitle = String(b.job_title || '').trim() || (role === 'OWNER' ? 'Clinical Director / Practice Owner' : tpl.job_title);
+    const credType = String(b.credential_type || '').trim() || tpl.credential_type;
+    const priCpt = String(b.primary_service_code || '').trim() || tpl.primary_service_code;
+    const appCpts = String(b.approved_service_codes || '').trim() || tpl.approved_service_codes;
+    const markVerified = certStatus === 'active_verified';
+    run(
+      `UPDATE staff_profiles SET
+        job_title=?, role_template=?, phone=?, employment_status=?, employment_type=?, hire_date=?, work_locations=?,
+        credential_type=?, issuing_org=?, cert_number=?, cert_status=?, cert_expiration_date=?,
+        state_license_number=?, state_license_state=?, state_license_expiration=?,
+        cpr_status=?, cpr_expiration_date=?, background_status=?,
+        npi_number=?, payer_enrollment_status=?, supervising_bcba_id=?,
+        primary_service_code=?, approved_service_codes=?, supervision_requirement_pct=?, supervision_requirement_note=?,
+        verified_by=?, verified_at=?, updated_by=?, updated_at=?
+      WHERE id=?`,
+      jobTitle,
+      roleTemplate,
+      String(b.phone || '').trim(),
+      validEmpStatus,
+      validEmpType,
+      String(b.hire_date || nowIso.slice(0, 10)).slice(0, 10),
+      String(b.work_locations || 'Clinic, Home, School').trim(),
+      credType,
+      String(b.issuing_org || tpl.issuing_org).trim(),
+      String(b.cert_number || '').trim(),
+      certStatus,
+      String(b.cert_expiration_date || '').slice(0, 10),
+      String(b.state_license_number || '').trim(),
+      String(b.state_license_state || '').trim().slice(0, 8),
+      String(b.state_license_expiration || '').slice(0, 10),
+      cprStatus,
+      String(b.cpr_expiration_date || '').slice(0, 10),
+      bgStatus,
+      String(b.npi_number || '').trim(),
+      payerStatus,
+      supBcbaId,
+      priCpt,
+      appCpts,
+      tpl.supervision_requirement_pct,
+      String(b.supervision_requirement_note || tpl.supervision_requirement_note).trim(),
+      markVerified ? `${u.name} (${u.role})` : '',
+      markVerified ? nowIso : '',
+      u.name,
+      nowIso,
+      prof.id
+    );
+  }
+
+  // Optional initial client assignments (strictly clinic-scoped)
+  const assignedClientIds = [];
+  if (Array.isArray(b.client_ids) && b.client_ids.length && ['RBT', 'BCBA'].includes(role)) {
+    const uniqCids = [...new Set(b.client_ids.map(Number).filter(Boolean))];
+    uniqCids.forEach((cid) => {
+      const cRow = get('SELECT id,clinic_id FROM clients WHERE id=?', cid);
+      if (cRow && (u.role === 'SUPER_ADMIN' || (Number(cRow.clinic_id) || 1) === uClinic)) {
+        if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', cid, newId)) {
+          run('INSERT INTO assignments VALUES(?,?)', cid, newId);
+        }
+        assignedClientIds.push(cid);
+      }
+    });
+  }
+
+  logAudit(u, {
+    entity_type: 'staff_profile',
+    entity_id: newId,
+    action: 'CREATE_STAFF_MEMBER',
+    details: `Created ${roleTemplate} team member ${cleanName} (${emailClean})${assignedClientIds.length ? ` · assigned ${assignedClientIds.length} client(s)` : ''}`
+  });
+
+  const hydrated = newUser ? hydrateStaffProfile(u, newUser, { includeAudit: false, includeDocuments: true }) : null;
+  return {
+    id: newId,
+    name: cleanName,
+    email: emailClean,
+    role,
+    role_template: roleTemplate,
+    clinic_id: uClinic,
+    assigned_client_ids: assignedClientIds,
+    temp_password_generated: tempPasswordGenerated,
+    profile: hydrated
+  };
 });
 
 // sessions & timestamped session/behavior timeline
