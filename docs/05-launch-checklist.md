@@ -20,10 +20,12 @@
 
 ## 5.2 Production Cutover Checklist (Complete Before First Real Client PHI)
 
-- [ ] Provision managed HIPAA-eligible PostgreSQL instance (Google Cloud SQL / AWS RDS) under a signed Cloud BAA and run `migrations/001_hipaa_postgres_schema.sql`.
-- [ ] Set `EBA_PRODUCTION_MODE=1`, `DATABASE_URL` (with TLS), and cryptographically random session/license secrets in Cloud Secret Manager.
+- [ ] Provision managed HIPAA-eligible PostgreSQL instance (Google Cloud SQL / AWS RDS) under a signed Cloud BAA and run `migrations/001_hipaa_postgres_schema.sql`, `migrations/002_reauth_reports.sql`, `migrations/003_hipaa_production_hardening.sql`, and `migrations/004_clinical_staff_profiles.sql`.
+- [ ] Set `EBA_PRODUCTION_MODE=1`, `DATABASE_URL` (with TLS), `SESSION_SECRET` (≥32 chars), and a **distinct** `EBA_MFA_ENCRYPTION_KEY` (≥32 chars) in Cloud Secret Manager.
+- [ ] Run `node scripts/hipaa-preflight.js --url "https://app.yourbrand.com"` and verify 0 failures.
+- [ ] Confirm mandatory staff 2FA enrollment gate, executed BAA gate, minimum-necessary Care Team assignment, and Archive/Discharge retention are active.
 - [ ] Confirm demo sandbox endpoints and demo login shortcuts are hidden (`GET /api/config/public` returns `productionMode: true`).
-- [ ] Configure shared WAF / rate-limiting (Cloud Armor or Redis-backed rate limits) in front of `/api/login`, `/api/auth/mfa/verify`, and `/s/:token`.
+- [ ] Configure shared WAF (Cloud Armor) in front of `/api/login`, `/api/auth/mfa/verify`, and `/s/:token` alongside the built-in PostgreSQL `rate_limits` store.
 - [ ] Execute counter-signed B2B MSA, HIPAA BAA (`45 CFR §164.504(e)`), and Clinical EULA with the onboarding Practice Owner.
 - [ ] Enable automated daily encrypted database backups and verify restore drill.
 

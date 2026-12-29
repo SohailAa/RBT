@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinic Onboarding &amp; HIPAA Go-Live Requirements — Effective Behavioral Approach</title>
+<style>
+  :root {
+    --emerald: #0f5c5c;
+    --emerald-deep: #06221e;
+    --emerald-soft: #eaf4f2;
+    --emerald-border: #bfd9d4;
+    --mint: #10b981;
+    --ink: #111827;
+    --ink-2: #374151;
+    --muted: #6b7280;
+    --paper: #f5f7f6;
+    --card: #ffffff;
+    --line: #e5e7eb;
+    --warn-bg: #fffbeb;
+    --warn-border: #f59e0b;
+    --warn-ink: #78350f;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding: 28px 18px 60px;
+  }
+
+  .toolbar {
+    max-width: 920px;
+    margin: 0 auto 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .print-btn {
+    appearance: none;
+    border: 1px solid var(--emerald);
+    background: var(--emerald);
+    color: #fff;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 8px 15px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .print-btn:hover { background: #0b4646; }
+
+  .doc {
+    max-width: 920px;
+    margin: 0 auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 12px 34px rgba(6, 34, 30, 0.08);
+  }
+
+  .hero {
+    background: linear-gradient(135deg, #06221e 0%, #0b3c39 60%, #0f5c5c 100%);
+    color: #fff;
+    padding: 34px 40px 28px;
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-mark {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .brand-name {
+    font-size: 0.94rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-sub {
+    font-size: 0.74rem;
+    color: #86efac;
+    letter-spacing: 0.02em;
+  }
+
+  .doc-pill {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(52, 211, 153, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    color: #d1fae5;
+  }
+
+  .hero h1 {
+    margin: 0 0 8px;
+    font-size: 1.85rem;
+    line-height: 1.18;
+    letter-spacing: -0.025em;
+    font-weight: 700;
+  }
+
+  .hero p {
+    margin: 0;
+    color: rgba(255, 255, 255, 0.86);
+    font-size: 0.95rem;
+    max-width: 68ch;
+  }
+
+  .meta-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    font-size: 0.8rem;
+  }
+
+  .meta-item span {
+    display: block;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: rgba(209, 250, 229, 0.8);
+    margin-bottom: 2px;
+  }
+
+  .content {
+    padding: 30px 40px 36px;
+  }
+
+  .callout {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    border-left-width: 4px;
+    border-radius: 8px;
+    padding: 13px 16px;
+    font-size: 0.87rem;
+    color: var(--warn-ink);
+    margin-bottom: 26px;
+  }
+
+  .callout strong { color: #451a03; }
+
+  h2 {
+    margin: 28px 0 12px;
+    font-size: 1.16rem;
+    font-weight: 700;
+    color: var(--emerald-deep);
+    letter-spacing: -0.015em;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--emerald-soft);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .phase-tag {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    background: var(--emerald-soft);
+    color: var(--emerald);
+    border: 1px solid var(--emerald-border);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  h3 {
+    margin: 16px 0 8px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+    margin: 10px 0 16px;
+  }
+
+  th, td {
+    text-align: left;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+
+  th {
+    background: #f9fafb;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    font-weight: 700;
+  }
+
+  .checklist {
+    list-style: none;
+    padding: 0;
+    margin: 8px 0 14px;
+  }
+
+  .checklist li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px dashed #eceff1;
+    font-size: 0.88rem;
+    color: var(--ink-2);
+  }
+
+  .checklist li:last-child { border-bottom: none; }
+
+  .box {
+    width: 16px;
+    height: 16px;
+    border: 1.6px solid #9ca3af;
+    border-radius: 4px;
+    margin-top: 3px;
+    flex-shrink: 0;
+    background: #fff;
+  }
+
+  .checklist li strong { color: var(--ink); }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 12px 0;
+  }
+
+  .info-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: #fcfdfd;
+  }
+
+  .info-card h3 {
+    margin: 0 0 6px;
+    font-size: 0.88rem;
+    color: var(--emerald);
+  }
+
+  .info-card ul {
+    margin: 0;
+    padding-left: 17px;
+    font-size: 0.83rem;
+    color: var(--ink-2);
+  }
+
+  .info-card li { margin-bottom: 4px; }
+
+  .safeguards-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin: 12px 0 6px;
+  }
+
+  .sg-cell {
+    background: var(--emerald-soft);
+    border: 1px solid var(--emerald-border);
+    border-radius: 9px;
+    padding: 11px 12px;
+    font-size: 0.8rem;
+    color: var(--emerald-deep);
+  }
+
+  .sg-cell b {
+    display: block;
+    font-size: 0.82rem;
+    color: var(--emerald);
+    margin-bottom: 2px;
+  }
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82em;
+    background: #f3f4f6;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--emerald-deep);
+  }
+
+  .badge-own {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--emerald-soft);
+    color: var(--emerald);
+  }
+
+  .badge-shared {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+
+  .signoff-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-top: 14px;
+  }
+
+  .sig-row {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 1fr 0.65fr;
+    gap: 14px;
+    align-items: end;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fafbfb;
+  }
+
+  .sig-role {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .sig-line {
+    border-bottom: 1.2px solid #9ca3af;
+    height: 24px;
+    font-size: 0.68rem;
+    color: var(--muted);
+    display: flex;
+    align-items: flex-end;
+    padding-bottom: 2px;
+  }
+
+  .sig-line span { display: block; margin-bottom: -16px; }
+
+  .footer-note {
+    margin-top: 26px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+
+  .page-break { break-before: page; }
+
+  @media (max-width: 720px) {
+    .hero, .content { padding: 22px 18px; }
+    .meta-bar, .grid-2, .safeguards-bar, .sig-row { grid-template-columns: 1fr; }
+    .sig-line { margin-bottom: 14px; }
+  }
+
+  @page {
+    size: letter;
+    margin: 0.4in 0.42in;
+  }
+
+  @media print {
+    body { background: #fff; padding: 0; font-size: 9.2pt; line-height: 1.4; }
+    .toolbar { display: none !important; }
+    .doc { border: none; border-radius: 0; box-shadow: none; max-width: 100%; }
+    .hero { -webkit-print-color-adjust: exact; print-color-adjust: exact; padding: 20px 24px 16px; border-radius: 10px; }
+    .brand-row { margin-bottom: 12px; }
+    .hero h1 { font-size: 1.55rem; margin-bottom: 5px; }
+    .hero p { font-size: 0.85rem; }
+    .meta-bar { margin-top: 14px; padding-top: 11px; font-size: 0.75rem; }
+    .content { padding: 14px 4px 6px; }
+    .callout { margin-bottom: 14px; padding: 10px 13px; font-size: 0.8rem; }
+    h2 { margin: 16px 0 8px; font-size: 1.05rem; padding-bottom: 4px; break-after: avoid; page-break-after: avoid; }
+    h3 { margin: 11px 0 5px; font-size: 0.86rem; break-after: avoid; page-break-after: avoid; }
+    table { font-size: 0.78rem; margin: 6px 0 10px; }
+    th, td { padding: 6px 9px; }
+    .checklist { margin: 4px 0 8px; }
+    .checklist li { padding: 5px 0; font-size: 0.8rem; gap: 8px; break-inside: avoid; }
+    .box { width: 13px; height: 13px; margin-top: 2px; }
+    .grid-2 { gap: 10px; margin: 8px 0; break-inside: avoid; }
+    .info-card { padding: 10px 12px; break-inside: avoid; }
+    .info-card ul { font-size: 0.77rem; }
+    .info-card li { margin-bottom: 2.5px; }
+    .safeguards-bar { gap: 8px; margin: 7px 0 4px; break-inside: avoid; }
+    .sg-cell { padding: 8px 10px; font-size: 0.74rem; break-inside: avoid; }
+    .sg-cell b { font-size: 0.77rem; }
+    .sig-row { padding: 9px 12px; gap: 12px; break-inside: avoid; }
+    .sig-line { height: 20px; }
+    .footer-note { margin-top: 14px; padding-top: 9px; font-size: 0.7rem; break-inside: avoid; }
+    .sg-cell, .callout, .badge-own, .badge-shared, .phase-tag, th {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    h2, .info-card, .sig-row, tr { break-inside: avoid; }
+    .page-break { break-before: page; page-break-before: always; }
+    .print-page-break { break-before: page; page-break-before: always; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <span>Client-facing readiness checklist · Print-ready PDF layout</span>
+  <button type="button" class="print-btn" onclick="window.print()">Print / Save as PDF</button>
+</div>
+
+<article class="doc">
+  <header class="hero">
+    <div class="brand-row">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M8 34H19L25 18L34 47L40 29L45 34H56" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="32" cy="12" r="4.5" fill="#34d399"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Effective Behavioral Approach</div>
+          <div class="brand-sub">Unified Behavioral Health Record (UBHR)</div>
+        </div>
+      </div>
+      <span class="doc-pill">Client Onboarding Guide</span>
+    </div>
+
+    <h1>Clinic Onboarding &amp; HIPAA Go-Live Requirements</h1>
+    <p>A concise checklist of legal, security, device, and clinical data prerequisites required before your pediatric ABA practice begins entering real patient information into the platform.</p>
+
+    <div class="meta-bar">
+      <div class="meta-item"><span>Audience</span>Practice Owner · Clinical Director · Privacy Officer</div>
+      <div class="meta-item"><span>Typical Time to Go-Live</span>1–2 Weeks from Signed Agreement</div>
+      <div class="meta-item"><span>Document Version</span>v1.0 · December 2026</div>
+    </div>
+  </header>
+
+  <main class="content">
+    <div class="callout">
+      <strong>Strict Data Rule:</strong> Do <strong>not</strong> enter real patient names, DOBs, diagnoses, insurance IDs, or session notes into any demo or sandbox link. Real Protected Health Information (PHI) is entered <strong>only</strong> after your clinic's dedicated HIPAA production environment is provisioned and your Business Associate Agreement (BAA) is executed.
+    </div>
+
+    <h2>Onboarding Roadmap at a Glance</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28%">Phase</th>
+          <th style="width:22%">Responsible Party</th>
+          <th style="width:15%">Timeline</th>
+          <th>Primary Goal</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. Legal, Compliance &amp; Hosting</strong></td>
+          <td>Practice Owner + EBA</td>
+          <td>Days 1–3</td>
+          <td>Execute MSA/BAA/EULA, name HIPAA Officer, provision isolated production workspace</td>
+        </tr>
+        <tr>
+          <td><strong>2. Security &amp; Device Readiness</strong></td>
+          <td>Clinic Admin + Staff</td>
+          <td>Days 3–5</td>
+          <td>Prepare tablets/browsers, install authenticator apps, confirm staff hygiene policies</td>
+        </tr>
+        <tr>
+          <td><strong>3. Clinical &amp; Billing Data Prep</strong></td>
+          <td>BCBA + Admin</td>
+          <td>Days 4–8</td>
+          <td>Compile staff roster, client profiles, CPT auths, caseload mappings, goals &amp; schedules</td>
+        </tr>
+        <tr>
+          <td><strong>4. Verification, Training &amp; Launch</strong></td>
+          <td>Both Teams</td>
+          <td>Days 8–10</td>
+          <td>Pre-flight audit, backup restore test, staff 2FA enrollment, training &amp; Go-Live sign-off</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2><span class="phase-tag">Phase 1</span> Legal, Compliance &amp; Hosting Prerequisites</h2>
+    <ul class="checklist">
+      <li><span class="box"></span><div><strong>Execute Commercial &amp; HIPAA Agreements:</strong> Counter-signed <strong>Master Subscription Agreement (MSA)</strong>, <strong>HIPAA Business Associate Agreement (BAA)</strong> (<code>45 CFR §164.504(e)</code>), and <strong>Clinical EULA</strong>. EBA enforces electronic execution in-app and automatically <em>blocks client, appointment, and session creation</em> until your BAA is active.</div></li>
+      <li><span class="box"></span><div><strong>Designate a Clinic HIPAA Privacy &amp; Security Officer:</strong> One named contact responsible for approving staff invitations, reviewing audit log exports, handling lost-device reports, and coordinating offboarding.</div></li>
+      <li><span class="box"></span><div><strong>Provision Dedicated HIPAA Production Hosting:</strong> Isolated tenant on <strong>Google Cloud Run + Cloud SQL PostgreSQL 16</strong> under Google Cloud's <strong>$0 HIPAA BAA</strong>—completely separate from any synthetic demo sandbox. Includes private database networking, daily encrypted backups, and 30-day Point-in-Time Recovery (PITR).</div></li>
+      <li><span class="box"></span><div><strong>Pilot Infrastructure Budget:</strong> Typical early-clinic cloud hosting cost is <strong>~$15–$35/month</strong> (low-cost PostgreSQL tier + scale-to-zero compute), scaling up smoothly as your active caseload grows.</div></li>
+    </ul>
+
+    <h2 class="print-page-break" style="margin-top:0"><span class="phase-tag">Phase 2</span> Security &amp; Device Readiness</h2>
+    <div class="grid-2">
+      <div class="info-card">
+        <h3>Staff Account &amp; Login Rules</h3>
+        <ul>
+          <li><strong>Individual logins only</strong> — shared emails or shared iPad logins are prohibited.</li>
+          <li><strong>Invite-only onboarding</strong> via single-use, 7-day links issued by your Owner/Admin.</li>
+          <li><strong>Mandatory 2FA for all staff</strong> (Owner, Admin, BCBA, RBT) using Google Authenticator, Authy, 1Password, or Microsoft Authenticator.</li>
+          <li>Store the <strong>8 one-time recovery codes</strong> in a secure password manager (never taped to a device).</li>
+          <li><strong>12+ character complex passwords</strong> &amp; automatic <strong>15-minute idle lock</strong> (warning at 13 min).</li>
+        </ul>
+      </div>
+      <div class="info-card">
+        <h3>Tablet &amp; Workstation Hygiene</h3>
+        <ul>
+          <li>Enable device <strong>passcode/biometric lock</strong> and short auto-lock timers on all RBT tablets.</li>
+          <li>Keep iPadOS/Windows/macOS and browsers (Chrome, Safari, Edge) up to date.</li>
+          <li>Use <strong>WPA2/WPA3 encrypted Wi-Fi</strong>; avoid unencrypted public Wi-Fi without a VPN.</li>
+          <li>No PHI screenshots or exported CSVs stored in personal galleries, email, or consumer drives.</li>
+          <li>Report lost/stolen devices immediately for <strong>1-click Session Revocation</strong> or deactivation.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Built-In Technical Safeguards Already Active in EBA</h3>
+    <div class="safeguards-bar">
+      <div class="sg-cell"><b>Encryption End-to-End</b>TLS 1.2+/HSTS in transit; AES-256 encrypted database, backups &amp; 2FA secrets at rest.</div>
+      <div class="sg-cell"><b>Zero Browser PHI Cache</b>Local browser storage caching of clinical records is disabled in production mode.</div>
+      <div class="sg-cell"><b>Immutable Audit Trail</b>Append-only PostgreSQL audit logs (PHI reads, logins, exports, 403 denials) with CSV export.</div>
+      <div class="sg-cell"><b>Retention &amp; Portability</b>Clients with history use <em>Discharge &amp; Archive</em> (6-yr+ HIPAA retention). Full JSON/CSV backup exports.</div>
+      <div class="sg-cell"><b>BCBA Clinical Guardrails</b>AI-drafted notes, BIPs &amp; social stories remain drafts until BCBA approval/co-sign.</div>
+      <div class="sg-cell"><b>Safe Caregiver Sharing</b>Shared social story links auto-expire, use <code>no-referrer</code>/<code>noindex</code> &amp; optional PIN locks.</div>
+    </div>
+
+    <h2 class="page-break"><span class="phase-tag">Phase 3</span> Onboarding Data Checklist (What Your Clinic Prepares)</h2>
+    <div class="grid-2">
+      <div class="info-card">
+        <h3>1. Staff Roster</h3>
+        <ul>
+          <li>Full name &amp; credentials (BCBA, LBA, RBT)</li>
+          <li>Unique work email address</li>
+          <li>Assigned role (<code>OWNER</code>, <code>ADMIN</code>, <code>BCBA</code>, <code>RBT</code>)</li>
+        </ul>
+      </div>
+      <div class="info-card">
+        <h3>2. Minimum-Necessary Caseloads</h3>
+        <ul>
+          <li>Exact list of which RBTs serve each child (<em>no auto-assigning entire staff</em>)</li>
+          <li>Parent/guardian emails to link strictly to their own child's portal</li>
+        </ul>
+      </div>
+      <div class="info-card">
+        <h3>3. Client Intake Profiles</h3>
+        <ul>
+          <li>Name, DOB, diagnosis, guardian &amp; emergency contacts</li>
+          <li>Service address, school/clinic details &amp; arrival instructions</li>
+          <li>Communication mode, sensory profile, reinforcers, triggers &amp; crisis plan</li>
+        </ul>
+      </div>
+      <div class="info-card">
+        <h3>4. Active Insurance Authorizations</h3>
+        <ul>
+          <li>Payer, plan type, member ID, prior auth #, copay notes</li>
+          <li>CPT codes (<code>97151</code>, <code>97153</code>, <code>97155</code>, <code>97156</code>)</li>
+          <li>Approved units, expiration dates &amp; used units to date</li>
+        </ul>
+      </div>
+    </div>
+    <ul class="checklist" style="margin-top:6px">
+      <li><span class="box"></span><div><strong>Active Clinical Programs &amp; Plans:</strong> Current skill acquisition goals (domain, baseline, mastery criterion, prompt hierarchy), target behavior definitions (onset/offset, examples/non-examples, measurement type), active BIPs, and task analyses.</div></li>
+      <li><span class="box"></span><div><strong>Schedules &amp; Operations:</strong> Recurring weekly session templates (days, times, clinician, setting, buffer/drive time), clinic holidays, clinician PTO/unavailability, and drive-time hourly/mileage rates (if enabled).</div></li>
+    </ul>
+
+    <h2><span class="phase-tag">Phase 4</span> Pre-Launch Verification &amp; Shared Responsibility</h2>
+    <ul class="checklist">
+      <li><span class="box"></span><div><strong>EBA Team — Pre-Flight &amp; Backup Restore Drill:</strong> Run automated HIPAA pre-flight checks (0 failures) and verify a live Cloud SQL backup restore before Clinic #1 enters patient records.</div></li>
+      <li><span class="box"></span><div><strong>Practice Owner — Activate Workspace:</strong> Sign in, enroll mandatory 2FA, save recovery codes, and electronically execute MSA + HIPAA BAA + EULA in-app.</div></li>
+      <li><span class="box"></span><div><strong>All Staff — Invite &amp; 2FA Enrollment:</strong> Accept individual invite links, set 12+ character passwords, and complete mandatory authenticator setup before viewing PHI.</div></li>
+      <li><span class="box"></span><div><strong>BCBA / Clinical Team — Pilot Walkthrough:</strong> Enter initial client(s), real CPT authorizations, and explicit RBT assignments; run one end-to-end training check (start session → log trial/ABC → end → submit note → BCBA co-sign).</div></li>
+    </ul>
+
+    <h3 class="print-page-break" style="margin-top:0">Shared Responsibility Matrix</h3>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:58%">HIPAA &amp; Operational Area</th>
+          <th style="width:21%">EBA Platform</th>
+          <th style="width:21%">Your Clinic</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Encrypted cloud infrastructure, PostgreSQL DB, TLS, AES-256 &amp; daily backups</td>
+          <td><span class="badge-own">Owned</span></td>
+          <td>—</td>
+        </tr>
+        <tr>
+          <td>Tenant isolation, RBAC, mandatory 2FA gate, 15-min idle lock &amp; immutable audit logs</td>
+          <td><span class="badge-own">Owned</span></td>
+          <td>—</td>
+        </tr>
+        <tr>
+          <td>Upstream cloud BAA (Google Cloud) &amp; platform security updates</td>
+          <td><span class="badge-own">Owned</span></td>
+          <td>—</td>
+        </tr>
+        <tr>
+          <td>Client BAA/MSA execution &amp; designated Privacy/Security Officer</td>
+          <td><span class="badge-shared">Shared</span></td>
+          <td><span class="badge-own">Owned</span></td>
+        </tr>
+        <tr>
+          <td>Inviting authorized staff only &amp; accurate RBT/parent caseload mapping</td>
+          <td><span class="badge-shared">Tools Provided</span></td>
+          <td><span class="badge-own">Owned</span></td>
+        </tr>
+        <tr>
+          <td>Deactivating departing staff, lost-device reporting &amp; password/2FA resets</td>
+          <td><span class="badge-shared">Tools Provided</span></td>
+          <td><span class="badge-own">Owned</span></td>
+        </tr>
+        <tr>
+          <td>Tablet passcodes, clinic Wi-Fi security, staff HIPAA training &amp; internal SRA</td>
+          <td>—</td>
+          <td><span class="badge-own">Owned</span></td>
+        </tr>
+        <tr>
+          <td>CPT authorization accuracy, reviewing AI drafts &amp; BCBA co-signing notes</td>
+          <td><span class="badge-shared">Guardrails Built In</span></td>
+          <td><span class="badge-own">Owned</span></td>
+        </tr>
+        <tr>
+          <td>Periodic audit log review &amp; written clinic privacy/breach policies</td>
+          <td><span class="badge-shared">CSV Export Built In</span></td>
+          <td><span class="badge-own">Owned</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Go-Live Sign-Off</h2>
+    <p style="font-size:0.86rem;color:var(--ink-2);margin:0 0 10px">Signing below confirms that all legal, technical, and operational prerequisites are complete and the clinic is approved to enter real patient data into the EBA production workspace.</p>
+    <div class="signoff-grid">
+      <div class="sig-row">
+        <div class="sig-role">Practice Owner / HIPAA Privacy Officer</div>
+        <div class="sig-line"><span>Printed Name</span></div>
+        <div class="sig-line"><span>Signature</span></div>
+        <div class="sig-line"><span>Date</span></div>
+      </div>
+      <div class="sig-row">
+        <div class="sig-role">Clinical Director (BCBA)</div>
+        <div class="sig-line"><span>Printed Name</span></div>
+        <div class="sig-line"><span>Signature</span></div>
+        <div class="sig-line"><span>Date</span></div>
+      </div>
+      <div class="sig-row">
+        <div class="sig-role">EBA Implementation Lead</div>
+        <div class="sig-line"><span>Printed Name</span></div>
+        <div class="sig-line"><span>Signature</span></div>
+        <div class="sig-line"><span>Date</span></div>
+      </div>
+    </div>
+
+    <div class="footer-note">
+      <strong>Notice:</strong> This onboarding guide summarizes technical and operational readiness requirements for Effective Behavioral Approach and does not constitute legal advice. Your practice should confirm compliance with any applicable state-specific pediatric health record retention, telehealth, or payer requirements.
+    </div>
+  </main>
+</article>
+
+</body>
+</html>

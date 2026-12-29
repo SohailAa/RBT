@@ -26,6 +26,8 @@ This runbook walks through deploying **Effective Behavioral Approach** professio
    ```bash
    export GCP_PROJECT_ID="eba-clinical-prod"
    export GCP_REGION="us-central1"
+   export CLOUD_SQL_TIER="db-g1-small"        # ~$25-32/mo sweet spot (or db-f1-micro ~$12-18/mo)
+   export CLOUD_RUN_MIN_INSTANCES="1"         # set "0" for scale-to-zero (~$0-2/mo) or "1" for warm (~$15-20/mo)
    export APP_BASE_URL="https://app.yourbrand.com"
    export SUPER_ADMIN_EMAIL="founder@yourbrand.com"
    export SUPER_ADMIN_PASSWORD="Replace-With-16+Char-Strong-Password!"
@@ -34,11 +36,13 @@ This runbook walks through deploying **Effective Behavioral Approach** professio
    ```
 3. On first boot with `DATABASE_URL` set, `lib/postgres.js` automatically:
    - Connects over Google Cloud's encrypted `/cloudsql/...` socket (or TLS-enforced TCP).
-   - Runs `migrations/001_hipaa_postgres_schema.sql` (tracked in `schema_migrations`), including the **database-level append-only immutability trigger** on `audit_logs`.
+   - Runs `migrations/001_hipaa_postgres_schema.sql`, `migrations/002_reauth_reports.sql`, `migrations/003_hipaa_production_hardening.sql`, and `migrations/004_clinical_staff_profiles.sql` (tracked in `schema_migrations`), including the **database-level append-only immutability trigger** on `audit_logs`, client discharge/archive columns, staff deactivation, single-use password reset tokens, multi-instance rate-limit / MFA challenge stores, and clinical staff credential compliance tables.
+   - Fails closed at boot if `DATABASE_URL` (PostgreSQL), `SESSION_SECRET` (≥32 chars), or a distinct `EBA_MFA_ENCRYPTION_KEY` (≥32 chars) is missing.
    - Seeds ONLY your configured `SUPER_ADMIN` account (zero demo accounts).
-4. Verify live health:
+4. Verify live health and run the automated pre-flight audit:
    ```bash
    curl -s https://app.yourbrand.com/api/health
+   node scripts/hipaa-preflight.js --url "https://app.yourbrand.com"
    ```
    Confirm `"ok": true`, `"dbEngine": "postgres"`, `"productionMode": true`, and `"clientVaultDisabled": true`.
 
@@ -79,15 +83,22 @@ This runbook walks through deploying **Effective Behavioral Approach** professio
 
 - **Access Control (§164.312(a)(1)):** Strict `clinic_id` tenant isolation, RBAC, invite-only production onboarding, seat/client caps, and per-clinic Hard Lockout.
 - **Automatic Logoff (§164.312(a)(2)(iii)):** Server-side revocable sessions (`user_sessions`) + **15-minute idle lock** (client warning at 13 min, automatic server & client logout at 15 min) + instant **"Revoke Sessions"** offboarding button for lost tablets or terminated staff.
-- **Authentication (§164.312(d)):** 12+ char complex password policy in production + RFC 6238 TOTP 2FA with hashed single-use recovery codes.
-- **Audit Controls (§164.312(b)):** Append-only `audit_logs` recording PHI reads, exports, logins, failed logins, MFA events, 403 denials, session revocations, and clinical edits (enforced immutable via PostgreSQL trigger).
+- **Authentication (§164.312(d)):** 12+ char complex password policy in production + **mandatory RFC 6238 TOTP 2FA enrollment gate** for all clinic staff (`OWNER`, `ADMIN`, `BCBA`, `RBT`, `SUPER_ADMIN`) with DB-persisted replay defense, separate `EBA_MFA_ENCRYPTION_KEY` AES-256-GCM encryption at rest, admin 2FA reset, single-use 30-minute admin password reset links, and self-service password change.
+- **BAA Execution & Record Retention:** Creating clients/appointments/sessions in production is blocked until the clinic's HIPAA BAA is executed (`baa_status === 'executed'`). Clients with clinical history cannot be hard-deleted (`403`) — use **Discharge & Archive** to preserve 6-year HIPAA & state pediatric retention records.
+- **Minimum Necessary Access (§164.502(b)):** Production clients are never auto-assigned to all RBTs; assign specific RBTs and link the child's caregiver account explicitly under **Client Info → Care Team & Parent Portal Access**.
+- **Audit Controls & Portability (§164.312(b)):** Append-only `audit_logs` recording PHI reads (including roster, notes, schedules, timelines, and exports), logins, failed logins, CSRF blocks, MFA events, 403 denials, session revocations, and clinical edits (enforced immutable via PostgreSQL trigger). Includes filtered Audit Log CSV export and per-clinic portable JSON backup export.
 - **Zero Endpoint PHI Leakage:** Browser `localStorage` vault caching (`_clientVault`) is completely disabled in production and PostgreSQL modes; shared caregiver social story links expire automatically (14 days default), support PIN protection, and send `Referrer-Policy: no-referrer` + `X-Robots-Tag: noindex, nofollow`.
 
 ---
 
 ## Step 7: Pre-Launch Backup Restore Drill (Required Before Clinic #1)
 
-Before onboarding your first real client:
-1. Run an on-demand Cloud SQL backup in GCP Console.
-2. Restore that backup into a temporary staging database instance and verify `SELECT COUNT(*) FROM clinics;` and `SELECT COUNT(*) FROM audit_logs;`.
-3. Record the date and time-to-restore in your HIPAA Security Risk Analysis (SRA) binder.
+Before onboarding your first real client (and quarterly thereafter per SOP 6):
+1. Run the automated restore drill helper (or perform manually in GCP Console → Cloud SQL → `eba-pg-prod` → Backups):
+   ```bash
+   export GCP_PROJECT_ID="eba-clinical-prod"
+   export GCP_REGION="us-central1"
+   bash scripts/gcp-backup-restore-drill.sh
+   ```
+2. Verify `schema_migrations` (`001`, `002`, `003`, `004`), `SELECT COUNT(*) FROM clinics;`, `SELECT COUNT(*) FROM audit_logs;`, and `trg_audit_logs_immutable`.
+3. Confirm the temporary instance is deleted and paste the output row into [docs/compliance-binder/02-backup-restore-drill-log.md](compliance-binder/02-backup-restore-drill-log.md) (archived in your HIPAA Compliance Binder).

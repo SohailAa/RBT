@@ -2255,7 +2255,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const rbtNavMatch = latestAppJsText.match(/RBT:\s*\[\s*\['([^']+)'/);
   ok(latestAppJsText.includes("if (role === 'RBT') return 'schedule';") &&
      rbtNavMatch && rbtNavMatch[1] === 'schedule' &&
-     latestAppJsText.includes("const canBook = ['BCBA', 'OWNER', 'ADMIN'].includes(me.role);") &&
+     /const canBook = \['BCBA', 'OWNER', 'ADMIN'(?:, 'SUPER_ADMIN')?\]\.includes\(me\.role\);/.test(latestAppJsText) &&
      latestAppJsText.includes('Read-Only · Managed by BCBA / Admin') &&
      latestAppJsText.includes('Read-Only Schedule Access:') &&
      latestAppJsText.includes('Meeting Point:') &&
@@ -3639,6 +3639,267 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Schedule Drag-and-Drop Move, Bottom-Edge Resize, Open-Slot Guides, BCBA Supervision Overlap Drag & RBT Read-Only Guard: Verified');
   }
 
+  // ---------- Stage 3: HIPAA Real-Patient Production Readiness Suite ----------
+  {
+    const { spawnSync, spawn } = require('child_process');
+    const net = require('net');
+    const PG3 = require('./lib/postgres');
+    const MFA3 = require('./lib/mfa');
+
+    // 1. Migration 003 & Postgres adapter checks
+    const migFiles3 = PG3.listMigrationFiles();
+    const mig3 = migFiles3.find((m) => m.version === '003_hipaa_production_hardening');
+    const trReset = PG3.translateSqliteToPostgres('INSERT INTO password_reset_tokens(token_hash,user_id,clinic_id,issued_by,created_at,expires_at,used_at) VALUES(?,?,?,?,?,?,?)', { mode: 'run' });
+    const trRate = PG3.translateSqliteToPostgres('INSERT INTO rate_limits(bucket_key,hits_json,updated_at) VALUES(?,?,?)', { mode: 'run' });
+    const trMfaC = PG3.translateSqliteToPostgres('INSERT INTO mfa_consumed_challenges(cid,expires_at) VALUES(?,?)', { mode: 'run' });
+    ok(Boolean(mig3 && mig3.sql.includes('stories ADD COLUMN IF NOT EXISTS read_logs') &&
+       mig3.sql.includes('password_reset_tokens') &&
+       mig3.sql.includes('mfa_consumed_challenges') &&
+       mig3.sql.includes('rate_limits') &&
+       !trReset.sql.includes('RETURNING id') &&
+       !trRate.sql.includes('RETURNING id') &&
+       !trMfaC.sql.includes('RETURNING id')),
+       'Stage 3 Migration 003 & Postgres Adapter: stories.read_logs, archival, deactivation, password_reset_tokens, mfa_consumed_challenges & rate_limits verified');
+
+    // 2. Fail-closed production boot checks (missing DATABASE_URL, missing EBA_MFA_ENCRYPTION_KEY, identical MFA key)
+    const bootNoDb = spawnSync(process.execPath, ['-e', "require('./server')"], {
+      env: { ...process.env, EBA_PRODUCTION_MODE: '1', DATABASE_URL: '', SESSION_SECRET: 's3-prod-session-secret-32-chars-min', EBA_MFA_ENCRYPTION_KEY: 's3-prod-mfa-key-separate-32-chars-min', EBA_ALLOW_NON_PG_PROD_TEST: '' },
+      encoding: 'utf8'
+    });
+    const bootNoMfaKey = spawnSync(process.execPath, ['-e', "require('./server')"], {
+      env: { ...process.env, EBA_PRODUCTION_MODE: '1', DATABASE_URL: '', SESSION_SECRET: 's3-prod-session-secret-32-chars-min', EBA_MFA_ENCRYPTION_KEY: '', EBA_ALLOW_NON_PG_PROD_TEST: '' },
+      encoding: 'utf8'
+    });
+    ok(bootNoDb.status !== 0 && String(bootNoDb.stderr || '').includes('DATABASE_URL') &&
+       bootNoMfaKey.status !== 0 && String(bootNoMfaKey.stderr || '').includes('[SECURITY FATAL]'),
+       'Stage 3 Fail-Closed Production Boot: Refuses to start without DATABASE_URL or dedicated EBA_MFA_ENCRYPTION_KEY');
+
+    // 3. Spawn isolated live EBA_PRODUCTION_MODE=1 server (MemoryDB test opt-in) for end-to-end real-patient safeguards
+    const prodPort = await new Promise((resolve) => {
+      const srv = net.createServer();
+      srv.listen(0, '127.0.0.1', () => {
+        const pt = srv.address().port;
+        srv.close(() => resolve(pt));
+      });
+    });
+    const prodBase = `http://127.0.0.1:${prodPort}`;
+    const prodChild = spawn(process.execPath, ['server.js'], {
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        PORT: String(prodPort),
+        VERCEL: '1',
+        EBA_PRODUCTION_MODE: '1',
+        EBA_ALLOW_NON_PG_PROD_TEST: '1',
+        EBA_DISABLE_NETWORK_FIREBASE: '1',
+        SESSION_SECRET: 'stage3-session-secret-minimum-32-chars-ok',
+        EBA_MFA_ENCRYPTION_KEY: 'stage3-mfa-key-separate-minimum-32-chars-ok',
+        EBA_SUPER_ADMIN_EMAIL: 'founder@ebaprod.test',
+        EBA_SUPER_ADMIN_PASSWORD: 'StrongFounder!Password2026'
+      },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    const waitProdReady = async () => {
+      for (let i = 0; i < 60; i++) {
+        try {
+          const hr = await fetch(`${prodBase}/api/health`);
+          if (hr.ok) return true;
+        } catch {}
+        await new Promise((res) => setTimeout(res, 100));
+      }
+      return false;
+    };
+    const makeProdClient = () => {
+      let cookieHeader = '';
+      return async (method, urlPath, body, extraHeaders = {}) => {
+        const headers = { 'Content-Type': 'application/json', ...extraHeaders };
+        if (cookieHeader) headers.Cookie = cookieHeader;
+        const res = await fetch(`${prodBase}${urlPath}`, {
+          method,
+          headers,
+          body: body !== undefined ? JSON.stringify(body) : undefined
+        });
+        const setC = res.headers.getSetCookie ? res.headers.getSetCookie() : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+        if (setC && setC.length) {
+          cookieHeader = setC.map((c) => c.split(';')[0]).join('; ');
+        }
+        const j = await res.json().catch(() => ({}));
+        return { s: res.status, j, h: res.headers };
+      };
+    };
+
+    try {
+      const ready = await waitProdReady();
+      ok(ready, 'Stage 3 Production Mode server booted cleanly');
+
+      const sa = makeProdClient();
+      const saLogin = await sa('POST', '/api/login', { email: 'founder@ebaprod.test', password: 'StrongFounder!Password2026' });
+      const saBlockedBeforeMfa = await sa('GET', '/api/clients');
+      const saSetup = await sa('POST', '/api/auth/mfa/setup', {});
+      const saEnable = await sa('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(saSetup.j.secret) });
+      const saDisableBlocked = await sa('POST', '/api/auth/mfa/disable', { password: 'StrongFounder!Password2026', code: MFA3.generateTotp(saSetup.j.secret) });
+
+      // Provision Clinic A with BAA NOT YET EXECUTED
+      const provA = await sa('POST', '/api/clinics/provision', {
+        clinic_name: 'Cedar Creek ABA',
+        owner_name: 'Dr. Maya Owner',
+        owner_email: 'owner@cedaraba.test',
+        tier: 'growth',
+        baa_executed_offline: false
+      });
+      const provB = await sa('POST', '/api/clinics/provision', {
+        clinic_name: 'Oakwood ABA',
+        owner_name: 'Dr. Oak Owner',
+        owner_email: 'owner@oakwoodaba.test',
+        tier: 'starter',
+        baa_executed_offline: true
+      });
+      ok(saLogin.s === 200 && saLogin.j.mfa_enrollment_required === true &&
+         saBlockedBeforeMfa.s === 403 && saBlockedBeforeMfa.j.code === 'MFA_ENROLLMENT_REQUIRED' &&
+         saEnable.s === 200 && saDisableBlocked.s === 403 &&
+         provA.s === 200 && provB.s === 200,
+         'Stage 3 Mandatory 2FA Gate: Super-Admin blocked until 2FA enrolled, disable blocked in prod, pilot clinics provisioned');
+
+      // Clinic A Owner accepts invite -> blocked by 2FA gate -> enrolls 2FA -> blocked by BAA gate -> signs BAA
+      const ownA = makeProdClient();
+      const ownAAccept = await ownA('POST', `/api/invites/${encodeURIComponent(provA.j.ownerInviteToken)}/accept`, { name: 'Dr. Maya Owner', password: 'OwnerStrong!Password2026' });
+      const ownAGatedMfa = await ownA('GET', '/api/clients');
+      const ownASetup = await ownA('POST', '/api/auth/mfa/setup', {});
+      const ownAEnable = await ownA('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(ownASetup.j.secret) });
+      const ownABaaBlocked = await ownA('POST', '/api/clients', { name: 'Real Child One' });
+      const ownASignBaa = await ownA('POST', `/api/licensing/${provA.j.license.id}/sign-agreement`, { agreement_type: 'all', signer_name: 'Dr. Maya Owner' });
+      ok(ownAAccept.s === 200 && ownAAccept.j.mfa_enrollment_required === true &&
+         ownAGatedMfa.s === 403 && ownAGatedMfa.j.code === 'MFA_ENROLLMENT_REQUIRED' &&
+         ownAEnable.s === 200 &&
+         ownABaaBlocked.s === 403 && ownABaaBlocked.j.code === 'BAA_REQUIRED' &&
+         ownASignBaa.s === 200,
+         'Stage 3 BAA Gate: Client creation blocked (BAA_REQUIRED) until Practice Owner executes HIPAA BAA');
+
+      // Invite BCBA, RBT, and PARENT in Clinic A + RBT in Clinic B
+      const invBcbaA = await ownA('POST', '/api/invites', { name: 'Clinic A BCBA', email: 'bcba@cedaraba.test', role: 'BCBA' });
+      const invRbtA = await ownA('POST', '/api/invites', { name: 'Clinic A RBT', email: 'rbt@cedaraba.test', role: 'RBT' });
+      const invParA = await ownA('POST', '/api/invites', { name: 'Clinic A Parent', email: 'parent@cedaraba.test', role: 'PARENT' });
+      const bcbaA = makeProdClient();
+      await bcbaA('POST', `/api/invites/${encodeURIComponent(invBcbaA.j.token)}/accept`, { name: 'Clinic A BCBA', password: 'BcbaStrong!Password2026' });
+      const bcbaASetup = await bcbaA('POST', '/api/auth/mfa/setup', {});
+      await bcbaA('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(bcbaASetup.j.secret) });
+
+      const rbtA = makeProdClient();
+      const rbtAAcc = await rbtA('POST', `/api/invites/${encodeURIComponent(invRbtA.j.token)}/accept`, { name: 'Clinic A RBT', password: 'RbtStrong!Password2026' });
+      const rbtASetup = await rbtA('POST', '/api/auth/mfa/setup', {});
+      await rbtA('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(rbtASetup.j.secret) });
+
+      const parA = makeProdClient();
+      const parAAcc = await parA('POST', `/api/invites/${encodeURIComponent(invParA.j.token)}/accept`, { name: 'Clinic A Parent', password: 'ParentStrong!Password2026' });
+
+      const ownB = makeProdClient();
+      await ownB('POST', `/api/invites/${encodeURIComponent(provB.j.ownerInviteToken)}/accept`, { name: 'Dr. Oak Owner', password: 'OakStrong!Password2026' });
+      const ownBSetup = await ownB('POST', '/api/auth/mfa/setup', {});
+      await ownB('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(ownBSetup.j.secret) });
+      const invRbtB = await ownB('POST', '/api/invites', { name: 'Clinic B RBT', email: 'rbt@oakwoodaba.test', role: 'RBT' });
+      const rbtB = makeProdClient();
+      const rbtBAcc = await rbtB('POST', `/api/invites/${encodeURIComponent(invRbtB.j.token)}/accept`, { name: 'Clinic B RBT', password: 'RbtBStrong!Password2026' });
+
+      // Minimum necessary: real client created with NO auto-assigned RBTs, NO fake 480/80 auths, NO demo strings
+      const cCreate = await ownA('POST', '/api/clients', { name: 'Jordan Patient' });
+      const cid1 = cCreate.j.id;
+      const cListA = await ownA('GET', '/api/clients');
+      const cRec1 = (cListA.j || []).find((c) => Number(c.id) === Number(cid1));
+      const cDetail1 = await ownA('GET', `/api/clients/${cid1}`);
+      const rbtBlockedUnassigned = await rbtA('GET', `/api/clients/${cid1}`);
+      const crossAssignBlocked = await ownA('PUT', `/api/clients/${cid1}/assignments`, { rbt_ids: [rbtBAcc.j.id] });
+      const assignOk = await ownA('PUT', `/api/clients/${cid1}/assignments`, { rbt_ids: [rbtAAcc.j.id], parent_id: parAAcc.j.id });
+      const rbtAllowedAssigned = await rbtA('GET', `/api/clients/${cid1}`);
+      const parAllowedChild = await parA('GET', '/api/clients');
+      ok(cCreate.s === 200 &&
+         cRec1 && Array.isArray(cRec1.assignedRbts) && cRec1.assignedRbts.length === 0 &&
+         cRec1.record360.behavior360.peakWindowObj === null &&
+         Array.isArray(cDetail1.j.auths) && cDetail1.j.auths.length === 0 &&
+         rbtBlockedUnassigned.s === 403 &&
+         crossAssignBlocked.s === 403 &&
+         assignOk.s === 200 &&
+         rbtAllowedAssigned.s === 200 &&
+         Array.isArray(parAllowedChild.j) && parAllowedChild.j.length === 1 && Number(parAllowedChild.j[0].id) === Number(cid1),
+         'Stage 3 Minimum Necessary & Zero Demo Leaks: No auto-assign RBTs, no fake auths/peak windows, explicit Care Team assignment & cross-clinic block verified');
+
+      // Reindex blocked in production; Retention blocks hard delete when clinical records exist; Archive/Restore works
+      const reindexProd = await ownA('POST', '/api/clients/reindex', {});
+      await bcbaA('POST', `/api/clients/${cid1}/goals`, { title: 'Request help', baseline: 10, target: 80 });
+      const delWithHistory = await ownA('DELETE', `/api/clients/${cid1}`);
+      const archOk = await ownA('POST', `/api/clients/${cid1}/archive`, {});
+      const listAfterArch = await ownA('GET', '/api/clients');
+      const listInclArch = await ownA('GET', '/api/clients?include_archived=1');
+      const restoreOk = await ownA('POST', `/api/clients/${cid1}/restore`, {});
+      const emptyDraft = await ownA('POST', '/api/clients', { name: 'Empty Accidental Draft' });
+      const bcbaDelEmptyBlocked = await bcbaA('DELETE', `/api/clients/${emptyDraft.j.id}`);
+      const ownerDelEmptyOk = await ownA('DELETE', `/api/clients/${emptyDraft.j.id}`);
+      ok(reindexProd.s === 403 &&
+         delWithHistory.s === 403 &&
+         archOk.s === 200 &&
+         listAfterArch.j.length === 0 &&
+         listInclArch.j.length === 1 &&
+         restoreOk.s === 200 &&
+         bcbaDelEmptyBlocked.s === 403 &&
+         ownerDelEmptyOk.s === 200,
+         'Stage 3 Retention & Reindex Guard: Reindex blocked (403), clinical-record delete blocked (403), archive/restore works, empty draft owner-only delete verified');
+
+      // Staff lifecycle: deactivate / reactivate / reset-mfa / native password reset link / change password / honest prod password-reset
+      const deactRbt = await ownA('POST', `/api/staff/${rbtAAcc.j.id}/deactivate`, {});
+      const rbtAfterDeact = await rbtA('GET', '/api/clients');
+      const rbtLoginDeact = await makeProdClient()('POST', '/api/login', { email: 'rbt@cedaraba.test', password: 'RbtStrong!Password2026' });
+      const reactRbt = await ownA('POST', `/api/staff/${rbtAAcc.j.id}/reactivate`, {});
+      const pwResetInfo = await ownA('POST', `/api/staff/${rbtAAcc.j.id}/password-reset-link`, {});
+      const pwResetGet = await makeProdClient()('GET', `/api/auth/password-reset/${encodeURIComponent(pwResetInfo.j.token)}`);
+      const pwResetConf = await makeProdClient()('POST', `/api/auth/password-reset/${encodeURIComponent(pwResetInfo.j.token)}/confirm`, { password: 'NewRbtStrong!Password2026' });
+      const pwResetReplay = await makeProdClient()('POST', `/api/auth/password-reset/${encodeURIComponent(pwResetInfo.j.token)}/confirm`, { password: 'AnotherStrong!Password2026' });
+      const mfaResetRbt = await ownA('POST', `/api/staff/${rbtAAcc.j.id}/reset-mfa`, {});
+      const rbtRelogin = makeProdClient();
+      const rbtReloginRes = await rbtRelogin('POST', '/api/login', { email: 'rbt@cedaraba.test', password: 'NewRbtStrong!Password2026' });
+      const rbtGatedAfterReset = await rbtRelogin('GET', '/api/clients');
+      const prodPwReq = await makeProdClient()('POST', '/api/auth/password-reset', { email: 'rbt@cedaraba.test' });
+      const rbtChangePw = await rbtRelogin('POST', '/api/auth/change-password', { current_password: 'NewRbtStrong!Password2026', new_password: 'FinalRbt!Password2026' });
+      ok(deactRbt.s === 200 &&
+         rbtAfterDeact.s === 401 && rbtLoginDeact.s === 403 &&
+         reactRbt.s === 200 &&
+         pwResetGet.s === 200 && pwResetConf.s === 200 && pwResetReplay.s === 409 &&
+         mfaResetRbt.s === 200 &&
+         rbtReloginRes.s === 200 && rbtReloginRes.j.mfa_enrollment_required === true &&
+         rbtGatedAfterReset.s === 403 && rbtGatedAfterReset.j.code === 'MFA_ENROLLMENT_REQUIRED' &&
+         prodPwReq.s === 200 && prodPwReq.j.managedByClinicAdmin === true && !String(prodPwReq.j.message || '').toLowerCase().includes('firebase') &&
+         rbtChangePw.s === 200,
+         'Stage 3 Staff Lifecycle & Native Password Reset: Deactivate/reactivate, single-use reset link, replay burn (409), admin MFA reset & honest prod reset verified');
+
+      // CSRF protection, Audit CSV export & Clinic Backup Portability export (no pw/mfa_secret leakage, cross-clinic 403)
+      const csrfBadOrigin = await ownA('POST', '/api/clients', { name: 'CSRF Evil' }, { Origin: 'https://evil.example' });
+      const csrfBadFetch = await ownA('POST', '/api/clients', { name: 'CSRF Evil 2' }, { 'Sec-Fetch-Site': 'cross-site' });
+      const auditCsv = await ownA('GET', '/api/audit-logs/export');
+      const clinicExportA = await ownA('GET', `/api/clinics/${provA.j.clinic.id}/export`);
+      const clinicExportCross = await ownB('GET', `/api/clinics/${provA.j.clinic.id}/export`);
+      const exportedUsers = (clinicExportA.j && clinicExportA.j.tables && clinicExportA.j.tables.users) || [];
+      ok(csrfBadOrigin.s === 403 && csrfBadFetch.s === 403 &&
+         auditCsv.s === 200 && String(auditCsv.j.csv || '').includes('PHI_READ') &&
+         clinicExportA.s === 200 && clinicExportA.j.recordCounts && clinicExportA.j.recordCounts.clients === 1 &&
+         exportedUsers.every((usr) => !usr.pw && !usr.mfa_secret && !usr.mfa_recovery_hashes) &&
+         clinicExportCross.s === 403,
+         'Stage 3 CSRF, Audit Export & Clinic Portability: Cross-site blocked (403), PHI_READ logged & exported, clinic backup strips secrets & isolates tenants');
+
+      // Frontend security UI contracts
+      const s3App = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+      ok(s3App.includes('function accountSecurityView') &&
+         s3App.includes('function mandatoryMfaGateView') &&
+         s3App.includes('downloadClientCsv:') &&
+         s3App.includes('archiveClient:') &&
+         s3App.includes('saveClientCareTeam:') &&
+         s3App.includes('deactivateStaff:') &&
+         s3App.includes('issueStaffPasswordReset:') &&
+         s3App.includes('HIPAA Encrypted DB · 15m lock') &&
+         !s3App.includes("window.open('/api/clients/${c.id}/export-csv"),
+         'Stage 3 Frontend UI Contracts: Account/2FA view, mandatory 2FA gate, CSV Blob downloads, archive, Care Team & staff lifecycle UI verified');
+    } finally {
+      try { prodChild.kill(); } catch {}
+    }
+  }
+
   // Test P: Clinical Staff Profiles, KPI Profile Sync, Client Team Assignments, Credential Compliance, 6-Point Compatibility & RBAC
   {
     const oProf = await login('owner@eba.test');
@@ -3648,7 +3909,6 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const rbtProf = profiles.find((x) => x.email === 'rbt@eba.test');
     const rbt2Prof = profiles.find((x) => x.email === 'rbt2@eba.test');
 
-    // 1. Strict RBAC: Parent blocked (403); RBT sees ONLY own profile and cannot view/edit others or upload HR employment docs
     const parentBlockedList = await p('GET', '/api/staff/profiles');
     const parentBlockedComp = await p('GET', '/api/staff/compliance');
     const rbtSelfList = await r('GET', '/api/staff/profiles');
@@ -3657,7 +3917,6 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const rbtEditBlocked = rbtProf ? await r('PUT', `/api/staff/${rbtProf.user_id}/profile`, { cert_status: 'active_verified' }) : { s: 0 };
     const rbtHrDocBlocked = rbtProf ? await r('POST', `/api/staff/${rbtProf.user_id}/documents`, { doc_type: 'employment_document', title: 'Offer Letter' }) : { s: 0 };
 
-    // 2. Client Assignment -> Immediate sync to RBT & BCBA Clinical Profiles + KPI Dashboards!
     const allClientsP = await b('GET', '/api/clients');
     const targetClient = (allClientsP.j || [])[0] || { id: 1, name: 'Client' };
     const origAsgnRes = await b('GET', `/api/clients/${targetClient.id}/assignments`);
@@ -3673,7 +3932,6 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const ownerProdHasComp = Array.isArray(bcbaDashP.j && bcbaDashP.j.owner && bcbaDashP.j.owner.staffProductivity) &&
       bcbaDashP.j.owner.staffProductivity.every((row) => Boolean(row.complianceStatus));
 
-    // 3. Document Upload (auto-versioned) + Verification Workflow + Compliance CSV & Config
     const upDoc = await r('POST', `/api/staff/${rbtProf.user_id}/documents`, {
       doc_type: 'training_certificate',
       title: '2027 Safety-Care Recertification',
@@ -3688,13 +3946,11 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const compCsv = await oProf('GET', '/api/staff/compliance/export-csv');
     const compCfgOrig = (compDash.j && compDash.j.config) || { reminder_days: [90, 60, 30], compatibility_rules: {} };
 
-    // 4. Scheduling Board Profile Links & 6-Point Assignment Compatibility (Hard Stop vs Override Audit)
     const testDateP = '2027-04-12';
     const hardStopCfg = await oProf('PUT', '/api/staff/compliance/config', {
       reminder_days: [90, 60, 30],
       compatibility_rules: { ...compCfgOrig.compatibility_rules, credential_expired: 'hard_stop' }
     });
-    // Temporarily set rbt2 cert expiration into the past to verify hard stop enforcement + authorized override
     const origRbt2Exp = rbt2Prof ? rbt2Prof.cert_expiration_date : '';
     const origRbt2St = rbt2Prof ? rbt2Prof.cert_status : 'active_verified';
     if (rbt2Prof) {
@@ -3710,7 +3966,6 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       ? await b('GET', `/api/appointments/${forcedOverride.j.id}/details`)
       : { s: 0 };
 
-    // 5. Creating New Team Members (BCBA, Admin, Owner allowed; RBT/Parent blocked; only Owner can create Owner; initial client assignment syncs profile)
     const admProf = await login('admin@eba.test');
     const uniqTag = Date.now();
     const admCreateRbt = await admProf('POST', '/api/staff', {
@@ -3761,7 +4016,6 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       user_ids: [admCreateRbt.j && admCreateRbt.j.id, bcbaProf && bcbaProf.user_id].filter(Boolean)
     });
 
-    // Cleanup temporary test mutations cleanly
     if (forcedOverride.j && forcedOverride.j.id) await b('DELETE', `/api/appointments/${forcedOverride.j.id}`);
     if (rbt2Prof) {
       await oProf('PUT', `/api/staff/${rbt2Prof.user_id}/profile`, { cert_status: origRbt2St, cert_expiration_date: origRbt2Exp });

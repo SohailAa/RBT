@@ -56,6 +56,9 @@ jobs:
           node --check lib/generators.js
           node --check public/app.js
           node --check scripts/deploy.js
+          node --check scripts/hipaa-preflight.js
+          bash -n infra/gcp-hipaa-deploy.sh
+          bash -n scripts/gcp-backup-restore-drill.sh
 
       - name: Run full clinical & HIPAA suite (Native SQLite)
         run: node test.js
@@ -65,12 +68,29 @@ jobs:
           VERCEL: '1'
         run: node test.js
 
+      - name: Verify fail-closed boot when EBA_PRODUCTION_MODE=1 lacks DATABASE_URL
+        run: |
+          node -e "
+            const { spawnSync } = require('child_process');
+            const r = spawnSync(process.execPath, ['-e', \"require('./server')\"], {
+              env: { ...process.env, EBA_PRODUCTION_MODE: '1', DATABASE_URL: '', SESSION_SECRET: 'ci-production-secret-minimum-32-chars-ok', EBA_MFA_ENCRYPTION_KEY: 'ci-mfa-key-separate-minimum-32-chars-ok', EBA_ALLOW_NON_PG_PROD_TEST: '' },
+              encoding: 'utf8'
+            });
+            if (r.status === 0 || !String(r.stderr || '').includes('DATABASE_URL')) {
+              console.error('FAIL: Server should fail closed without DATABASE_URL in production mode', r);
+              process.exit(1);
+            }
+            console.log('PASS: Server fails closed when DATABASE_URL is missing in production mode');
+          "
+
       - name: Verify strict EBA_PRODUCTION_MODE=1 boot & guardrails
         env:
           VERCEL: '1'
           EBA_PRODUCTION_MODE: '1'
+          EBA_ALLOW_NON_PG_PROD_TEST: '1'
           EBA_DISABLE_NETWORK_FIREBASE: '1'
           SESSION_SECRET: 'ci-production-secret-minimum-32-chars-ok'
+          EBA_MFA_ENCRYPTION_KEY: 'ci-mfa-key-separate-minimum-32-chars-ok'
           EBA_SUPER_ADMIN_EMAIL: 'founder@ebaplatform.test'
           EBA_SUPER_ADMIN_PASSWORD: 'StrongProdPassword!2026'
         run: |

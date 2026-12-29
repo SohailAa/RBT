@@ -75,11 +75,16 @@ let publicAppConfig = { productionMode: false, demoMode: true, superAdminDemoVis
 let publicConfigLoaded = false;
 let pendingInviteToken = '';
 let pendingInviteInfo = null;
+let pendingResetToken = '';
+let pendingResetInfo = null;
+let showArchivedClients = false;
 let pendingMfaChallenge = null;
 let pendingMfaSetup = null;
 let lastMfaRecoveryCodes = null;
 let lastGeneratedInviteUrl = '';
 let lastProvisionedOwnerInviteUrl = '';
+let lastStaffResetUrl = '';
+let lastStaffResetEmail = '';
 let showProvisionClinicForm = false;
 let lastUserActivityMs = Date.now();
 let lastServerTouchMs = Date.now();
@@ -2193,8 +2198,22 @@ function isClientVaultAllowed() {
   return Boolean(publicAppConfig && publicAppConfig.allowClientVault !== false && !publicAppConfig.productionMode);
 }
 
-function clearClientPhiStorage() {
+function clearClientPhiStorage(opts = {}) {
+  const preserveReturnHash = Boolean(opts && opts.preserveReturnHash);
   knownSidebarClients = [];
+  activeRunningSessions = [];
+  behTimers = {};
+  activeModal = null;
+  facilityData = null;
+  lastLicensingData = null;
+  pendingMfaSetup = null;
+  lastMfaRecoveryCodes = null;
+  lastStaffResetUrl = '';
+  lastStaffResetEmail = '';
+  clearPersistedBehTimers();
+  if (!preserveReturnHash) {
+    clearPostLoginReturnHash();
+  }
   if (typeof localStorage !== 'undefined') {
     try { localStorage.removeItem(FIREBASE_VAULT_STORAGE_KEY); } catch {}
   }
@@ -2557,9 +2576,9 @@ setInterval(async () => {
     if (activeBannerTimer) { clearInterval(activeBannerTimer); activeBannerTimer = null; }
     try { await fetch('/api/logout', { method: 'POST' }); } catch {}
     me = null;
-    activeRunningSessions = [];
     pendingMfaChallenge = null;
-    clearClientPhiStorage();
+    clearClientPhiStorage({ preserveReturnHash: true });
+    $app.innerHTML = '';
     const hadSession = Boolean(typeof sessionStorage !== 'undefined' && sessionStorage.getItem(RETURN_HASH_STORAGE_KEY));
     $app.innerHTML = loginView(
       hadSession
@@ -2864,15 +2883,32 @@ function shell(content, route, routeId = '') {
               <button class="role-switch-btn ${me.role === 'ADMIN' ? 'active' : ''}" onclick="act.demoLogin('admin@eba.test')">Admin</button>
             </div>
           ` : ''}
+          ${publicAppConfig.productionMode ? `
+          <div class="sidebar-sync-row">
+            <span title="HIPAA Encrypted PostgreSQL & 15-minute Idle Lock">HIPAA Encrypted DB · 15m lock</span>
+          </div>
+          ` : `
           <div class="sidebar-sync-row">
             <span title="Cloud Vault Sync Active">Cloud synced</span>
             <button type="button" class="sidebar-sync-btn" onclick="act.manualFirebaseSync()">Save</button>
           </div>
+          `}
+          <a class="nav-logout" onclick="go('account')" style="margin-bottom:4px">Account &amp; 2FA</a>
           <a class="nav-logout" onclick="act.logout()">Sign out</a>
         </div>
       </div>
     </nav>
     <main>
+      ${publicAppConfig.productionMode && me.baa_status !== 'executed' && ['OWNER', 'ADMIN', 'BCBA'].includes(me.role) ? `
+        <div class="card" style="background:#fffbeb;border:2px solid #f59e0b;margin-bottom:14px;padding:12px 16px">
+          <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+            <div style="font-size:0.84rem;color:#92400e">
+              <b>HIPAA BAA Pending Execution:</b> Your Practice Owner must electronically execute the Business Associate Agreement (BAA) before creating clients or storing real patient data.
+            </div>
+            ${['OWNER', 'ADMIN'].includes(me.role) ? `<button class="ok" style="padding:6px 12px;font-size:0.78rem" onclick="act.setLicensingSubTab('agreements');go('licensing')">Execute BAA Now →</button>` : ''}
+          </div>
+        </div>
+      ` : ''}
       ${activeBannerHtml}
       ${content}
     </main>
@@ -2909,6 +2945,30 @@ function loginView(err, notice = '') {
         <input id="mfa_login_code" placeholder="123456" autocomplete="one-time-code" style="font-family:var(--font-mono);font-size:1.15rem;letter-spacing:3px;text-align:center">
         <button class="ok" style="width:100%;padding:12px;margin-top:10px;font-size:0.95rem" onclick="act.verifyMfaLogin()">✓ Verify & Enter Workspace →</button>
         <button class="sec" style="width:100%;padding:9px;margin-top:8px;font-size:0.84rem" onclick="act.cancelMfaLogin()">← Cancel & Use Another Account</button>
+        ${err ? `<div class="err" style="text-align:center;margin-top:12px">${esc(err)}</div>` : ''}
+      </div>
+    </div>`;
+  }
+  if (pendingResetToken && pendingResetInfo) {
+    const pwHint = pendingResetInfo.strongPasswordRequired
+      ? 'New Password (12+ chars: uppercase, lowercase, number & symbol)'
+      : 'New Password (min 6 characters)';
+    return `
+    <div class="login-container" data-fx-contour>
+      <div class="login-box">
+        <div class="login-brand">
+          ${brandEmblem('lg')}
+          <div>
+            <span class="badge sen" style="margin-bottom:4px">ENCRYPTED SINGLE-USE RESET</span>
+            <h2 style="margin:0;font-size:1.35rem;font-weight:700;color:var(--slate-900)">Set New Password</h2>
+            <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">Account: <b>${esc(pendingResetInfo.email)}</b></div>
+          </div>
+        </div>
+        <label>${pwHint}</label>
+        <input id="reset_new_pw" type="password" placeholder="Enter new secure password" autocomplete="new-password">
+        <label>Confirm New Password</label>
+        <input id="reset_new_pw2" type="password" placeholder="Re-enter new password" autocomplete="new-password">
+        <button class="ok" style="width:100%;padding:12px;margin-top:12px;font-size:0.95rem" onclick="act.confirmAdminPasswordReset()">✓ Update Password &amp; Sign In →</button>
         ${err ? `<div class="err" style="text-align:center;margin-top:12px">${esc(err)}</div>` : ''}
       </div>
     </div>`;
@@ -3107,11 +3167,13 @@ function loginView(err, notice = '') {
           ` : loginAuthTab === 'reset' ? `
             <div>
               <div style="font-size:0.8125rem;color:var(--slate-600);margin-bottom:8px">
-                Enter your account email and we will send a secure <b>Firebase password reset link</b> to your inbox:
+                ${isProd
+                  ? 'For HIPAA security, production password resets are issued via a 30-minute single-use encrypted link by your Practice Owner or Clinic Administrator. Enter your email to log a request:'
+                  : 'Enter your account email and we will send a password reset link to your inbox:'}
               </div>
               <label>Account Email</label>
               <input id="reset_em" type="email" placeholder="name@practice.com" autocomplete="email">
-              <button style="width:100%;padding:11px;margin-top:12px" class="ok" onclick="act.sendPasswordReset()">Send Password Reset Email</button>
+              <button style="width:100%;padding:11px;margin-top:12px" class="ok" onclick="act.sendPasswordReset()">${isProd ? 'Request Admin Reset Link' : 'Send Password Reset Email'}</button>
               <div style="text-align:center;margin-top:10px">
                 <button type="button" class="sec" style="background:transparent;border:none;color:var(--slate-600);font-size:0.8125rem;cursor:pointer;text-decoration:underline;padding:4px" onclick="act.setLoginAuthTab('signin')">← Back to Sign In</button>
               </div>
@@ -4203,7 +4265,7 @@ async function dashboardView() {
 }
 
 async function clientsView() {
-  const cs = await api('GET', '/api/clients');
+  const cs = await api('GET', '/api/clients' + (showArchivedClients ? '?include_archived=1' : ''));
   if (me.role === 'PARENT' && cs.length) return clientView(cs[0].id);
 
   const filtered = cs.filter(c => {
@@ -4227,6 +4289,7 @@ async function clientsView() {
         <input id="clients_dir_search" style="margin:0" placeholder="Search client, diagnosis, RBT..." value="${esc(clientSearchQuery)}" oninput="act.setClientSearchQuery(this.value)">
       </div>
       ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
+        <button type="button" class="sec" onclick="act.toggleShowArchivedClients()">${showArchivedClients ? 'Hide Archived' : 'Show Archived'}</button>
         <button class="sec" onclick="act.openScheduleRbtModal()">Schedule RBT Session</button>
         <button class="ok" onclick="document.getElementById('intake_card').style.display='block'">+ Add New Client</button>
       ` : ''}
@@ -4259,9 +4322,9 @@ async function clientsView() {
   ${filtered.map((c) => {
     const r360 = c.record360 || {};
     const gs = r360.goalsSummary || { activeCount: 0, masteredCount: 0, criteriaMetCount: 0, stalledCount: 0, avgSkillPct: 0, goals: [] };
-    const b360 = r360.behavior360 || { programs: [], byBehavior: {}, totalEvents: 0, ratePerHour: 0, avgDurationSec: 0, avgLatencySec: 0, avgIrtSec: 0, intervalPct: null, intervalNumDenom: '0/0', abcCount: 0, functions: { Escape: 0, Attention: 0, Tangible: 0, Sensory: 0 }, dominantFunction: 'Escape', dominantFunctionPct: 0, pctChange: 0, peakWindow: '11:00 AM', peakWindowObj: { label: '11:00 AM', count: 2, primaryAntecedent: 'Pre-lunch clean-up transition' } };
-    const bip = r360.bip360 || { status: 'approved', behavior: 'Target Behavior', replacement: 'Prompted functional communication request (FCT)' };
-    const bill = r360.billing360 || { payerName: c.insurance || 'BlueCross ABA', authNumber: 'BC-88412', totalAuthorizedUnits: 120, totalUsedUnits: 92, remainingUnits: 28, authBurnPct: 77, reimbursementRatePct: 94 };
+    const b360 = r360.behavior360 || { programs: [], byBehavior: {}, totalEvents: 0, ratePerHour: 0, avgDurationSec: 0, avgLatencySec: 0, avgIrtSec: 0, intervalPct: null, intervalNumDenom: '0/0', abcCount: 0, functions: { Escape: 0, Attention: 0, Tangible: 0, Sensory: 0 }, dominantFunction: 'None', dominantFunctionPct: 0, pctChange: 0, peakWindow: null, peakWindowObj: null };
+    const bip = r360.bip360 || { status: 'none', behavior: 'Target Behavior', replacement: 'Not documented yet' };
+    const bill = r360.billing360 || { payerName: c.insurance || 'No payer on file', authNumber: '—', totalAuthorizedUnits: 0, totalUsedUnits: 0, remainingUnits: 0, authBurnPct: 0, reimbursementRatePct: 0 };
 
     const readyGoals = (gs.goals || []).filter(g => g.masteryMet && g.status !== 'mastered');
     const stalledOrActiveGoals = (gs.goals || []).filter(g => g.stalled && g.status !== 'mastered');
@@ -4273,10 +4336,12 @@ async function clientsView() {
     const attPct = Math.round(((fDist.Attention || 0) / totalBeh) * 100);
     const tanPct = Math.round(((fDist.Tangible || 0) / totalBeh) * 100);
     const senPct = Math.round(((fDist.Sensory || 0) / totalBeh) * 100);
-    const peak = b360.peakWindowObj || { label: b360.peakWindow || '11:00 AM', count: 2, primaryAntecedent: c.triggers || 'Transition from preferred activity' };
+    const peak = b360.peakWindowObj || null;
+    const isArchived = String(c.status || 'active') === 'archived';
+    const rbtBadgeText = (c.assignedRbts && c.assignedRbts.length) ? c.assignedRbts.join(', ') : 'Unassigned';
 
     return `
-    <div class="card" style="margin-bottom:24px;border-top:1px solid var(--slate-200);padding:20px">
+    <div class="card" style="margin-bottom:24px;border-top:1px solid var(--slate-200);padding:20px${isArchived ? ';opacity:0.86;background:#f8fafc' : ''}">
       <!-- 1. CLIENT PROFILE HEADER & CLINICAL VITALS -->
       <div class="flex-between" style="align-items:flex-start;flex-wrap:wrap;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--slate-200)">
         <div style="display:flex;align-items:center;gap:16px;cursor:pointer" onclick="go('client', ${c.id})">
@@ -4284,27 +4349,31 @@ async function clientsView() {
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <h2 style="margin:0;font-size:1.35rem;color:var(--slate-900);text-decoration:underline;text-decoration-color:var(--primary-border);text-underline-offset:3px">${esc(c.name)}</h2>
-              <span class="badge p">${esc(c.diagnosis || 'Autism Spectrum Disorder')}</span>
-              <span class="badge">RBT: ${esc((c.assignedRbts || ['Sam Lee, RBT']).join(', '))}</span>
-              <span class="badge ${bill.authBurnPct >= 85 ? 'bad' : 'ok'}"> ${esc(bill.payerName)} (${bill.totalUsedUnits}/${bill.totalAuthorizedUnits} u · ${bill.reimbursementRatePct}% paid)</span>
+              ${isArchived ? '<span class="badge warn">ARCHIVED / DISCHARGED</span>' : ''}
+              <span class="badge p">${esc(c.diagnosis || 'Diagnosis pending')}</span>
+              <span class="badge">RBT: ${esc(rbtBadgeText)}</span>
+              <span class="badge ${bill.authBurnPct >= 85 ? 'bad' : 'ok'}"> ${esc(bill.payerName || 'No payer on file')} (${bill.totalUsedUnits}/${bill.totalAuthorizedUnits} u · ${bill.reimbursementRatePct}% paid)</span>
             </div>
             <div style="font-size:0.83rem;color:var(--slate-600);margin-top:4px">
               <b>DOB:</b> ${esc(c.dob || 'On file')} &nbsp;·&nbsp;
               <b>Guardian:</b> ${esc(c.guardian || 'On file')} &nbsp;·&nbsp;
               <b>School / Setting:</b> ${esc(c.school || 'Clinic / Home')} &nbsp;·&nbsp;
-              <b>BIP Status:</b> <span style="font-weight:700;color:var(--ok)">${esc((bip.status || 'approved').toUpperCase())}</span>
+              <b>BIP Status:</b> <span style="font-weight:700;color:var(--ok)">${esc((bip.status || 'none').toUpperCase())}</span>
             </div>
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) ? `
+          ${['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) && !isArchived ? `
             <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openScheduleRbtModal(${c.id}, '${escJs(c.name)}')">Schedule RBT</button>
             <button type="button" class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Assign Team</button>
           ` : ''}
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openClientBillingModal(${c.id})">Billing Snapshot</button>
           <button class="sec" style="padding:7px 12px;font-size:0.8rem" onclick="act.openReauthReportModal(${c.id})">Re-Auth Report</button>
           <button class="ok" style="padding:7px 14px;font-size:0.82rem" onclick="go('client', ${c.id})">Open Full 360 Record →</button>
-          ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
+          ${['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? (isArchived
+            ? `<button class="sec" style="padding:7px 11px;font-size:0.78rem;color:var(--ok)" onclick="act.restoreClient(${c.id}, ${escJsonAttr(c.name)})">Restore</button>`
+            : `<button class="sec" style="padding:7px 11px;font-size:0.78rem" onclick="act.archiveClient(${c.id}, ${escJsonAttr(c.name)})" title="Discharge and archive client record per HIPAA retention policy">Archive</button>`) : ''}
+          ${!publicAppConfig.productionMode && ['BCBA', 'OWNER', 'ADMIN'].includes(me.role) ? `
             <button class="sec" style="padding:7px 11px;font-size:0.78rem;color:#991b1b;border-color:#fecaca" onclick="act.deleteClient(${c.id}, ${escJsonAttr(c.name)})" title="Permanently delete client record">Delete</button>
           ` : ''}
         </div>
@@ -4314,19 +4383,19 @@ async function clientsView() {
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:12px;margin-top:14px;margin-bottom:14px;padding-top:12px;border-top:1px solid var(--slate-200)">
         <div>
           <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Communication</div>
-          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.communication || 'Vocal / PECS')}</div>
+          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.communication || 'Not documented yet')}</div>
         </div>
         <div>
           <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Sensory needs</div>
-          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.sensory || 'Noise-canceling headphones, deep pressure')}</div>
+          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.sensory || 'Not documented yet')}</div>
         </div>
         <div>
           <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Common triggers</div>
-          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.triggers || 'Unannounced transitions, multi-step demands')}</div>
+          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.triggers || 'Not documented yet')}</div>
         </div>
         <div>
           <div style="font-size:0.76rem;font-weight:500;color:var(--slate-500)">Favorite rewards</div>
-          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.reinforcers || 'Magna-Tiles, bubbles, iPad token board')}</div>
+          <div style="font-weight:600;color:var(--slate-800);font-size:0.84rem;margin-top:2px">${esc(c.reinforcers || 'Not documented yet')}</div>
         </div>
       </div>
 
@@ -4342,15 +4411,15 @@ async function clientsView() {
           <div class="stat" style="font-size:1.5rem;color:var(--primary)">${Number(r360.todaySessionsCount) || 0} <span style="font-size:0.85rem">today</span></div>
           <div class="stat-sub">Click to view in Schedule →</div>
         </div>
-        <div class="stat-card ok" style="padding:12px 14px">
+        <div class="stat-card ${r360.avgFidelityPct != null ? 'ok' : ''}" style="padding:12px 14px">
           <div class="stat-label">Treatment fidelity</div>
-          <div class="stat" style="font-size:1.5rem;color:var(--ok)">100%</div>
-          <div class="stat-sub">BIP protocol adherence across sessions</div>
+          <div class="stat" style="font-size:1.5rem;color:var(--ok)">${r360.avgFidelityPct != null ? `${r360.avgFidelityPct}%` : '—'}</div>
+          <div class="stat-sub">${r360.avgFidelityPct != null ? 'BIP protocol adherence across sessions' : 'No fidelity checks logged yet'}</div>
         </div>
         <div class="stat-card" style="padding:12px 14px">
           <div class="stat-label">Observer agreement (IOA)</div>
-          <div class="stat" style="font-size:1.5rem;color:var(--sensory)">92%</div>
-          <div class="stat-sub">BCBA–RBT inter-observer reliability</div>
+          <div class="stat" style="font-size:1.5rem;color:var(--sensory)">${r360.avgIoaPct != null ? `${r360.avgIoaPct}%` : '—'}</div>
+          <div class="stat-sub">${r360.avgIoaPct != null ? 'BCBA–RBT inter-observer reliability' : 'No IOA checks logged yet'}</div>
         </div>
       </div>
 
@@ -4447,18 +4516,22 @@ async function clientsView() {
           </div>
         </div>
 
+        ${peak ? `
         <div class="eba-callout is-info">
           <div class="flex-between">
             <div>
-              <b style="color:var(--slate-900);font-size:0.86rem">Peak Behavior Time: ${esc(peak.label || b360.peakWindow || '11:00 AM')}</b>
+              <b style="color:var(--slate-900);font-size:0.86rem">Peak Behavior Time: ${esc(peak.label || '')}</b>
               <div style="font-size:0.8rem;color:var(--slate-600);margin-top:2px">
-                Most Common Trigger: <b>${esc(peak.primaryAntecedent || c.triggers || 'Transition / task demand')}</b> &nbsp;·&nbsp;
+                Most Common Trigger: <b>${esc(peak.primaryAntecedent || c.triggers || 'Not documented')}</b> &nbsp;·&nbsp;
                 Replacement FCT: <b>${esc(bip.replacement)}</b>
               </div>
             </div>
-            <span class="badge att">${peak.count || 2} Incidents</span>
+            <span class="badge att">${peak.count || 0} Incidents</span>
           </div>
-        </div>
+        </div>` : `
+        <div class="eba-callout is-info">
+          <div style="font-size:0.82rem;color:var(--slate-600)">No ABC behavior events recorded yet for this client.</div>
+        </div>`}
       </div>
     </div>
     `;
@@ -4706,7 +4779,7 @@ async function clientView(id) {
             ${!P ? `
               <button type="button" onclick="this.closest('details').removeAttribute('open');act.setTab('assessments')">Smart goals &amp; assessments</button>
               <button type="button" onclick="this.closest('details').removeAttribute('open');act.openClientBillingModal(${c.id})">Insurance &amp; billing</button>
-              <button type="button" onclick="this.closest('details').removeAttribute('open');window.open('/api/clients/${c.id}/export-csv?type=trials','_blank')">Export trials CSV</button>
+              <button type="button" onclick="this.closest('details').removeAttribute('open');act.downloadClientCsv(${c.id}, 'trials')">Export trials CSV</button>
               <button type="button" onclick="this.closest('details').removeAttribute('open');act.openAuditModal(${c.id})">Audit log (${auditLogs.length})</button>
             ` : ''}
             <button type="button" class="is-danger" onclick="this.closest('details').removeAttribute('open');act.toggleCrisis()">
@@ -4721,25 +4794,25 @@ async function clientView(id) {
       <div class="vital-item">
         <div>
           <div class="vital-label">Communication</div>
-          <b>${esc(c.communication || 'Verbal (full sentences)')}</b>
+          <b>${esc(c.communication || 'Not documented yet')}</b>
         </div>
       </div>
       <div class="vital-item">
         <div>
           <div class="vital-label">Sensory Needs</div>
-          <b>${esc(c.sensory || 'Sensory sensitive (avoids loud sirens)')}</b>
+          <b>${esc(c.sensory || 'Not documented yet')}</b>
         </div>
       </div>
       <div class="vital-item">
         <div>
           <div class="vital-label">Common Triggers</div>
-          <b>${esc(c.triggers || 'Difficult task transitions, peer proximity')}</b>
+          <b>${esc(c.triggers || 'Not documented yet')}</b>
         </div>
       </div>
       <div class="vital-item">
         <div>
           <div class="vital-label">Favorite Rewards</div>
-          <b>${esc(c.reinforcers || 'LEGO, bubbles, sensory swing')}</b>
+          <b>${esc(c.reinforcers || 'Not documented yet')}</b>
         </div>
       </div>
     </div>
@@ -4750,8 +4823,8 @@ async function clientView(id) {
         <h4 style="margin:0;color:var(--bad)">Safety & Crisis Plan</h4>
         <button class="bad" style="padding:2px 8px;font-size:0.75rem" onclick="act.toggleCrisis()">Close</button>
       </div>
-      <div style="white-space:pre-wrap;margin-top:8px;font-size:0.88rem;line-height:1.5">${esc(c.crisis_plan || '1. Offer quiet sensory space.\n2. Use calm, low-tone language.\n3. Do not block items or use physical restraint.\n4. Provide replacement communication card.')}</div>
-      <div style="margin-top:8px;font-size:0.82rem;font-weight:600">Emergency Contact: ${esc(c.emergency || 'Guardian')}</div>
+      <div style="white-space:pre-wrap;margin-top:8px;font-size:0.88rem;line-height:1.5">${esc(c.crisis_plan || 'No crisis plan documented yet — add in Client Info tab.')}</div>
+      <div style="margin-top:8px;font-size:0.82rem;font-weight:600">Emergency Contact: ${esc(c.emergency || 'Not documented yet')}</div>
     </div>` : ''}
   </div>`;
 
@@ -4760,11 +4833,11 @@ async function clientView(id) {
   // Tab: Overview
   if (tab === 'overview') {
     const avgFid = fidelityIoaLogs.length
-      ? Math.round(fidelityIoaLogs.reduce((s, l) => s + (l.fidelity_pct ?? 100), 0) / fidelityIoaLogs.length)
-      : 100;
+      ? Math.round(fidelityIoaLogs.reduce((s, l) => s + (l.fidelity_pct ?? 0), 0) / fidelityIoaLogs.length)
+      : null;
     const avgIoa = fidelityIoaLogs.length
-      ? Math.round(fidelityIoaLogs.reduce((s, l) => s + (l.ioa_pct ?? 92), 0) / fidelityIoaLogs.length)
-      : 92;
+      ? Math.round(fidelityIoaLogs.reduce((s, l) => s + (l.ioa_pct ?? 0), 0) / fidelityIoaLogs.length)
+      : null;
     const activeGoalsCount = goals.filter(g => g.status === 'active').length;
     const masteredGoalsCount = goals.filter(g => g.status === 'mastered').length;
 
@@ -4783,13 +4856,13 @@ async function clientView(id) {
       </div>
       <div class="stat-card" onclick="act.setTab('services')" style="cursor:pointer">
         <div class="stat-label">Treatment fidelity</div>
-        <div class="stat" style="color:var(--ok)">${avgFid}%</div>
-        <div class="stat-sub">BIP protocol adherence across sessions</div>
+        <div class="stat" style="color:var(--ok)">${avgFid != null ? `${avgFid}%` : '—'}</div>
+        <div class="stat-sub">${avgFid != null ? 'BIP protocol adherence across sessions' : 'No logs yet'}</div>
       </div>
       <div class="stat-card" onclick="act.setTab('services')" style="cursor:pointer">
         <div class="stat-label">Observer agreement (IOA)</div>
-        <div class="stat">${avgIoa}%</div>
-        <div class="stat-sub">BCBA–RBT inter-observer reliability</div>
+        <div class="stat">${avgIoa != null ? `${avgIoa}%` : '—'}</div>
+        <div class="stat-sub">${avgIoa != null ? 'BCBA–RBT inter-observer reliability' : 'No logs yet'}</div>
       </div>
     </div>
 
@@ -4967,7 +5040,7 @@ async function clientView(id) {
         ${!P ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="sec" onclick="act.setTab('assessments');act.setAssessmentSubTab('smart_builder')">Smart Goal & Measurement Assistant</button>
-            <button class="sec" onclick="window.open('/api/clients/${c.id}/export-csv?type=trials','_blank')">Export Trials CSV</button>
+            <button class="sec" onclick="act.downloadClientCsv(${c.id}, 'trials')">Export Trials CSV</button>
             <button class="ok" onclick="act.openCreateGoalModal(${c.id})">+ Create New Skill Target</button>
           </div>
         ` : ''}
@@ -5176,7 +5249,7 @@ async function clientView(id) {
           <div style="font-size:0.84rem;color:var(--slate-600);margin-top:2px">Every metric traces to an operational definition, observation period, and separated prompt history.</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="sec" onclick="window.open('/api/clients/${c.id}/export-csv?type=behaviors','_blank')">Export CSV</button>
+          <button class="sec" onclick="act.downloadClientCsv(${c.id}, 'behaviors')">Export CSV</button>
           <button class="ok" onclick="act.openBehaviorProgramModal(${c.id})">+ Target Behavior</button>
         </div>
       </div>
@@ -5804,6 +5877,12 @@ async function clientView(id) {
 
   // Tab: Profile & Vitals
   else if (tab === 'profile') {
+    const canEditProfile = ['BCBA', 'OWNER', 'ADMIN'].includes(me.role);
+    const isArchived = String(c.status || 'active') === 'archived';
+    let careTeam = null;
+    if (canEditProfile) {
+      try { careTeam = await api('GET', `/api/clients/${c.id}/assignments`); } catch {}
+    }
     const f = [
       ['name', 'Full Name'], ['dob', 'Date of Birth'], ['diagnosis', 'Diagnosis'],
       ['guardian', 'Parent / Primary Guardian'], ['school', 'Educational Setting / School'],
@@ -5819,46 +5898,96 @@ async function clientView(id) {
     <div class="card">
       <div class="flex-between">
         <h3>Client Clinical Profile & Vitals</h3>
-        ${B ? '<span class="badge ok">BCBA Edit Privileges</span>' : '<span class="badge">Read Only</span>'}
+        ${canEditProfile ? '<span class="badge ok">Edit Privileges</span>' : '<span class="badge">Read Only</span>'}
       </div>
       <div class="row">
         ${f.map(([k, l]) => `
           <div>
             <label>${l}</label>
             ${k === 'crisis_plan' 
-              ? `<textarea id="f_${k}" rows="4" ${B ? '' : 'disabled'}>${esc(c[k])}</textarea>` 
-              : `<input id="f_${k}" value="${esc(c[k])}" ${B ? '' : 'disabled'}>`}
+              ? `<textarea id="f_${k}" rows="4" ${canEditProfile ? '' : 'disabled'}>${esc(c[k])}</textarea>` 
+              : `<input id="f_${k}" value="${esc(c[k])}" ${canEditProfile ? '' : 'disabled'}>`}
           </div>
         `).join('')}
       </div>
-      ${B ? `<button class="ok" onclick="act.saveClient(${c.id})">Save Clinical Vitals</button>` : ''}
+      ${canEditProfile ? `<button class="ok" onclick="act.saveClient(${c.id})">Save Clinical Vitals</button>` : ''}
     </div>
-    <div class="card">
-      <div class="flex-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
-        <div>
-          <h4 style="margin:0 0 2px">Assigned Clinical Team (RBTs &amp; Supervising BCBAs)</h4>
-          <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Assigned clinicians automatically sync with their Clinical Staff Profile and KPI dashboard.</p>
+    ${careTeam ? `
+      <div class="card">
+        <h3 style="margin:0 0 4px">Care Team &amp; Parent Portal Access (HIPAA Minimum Necessary)</h3>
+        <p style="margin:0 0 12px;font-size:0.83rem;color:var(--slate-500)">Only assigned RBTs and the linked caregiver below can view this client's record.</p>
+        <div style="margin-bottom:12px">
+          <label>Assigned RBTs</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+            ${(careTeam.available_rbts || []).length ? careTeam.available_rbts.map((r) => `
+              <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--slate-200);border-radius:8px;background:var(--slate-50);text-transform:none;font-weight:600;margin:0;cursor:pointer">
+                <input type="checkbox" class="ct-rbt-cb" value="${r.id}" ${(careTeam.assigned_rbt_ids || []).includes(Number(r.id)) ? 'checked' : ''} style="width:16px;height:16px;margin:0">
+                <span>${esc(r.name)}</span>
+              </label>
+            `).join('') : '<span style="font-size:0.82rem;color:var(--slate-500)">No active RBTs in this clinic yet. Invite an RBT from Security &amp; Team Access.</span>'}
+          </div>
         </div>
-        ${['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role) ? `<button type="button" class="sec" style="padding:6px 12px;font-size:0.8rem" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Manage Team Assignments</button>` : ''}
-      </div>
-      ${assigned.length ? `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
-          ${assigned.map((a) => `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #e2e8e4;border-radius:10px;background:#f8faf9">
-              <div style="display:flex;align-items:center;gap:10px;min-width:0">
-                <div class="stp-avatar ${stpAvatarClass(a.role)}" style="width:34px;height:34px;font-size:0.78rem">${getInitials(a.name)}</div>
-                <div style="min-width:0">
-                  <div style="font-weight:600;font-size:0.86rem;color:#071710;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</div>
-                  <div style="font-size:0.75rem;color:var(--slate-500)">${esc(a.role || 'RBT')}${a.cert_expiration_date ? ` · Exp ${stpFmtDate(a.cert_expiration_date)}` : ''}</div>
-                  <div style="margin-top:3px">${stpCompliancePill(a.compliance_status, a.compliance_label)}</div>
+        <div class="row" style="align-items:flex-end">
+          <div style="max-width:360px">
+            <label>Linked Parent / Caregiver Portal Account</label>
+            <select id="ct_parent_id">
+              <option value="">— No parent account linked —</option>
+              ${(careTeam.available_parents || []).map((pu) => `
+                <option value="${pu.id}" ${Number(careTeam.parent_id) === Number(pu.id) ? 'selected' : ''}>${esc(pu.name)} (${esc(pu.email)})</option>
+              `).join('')}
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="ok" onclick="act.saveClientCareTeam(${c.id})">Save Care Team Assignments</button>
+            <button type="button" class="sec" onclick="act.openClientAssignTeamModal(${c.id}, '${escJs(c.name)}')">Manage RBT &amp; BCBA Profiles</button>
+          </div>
+        </div>
+        ${assigned.length ? `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #edf2ef">
+            ${assigned.map((a) => `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid #e2e8e4;border-radius:10px;background:#f8faf9">
+                <div style="display:flex;align-items:center;gap:9px;min-width:0">
+                  <div class="stp-avatar ${stpAvatarClass(a.role)}" style="width:32px;height:32px;font-size:0.75rem">${getInitials(a.name)}</div>
+                  <div style="min-width:0">
+                    <div style="font-weight:600;font-size:0.84rem;color:#071710;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</div>
+                    <div style="margin-top:2px">${stpCompliancePill(a.compliance_status, a.compliance_label)}</div>
+                  </div>
                 </div>
+                <button type="button" class="stp-link-btn" onclick="go('team', ${Number(a.id)})">Profile →</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    ` : (assigned.length ? `
+      <div class="card">
+        <h4 style="margin:0 0 10px">Assigned Clinical Team Members</h4>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px">
+          ${assigned.map((a) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid #e2e8e4;border-radius:10px;background:#f8faf9">
+              <div style="min-width:0">
+                <div style="font-weight:600;font-size:0.84rem;color:#071710">${esc(a.name)}</div>
+                <div style="margin-top:2px">${stpCompliancePill(a.compliance_status, a.compliance_label)}</div>
               </div>
               ${(me && (me.role !== 'RBT' || Number(me.id) === Number(a.id))) ? `<button type="button" class="stp-link-btn" onclick="go('team', ${Number(a.id)})">Profile →</button>` : ''}
             </div>
           `).join('')}
         </div>
-      ` : `<div style="font-size:0.84rem;color:var(--slate-500)">No clinicians assigned yet.${B ? ' Select <b>Manage Team Assignments</b> to link an RBT and supervising BCBA.' : ''}</div>`}
-    </div>`;
+      </div>
+    ` : '')}
+    ${canEditProfile ? `
+      <div class="card" style="border-color:${isArchived ? '#a7f3d0' : '#fde68a'};background:${isArchived ? '#f0fdf4' : '#fffbeb'}">
+        <div class="flex-between" style="flex-wrap:wrap;gap:10px">
+          <div>
+            <h4 style="margin:0 0 4px">${isArchived ? 'Client Record Archived / Discharged' : 'Discharge & Archive Client (HIPAA 6-Year Retention)'}</h4>
+            <p style="margin:0;font-size:0.82rem;color:var(--slate-600)">${isArchived ? `Archived on ${esc(String(c.archived_at || '').slice(0, 10) || 'record')} by ${esc(c.archived_by || 'staff')}. Historical notes and audits remain preserved.` : 'Discharged clients are hidden from active caseloads while keeping SOAP notes, trials, and audit trails intact for HIPAA & pediatric retention compliance.'}</p>
+          </div>
+          ${isArchived
+            ? `<button type="button" class="ok" onclick="act.restoreClient(${c.id}, ${escJsonAttr(c.name)})">Restore to Active Caseload</button>`
+            : `<button type="button" class="sec" onclick="act.archiveClient(${c.id}, ${escJsonAttr(c.name)})">Discharge &amp; Archive</button>`}
+        </div>
+      </div>
+    ` : ''}`;
   }
 
   // Tab: Authorizations & Services
@@ -10482,6 +10611,114 @@ async function leadsView() {
   `;
 }
 
+function triggerFileDownload(filename, content, mimeType = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 100);
+}
+
+function mandatoryMfaGateView() {
+  return `
+  <div class="login-container" data-fx-contour>
+    <div class="login-box" style="max-width:520px">
+      <div class="login-brand">
+        ${brandEmblem('lg')}
+        <div>
+          <span class="badge sen" style="margin-bottom:4px">MANDATORY HIPAA 2FA ENROLLMENT</span>
+          <h2 style="margin:0;font-size:1.3rem;font-weight:700;color:var(--slate-900)">Secure Your Clinical Account</h2>
+          <div style="font-size:0.8rem;color:var(--slate-500);margin-top:2px">${esc(me.name)} (${esc(me.role)}) · ${esc(me.email)}</div>
+        </div>
+      </div>
+      <p style="font-size:0.86rem;color:var(--slate-600);line-height:1.5;margin:10px 0 14px">
+        To protect real patient PHI under HIPAA §164.312(d), all clinic staff must enroll an authenticator app (Google Authenticator, Authy, 1Password, or Microsoft Authenticator) before accessing clinical records.
+      </p>
+      ${pendingMfaSetup ? `
+        <div style="background:#f8fafc;border:1.5px solid #94a3b8;border-radius:10px;padding:14px;margin-bottom:12px;font-size:0.83rem">
+          <div style="font-weight:700;margin-bottom:6px">Step 1: Add this secret key to your Authenticator App:</div>
+          <div style="font-family:var(--font-mono);font-size:0.96rem;background:#fff;padding:9px 10px;border-radius:8px;border:1px solid #cbd5e1;letter-spacing:2px;margin-bottom:8px;word-break:break-all">${esc(pendingMfaSetup.secret)}</div>
+          <div style="font-size:0.74rem;color:var(--slate-500);word-break:break-all;margin-bottom:10px">URI: <code>${esc(pendingMfaSetup.otpauthUrl)}</code></div>
+          <label>Step 2: Enter the 6-Digit Code Shown in Your App</label>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <input id="mfa_confirm_code" placeholder="123456" autocomplete="one-time-code" style="font-family:var(--font-mono);font-size:1.1rem;letter-spacing:3px;text-align:center;margin:0">
+            <button type="button" class="ok" style="white-space:nowrap" onclick="act.confirmMfaEnable()">✓ Activate 2FA</button>
+          </div>
+        </div>
+      ` : `
+        <button type="button" class="ok" style="width:100%;padding:12px;font-size:0.92rem" onclick="act.startMfaSetup()">Set Up 2FA Authenticator App →</button>
+      `}
+      <button type="button" class="sec" style="width:100%;margin-top:10px;padding:9px" onclick="act.logout()">Sign Out</button>
+    </div>
+  </div>`;
+}
+
+async function accountSecurityView() {
+  const mfaStatus = await api('GET', '/api/auth/mfa/status').catch(() => ({ enabled: false, recoveryCodesRemaining: 0, recommendedForRole: true }));
+  const isProd = Boolean(publicAppConfig && publicAppConfig.productionMode);
+  const pwPolicyLabel = isProd
+    ? 'New Password (12+ chars: uppercase, lowercase, number & symbol)'
+    : 'New Password (min 6 characters)';
+  return `
+  <div class="page-header">
+    <div>
+      <h1>Account &amp; Two-Factor Security</h1>
+      <p class="page-sub">${esc(me.name)} · ${esc(me.email)} · Role: <b>${esc(me.role)}</b></p>
+    </div>
+  </div>
+  <div class="row" style="align-items:flex-start">
+    <div class="card" style="flex:1">
+      <div class="flex-between" style="margin-bottom:8px">
+        <div>
+          <h3 style="margin:0 0 2px">Two-Factor Authentication (RFC 6238 TOTP)</h3>
+          <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Protect your clinical login with Google Authenticator, Authy, or 1Password.</p>
+        </div>
+        <span class="badge ${mfaStatus.enabled ? 'ok' : 'warn'}">${mfaStatus.enabled ? '✓ ENABLED' : 'NOT ENABLED'}</span>
+      </div>
+      ${mfaStatus.enabled ? `
+        <div style="background:#ecfdf5;border:1.5px solid #34d399;border-radius:10px;padding:12px;font-size:0.84rem;color:#065f46;margin-bottom:10px">
+          <b>2FA is active on ${esc(me.email)}.</b> Single-use recovery codes remaining: <b>${mfaStatus.recoveryCodesRemaining}</b>.
+        </div>
+        ${lastMfaRecoveryCodes ? `
+          <div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:12px;margin-bottom:10px;font-size:0.8rem">
+            <b style="color:#92400e">Save These 8 One-Time Recovery Codes Now (Shown Once):</b>
+            <div style="font-family:var(--font-mono);display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:8px;color:#0f172a">
+              ${lastMfaRecoveryCodes.map((code) => `<div style="background:#fff;padding:4px 8px;border-radius:6px;border:1px solid #fde68a">${esc(code)}</div>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+        ${!isProd || me.role === 'PARENT' ? `<button type="button" class="sec" style="font-size:0.8rem" onclick="act.disableMfa()">Disable 2FA (Requires Password + Code)</button>` : `<div style="font-size:0.8rem;color:var(--slate-500)">2FA is mandatory in HIPAA production mode. Contact your Practice Owner to reset a lost authenticator device.</div>`}
+      ` : pendingMfaSetup ? `
+        <div style="background:#f8fafc;border:1.5px solid #94a3b8;border-radius:10px;padding:12px;margin-bottom:10px;font-size:0.82rem">
+          <div style="font-weight:700;margin-bottom:6px">Step 1: Add this secret key to your Authenticator App:</div>
+          <div style="font-family:var(--font-mono);font-size:0.95rem;background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;letter-spacing:2px;margin-bottom:8px;word-break:break-all">${esc(pendingMfaSetup.secret)}</div>
+          <div style="font-size:0.74rem;color:var(--slate-500);word-break:break-all;margin-bottom:10px">URI: <code>${esc(pendingMfaSetup.otpauthUrl)}</code></div>
+          <label>Step 2: Enter 6-Digit Code from Authenticator App</label>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <input id="mfa_confirm_code" placeholder="123456" style="font-family:var(--font-mono);margin:0">
+            <button type="button" class="ok" style="white-space:nowrap" onclick="act.confirmMfaEnable()">✓ Activate 2FA</button>
+          </div>
+        </div>
+      ` : `<button type="button" class="ok" style="width:100%" onclick="act.startMfaSetup()">Set Up 2FA Authenticator App →</button>`}
+    </div>
+
+    <div class="card" style="flex:1">
+      <h3 style="margin:0 0 2px">Change Password</h3>
+      <p style="margin:0 0 12px;font-size:0.82rem;color:var(--slate-500)">Changing your password automatically signs out all your other active devices.</p>
+      <label>Current Password</label>
+      <input id="cp_cur" type="password" autocomplete="current-password" placeholder="Enter current password">
+      <label>${pwPolicyLabel}</label>
+      <input id="cp_new" type="password" autocomplete="new-password" placeholder="Enter new password">
+      <label>Confirm New Password</label>
+      <input id="cp_new2" type="password" autocomplete="new-password" placeholder="Re-enter new password">
+      <button type="button" class="ok" style="margin-top:10px;width:100%" onclick="act.changeOwnPassword()">Update Password</button>
+    </div>
+  </div>`;
+}
+
 async function licensingView() {
   const [data, overview, mfaStatus] = await Promise.all([
     api('GET', '/api/licensing'),
@@ -10734,31 +10971,63 @@ async function licensingView() {
 
     <div class="row" style="align-items:flex-start;margin-top:14px">
       <!-- Staff Session Governance & Instant Offboarding Revocation -->
-      <div class="card" style="flex:1">
-        <h3 style="margin:0 0 4px">Staff 2FA Status &amp; Instant Session Revocation</h3>
-        <p style="margin:0 0 12px;font-size:0.82rem;color:var(--slate-500)">Immediately lock out a lost clinic tablet or offboarded RBT across all active devices.</p>
+      <div class="card" style="flex:1.15">
+        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div>
+            <h3 style="margin:0 0 2px">Staff 2FA Status, Offboarding &amp; Access Control</h3>
+            <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Revoke sessions, issue 30-min reset links, reset lost 2FA, or deactivate departing clinicians.</p>
+          </div>
+          ${me && (me.role === 'OWNER' || me.role === 'SUPER_ADMIN') ? `<button type="button" class="sec" style="padding:5px 10px;font-size:0.75rem" onclick="act.exportClinicBackupJson(${me.clinic_id || 1})">Export Clinic Backup (JSON)</button>` : ''}
+        </div>
+        ${lastStaffResetUrl ? `
+          <div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:#ecfdf5;border:1.5px solid #10b981;font-size:0.8rem">
+            <div style="font-weight:700;color:#065f46;margin-bottom:4px">Single-Use 30-Min Reset Link for ${esc(lastStaffResetEmail)}:</div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input readonly value="${esc(lastStaffResetUrl)}" style="font-family:var(--font-mono);font-size:0.75rem;margin:0;background:#fff">
+              <button type="button" class="sec" style="white-space:nowrap;padding:6px 10px" onclick="navigator.clipboard?.writeText('${escJs(lastStaffResetUrl)}');alert('Password reset link copied!')">Copy</button>
+            </div>
+          </div>
+        ` : ''}
         <div class="table-responsive">
           <table>
-            <thead><tr><th>Clinician</th><th>Role</th><th>2FA</th><th>Sessions</th><th>Action</th></tr></thead>
+            <thead><tr><th>Clinician</th><th>Role</th><th>Status</th><th>2FA</th><th>Sessions</th><th>Actions</th></tr></thead>
             <tbody>
-              ${staffSec.map((st) => `
-                <tr>
+              ${staffSec.map((st) => {
+                const isDisabled = st.status === 'disabled';
+                const isSelf = Number(st.id) === Number(me.id);
+                return `
+                <tr style="${isDisabled ? 'opacity:0.65' : ''}">
                   <td><b>${esc(st.name)}</b><div style="font-size:0.74rem;color:var(--slate-500)">${esc(st.email)}</div></td>
                   <td><span class="badge p">${esc(st.role)}</span></td>
+                  <td><span class="badge ${isDisabled ? 'bad' : 'ok'}">${isDisabled ? 'Disabled' : 'Active'}</span></td>
                   <td><span class="badge ${st.mfa_enabled ? 'ok' : 'tan'}">${st.mfa_enabled ? '✓ 2FA' : 'Off'}</span></td>
                   <td style="font-family:var(--font-mono);font-weight:700">${st.active_sessions}</td>
-                  <td><button class="sec" style="padding:4px 9px;font-size:0.74rem" onclick="act.revokeStaffSessions(${st.id}, '${escJs(st.name)}')">Revoke</button></td>
-                </tr>
-              `).join('')}
+                  <td>
+                    <div style="display:flex;gap:4px;flex-wrap:wrap">
+                      <button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" onclick="act.revokeStaffSessions(${st.id}, '${escJs(st.name)}')">Revoke</button>
+                      ${!isDisabled ? `<button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" onclick="act.issueStaffPasswordReset(${st.id}, '${escJs(st.email)}')">Reset Link</button>` : ''}
+                      ${st.mfa_enabled ? `<button type="button" class="sec" style="padding:3px 7px;font-size:0.72rem" onclick="act.resetStaffMfa(${st.id}, '${escJs(st.name)}')">Reset 2FA</button>` : ''}
+                      ${!isSelf ? (isDisabled
+                        ? `<button type="button" class="ok" style="padding:3px 7px;font-size:0.72rem" onclick="act.reactivateStaff(${st.id}, '${escJs(st.name)}')">Reactivate</button>`
+                        : `<button type="button" class="bad" style="padding:3px 7px;font-size:0.72rem" onclick="act.deactivateStaff(${st.id}, '${escJs(st.name)}')">Deactivate</button>`) : ''}
+                    </div>
+                  </td>
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
         </div>
       </div>
 
       <!-- HIPAA Immutable PHI & Access Audit Trail -->
-      <div class="card" style="flex:1">
-        <h3 style="margin:0 0 4px">HIPAA Audit Trail (§164.312(b))</h3>
-        <p style="margin:0 0 12px;font-size:0.82rem;color:var(--slate-500)">Append-only record of PHI reads, exports, logins, 2FA events, and 403 access denials.</p>
+      <div class="card" style="flex:0.85">
+        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div>
+            <h3 style="margin:0 0 2px">HIPAA Audit Trail (§164.312(b))</h3>
+            <p style="margin:0;font-size:0.82rem;color:var(--slate-500)">Append-only record of PHI reads, exports, logins, 2FA events, and 403 access denials.</p>
+          </div>
+          <button type="button" class="sec" style="padding:5px 10px;font-size:0.75rem" onclick="act.exportAuditLogsCsv()">Export Audit CSV</button>
+        </div>
         ${auditLogs.length ? `
           <div class="table-responsive" style="max-height:320px;overflow-y:auto">
             <table>
@@ -10918,7 +11187,7 @@ async function licensingView() {
           </p>
           ${canEdit ? `
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              ${!pLic.isLockedOut ? `
+              ${!pLic.isLockedOut && !publicAppConfig.productionMode ? `
                 <button class="bad" style="padding:8px 14px;font-size:0.82rem" onclick="act.simulateHardLockout(${pLic.id})">
                    Simulate License Expiration (Test Hard Lockout)
                 </button>
@@ -18102,8 +18371,11 @@ const act = {
     const res = await api('POST', '/api/auth/mfa/enable', { code });
     pendingMfaSetup = null;
     lastMfaRecoveryCodes = res.recoveryCodes || [];
-    if (me) me.mfa_enabled = true;
-    alert(' 2FA / Authenticator Protection Enabled!\nSave the 8 one-time recovery codes shown on screen.');
+    if (me) {
+      me.mfa_enabled = true;
+      me.mfa_enrollment_required = false;
+    }
+    alert('✓ 2FA / Authenticator Protection Enabled!\nSave the 8 one-time recovery codes shown on screen.');
     render();
   }),
   disableMfa: safe(async () => {
@@ -18117,10 +18389,97 @@ const act = {
     alert('2FA disabled on your account.');
     render();
   }),
+  changeOwnPassword: safe(async () => {
+    const cur = val('cp_cur');
+    const np = val('cp_new');
+    const np2 = val('cp_new2');
+    if (!cur || !np) return alert('Enter your current password and new password.');
+    if (np !== np2) return alert('New password confirmation does not match.');
+    await api('POST', '/api/auth/change-password', { current_password: cur, new_password: np });
+    alert('✓ Password updated successfully. Other active sessions have been signed out.');
+    render();
+  }),
+  confirmAdminPasswordReset: safe(async () => {
+    const np = val('reset_new_pw');
+    const np2 = val('reset_new_pw2');
+    if (!np || np !== np2) {
+      $app.innerHTML = loginView('Passwords do not match.');
+      return;
+    }
+    try {
+      await api('POST', `/api/auth/password-reset/${encodeURIComponent(pendingResetToken)}/confirm`, { password: np });
+      pendingResetToken = '';
+      pendingResetInfo = null;
+      try { window.history.replaceState({}, '', '/'); } catch {}
+      $app.innerHTML = loginView('', 'Password updated! Sign in with your new password.');
+    } catch (e) {
+      $app.innerHTML = loginView(e.message);
+    }
+  }),
   revokeStaffSessions: safe(async (staffId, staffName) => {
     if (!confirm(`Immediately revoke all active clinical sessions for ${staffName}? They will be signed out on all tablets/browsers.`)) return;
     const res = await api('POST', `/api/staff/${staffId}/revoke-sessions`, {});
-    alert(` Revoked ${res.revokedCount} active session(s) for ${staffName}.`);
+    alert(`✓ Revoked ${res.revokedCount} active session(s) for ${staffName}.`);
+    render();
+  }),
+  deactivateStaff: safe(async (staffId, staffName) => {
+    if (!confirm(`Deactivate ${staffName}? Their active sessions will be revoked and they will be unable to sign in until reactivated.`)) return;
+    const res = await api('POST', `/api/staff/${staffId}/deactivate`, {});
+    alert(`✓ ${staffName} deactivated (${res.revokedCount} session(s) revoked).`);
+    render();
+  }),
+  reactivateStaff: safe(async (staffId, staffName) => {
+    await api('POST', `/api/staff/${staffId}/reactivate`, {});
+    alert(`✓ ${staffName} reactivated.`);
+    render();
+  }),
+  resetStaffMfa: safe(async (staffId, staffName) => {
+    if (!confirm(`Reset 2FA for ${staffName}? Their active sessions will be revoked and they must re-enroll an authenticator app on next sign-in.`)) return;
+    await api('POST', `/api/staff/${staffId}/reset-mfa`, {});
+    alert(`✓ 2FA reset for ${staffName}. They will be prompted to re-enroll at next sign-in.`);
+    render();
+  }),
+  issueStaffPasswordReset: safe(async (staffId, email) => {
+    const res = await api('POST', `/api/staff/${staffId}/password-reset-link`, {});
+    lastStaffResetUrl = res.resetUrl || '';
+    lastStaffResetEmail = email || '';
+    render();
+  }),
+  exportAuditLogsCsv: safe(async () => {
+    const res = await api('GET', '/api/audit-logs/export');
+    triggerFileDownload(res.filename || 'EBA_HIPAA_Audit_Logs.csv', res.csv || '', 'text/csv;charset=utf-8');
+  }),
+  exportClinicBackupJson: safe(async (clinicId) => {
+    const res = await api('GET', `/api/clinics/${clinicId}/export`);
+    triggerFileDownload(`EBA_Clinic_${clinicId}_Backup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(res, null, 2), 'application/json;charset=utf-8');
+  }),
+  downloadClientCsv: safe(async (cid, type = 'trials') => {
+    const res = await api('GET', `/api/clients/${cid}/export-csv?type=${encodeURIComponent(type)}`);
+    triggerFileDownload(res.filename || `client_${cid}_${type}.csv`, res.csv || '', 'text/csv;charset=utf-8');
+  }),
+  toggleShowArchivedClients: () => {
+    showArchivedClients = !showArchivedClients;
+    render();
+  },
+  archiveClient: safe(async (cid, name = 'this client') => {
+    if (!confirm(`Discharge and archive ${name}? The record will be hidden from active caseloads while keeping all SOAP notes, trials, and audit logs preserved per HIPAA retention.`)) return;
+    await api('POST', `/api/clients/${cid}/archive`, {});
+    alert(`✓ ${name} archived.`);
+    go('clients');
+  }),
+  restoreClient: safe(async (cid, name = 'this client') => {
+    await api('POST', `/api/clients/${cid}/restore`, {});
+    alert(`✓ ${name} restored to active caseload.`);
+    render();
+  }),
+  saveClientCareTeam: safe(async (cid) => {
+    const rbtIds = Array.from(document.querySelectorAll('.ct-rbt-cb:checked')).map((el) => Number(el.value)).filter(Boolean);
+    const parentVal = val('ct_parent_id');
+    await api('PUT', `/api/clients/${cid}/assignments`, {
+      rbt_ids: rbtIds,
+      parent_id: parentVal ? Number(parentVal) : null
+    });
+    alert('✓ Care team & parent portal access saved.');
     render();
   }),
   createStaffInvite: safe(async () => {
@@ -21863,7 +22222,20 @@ async function render() {
           pendingInviteInfo = await invRes.json();
         }
       }
+      const rstTok = qs.get('reset');
+      if (rstTok) {
+        const rstRes = await fetch(`/api/auth/password-reset/${encodeURIComponent(rstTok)}`);
+        if (rstRes.ok) {
+          pendingResetToken = rstTok;
+          pendingResetInfo = await rstRes.json();
+        }
+      }
     } catch {}
+  }
+  if (pendingResetToken && pendingResetInfo) {
+    $app.innerHTML = loginView();
+    mountAppFx('login-reset');
+    return;
   }
   if (pendingInviteToken && pendingInviteInfo) {
     $app.innerHTML = loginView();
@@ -21903,6 +22275,11 @@ async function render() {
     mountAppFx('login');
     return;
   }
+  if (me.mfa_enrollment_required) {
+    $app.innerHTML = mandatoryMfaGateView();
+    mountAppFx('mfa-gate');
+    return;
+  }
   const defaultRoute = getDefaultRouteForRole(me.role);
   const rawHash = location.hash.slice(1);
   if (!rawHash && me.role === 'RBT') {
@@ -21925,6 +22302,7 @@ async function render() {
     else if (route === 'leads') html = await leadsView();
     else if (route === 'facility') html = await facilityModelView();
     else if (route === 'licensing') html = await licensingView();
+    else if (route === 'account') html = await accountSecurityView();
     else html = '<h1>View Not Found</h1><div class="card">Please select an option from the navigation menu.</div>';
     $app.innerHTML = shell(html, route === 'client' ? 'clients' : (route === 'session' ? 'session' : route), id || '');
     bindActiveSessionBannerClock();

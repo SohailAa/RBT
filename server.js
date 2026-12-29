@@ -18,7 +18,9 @@ const SUPER_ADMIN_ENV_NAME = String(process.env.EBA_SUPER_ADMIN_NAME || 'Aazim �
 const SUPER_ADMIN_ENV_CONFIGURED = Boolean(
   SUPER_ADMIN_ENV_EMAIL &&
   SUPER_ADMIN_ENV_PASSWORD &&
-  SUPER_ADMIN_ENV_PASSWORD.length >= 8 &&
+  (PRODUCTION_MODE
+    ? MFA.validatePasswordStrength(SUPER_ADMIN_ENV_PASSWORD, true).ok
+    : SUPER_ADMIN_ENV_PASSWORD.length >= 8) &&
   !WEAK_SUPER_ADMIN_PASSWORDS.has(SUPER_ADMIN_ENV_PASSWORD.toLowerCase())
 );
 // SECURITY: Demo 1-click Super-Admin is strictly disabled on Vercel, Production, and default client-ready builds.
@@ -38,6 +40,10 @@ const dbPath = process.env.EBA_DB_PATH || path.join(__dirname, 'eba.db');
 const db = createDatabase(dbPath);
 const DB_ENGINE = db.engine || (ON_VERCEL ? 'memory' : 'sqlite');
 const ALLOW_CLIENT_VAULT = !PRODUCTION_MODE && DB_ENGINE !== 'postgres';
+const ALLOW_NON_PG_PROD_TEST = process.env.EBA_ALLOW_NON_PG_PROD_TEST === '1';
+if (PRODUCTION_MODE && DB_ENGINE !== 'postgres' && !ALLOW_NON_PG_PROD_TEST) {
+  throw new Error('[SECURITY FATAL] EBA_PRODUCTION_MODE=1 requires DATABASE_URL pointing to HIPAA PostgreSQL. Local SQLite and MemoryDB are forbidden for real patient PHI.');
+}
 // Stateless serverless session carryover: on ephemeral Vercel MemoryDB (non-production), carry server-HMAC-signed
 // HttpOnly session metadata (`ebs`) so active users never get randomly logged out across warm/cold serverless instances.
 // Strictly disabled in HIPAA production mode, SQLite, and PostgreSQL (where persistent user_sessions is authoritative).
@@ -47,15 +53,25 @@ if (PRODUCTION_MODE && RAW_SESSION_SECRET.length < 32) {
   throw new Error('[SECURITY FATAL] EBA_PRODUCTION_MODE=1 requires SESSION_SECRET environment variable (>= 32 characters).');
 }
 const SECRET = RAW_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const MFA_ENC_KEY = String(process.env.EBA_MFA_ENCRYPTION_KEY || '').trim() || SECRET;
+const RAW_MFA_ENC_KEY = String(process.env.EBA_MFA_ENCRYPTION_KEY || '').trim();
+if (PRODUCTION_MODE && RAW_MFA_ENC_KEY.length < 32 && !ALLOW_NON_PG_PROD_TEST) {
+  throw new Error('[SECURITY FATAL] EBA_PRODUCTION_MODE=1 requires dedicated EBA_MFA_ENCRYPTION_KEY (>= 32 characters) separate from SESSION_SECRET.');
+}
+if (PRODUCTION_MODE && RAW_MFA_ENC_KEY && RAW_MFA_ENC_KEY === RAW_SESSION_SECRET && !ALLOW_NON_PG_PROD_TEST) {
+  throw new Error('[SECURITY FATAL] EBA_MFA_ENCRYPTION_KEY must be distinct from SESSION_SECRET so rotating session secrets cannot break 2FA.');
+}
+const MFA_ENC_KEY = RAW_MFA_ENC_KEY || SECRET;
 if (!RAW_SESSION_SECRET && process.env.NODE_ENV !== 'test') {
   console.warn('[SECURITY WARNING] SESSION_SECRET env var is not set; using ephemeral per-boot random secret. Set SESSION_SECRET (>= 32 chars) in Vercel/Cloud Run for persistent sessions.');
 }
 db.exec('PRAGMA foreign_keys = ON');
 db.exec(`
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, pw TEXT, role TEXT, firebase_uid TEXT DEFAULT '', created_at TEXT DEFAULT '', clinic_id INTEGER DEFAULT 1, mfa_enabled INTEGER DEFAULT 0, mfa_secret TEXT DEFAULT '', mfa_recovery_hashes TEXT DEFAULT '[]', password_updated_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, pw TEXT, role TEXT, firebase_uid TEXT DEFAULT '', created_at TEXT DEFAULT '', clinic_id INTEGER DEFAULT 1, status TEXT DEFAULT 'active', disabled_at TEXT DEFAULT '', mfa_enabled INTEGER DEFAULT 0, mfa_secret TEXT DEFAULT '', mfa_recovery_hashes TEXT DEFAULT '[]', mfa_last_step INTEGER DEFAULT 0, password_updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS user_sessions(jti TEXT PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, created_at TEXT, last_activity_at TEXT, expires_at TEXT, revoked_at TEXT DEFAULT '', ip_address TEXT DEFAULT '', user_agent TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY, name TEXT, dob TEXT, diagnosis TEXT, guardian TEXT, school TEXT, emergency TEXT, insurance TEXT, reinforcers TEXT, sensory TEXT, triggers TEXT, communication TEXT, crisis_plan TEXT, address TEXT DEFAULT '', meeting_point TEXT DEFAULT '', parent_id INTEGER, clinic_id INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS password_reset_tokens(token_hash TEXT PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, issued_by TEXT DEFAULT '', created_at TEXT, expires_at TEXT, used_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS mfa_consumed_challenges(cid TEXT PRIMARY KEY, expires_at INTEGER);
+CREATE TABLE IF NOT EXISTS rate_limits(bucket_key TEXT PRIMARY KEY, hits_json TEXT DEFAULT '[]', updated_at INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY, name TEXT, dob TEXT, diagnosis TEXT, guardian TEXT, school TEXT, emergency TEXT, insurance TEXT, reinforcers TEXT, sensory TEXT, triggers TEXT, communication TEXT, crisis_plan TEXT, address TEXT DEFAULT '', meeting_point TEXT DEFAULT '', parent_id INTEGER, clinic_id INTEGER DEFAULT 1, status TEXT DEFAULT 'active', archived_at TEXT DEFAULT '', archived_by TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS assignments(client_id INTEGER, user_id INTEGER);
 CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, client_id INTEGER, title TEXT, baseline INTEGER, target INTEGER, status TEXT DEFAULT 'active', domain TEXT DEFAULT 'DTT / Skill Acquisition', prompt_strategy TEXT DEFAULT 'Least-to-Most', scoring_rule TEXT DEFAULT 'independent_only', mastery_sessions INTEGER DEFAULT 3);
 CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY, client_id INTEGER, behavior TEXT, data TEXT, status TEXT DEFAULT 'draft', approved_by TEXT);
@@ -77,7 +93,7 @@ CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY, name TEXT, email TEXT, 
 CREATE TABLE IF NOT EXISTS facility_models(id INTEGER PRIMARY KEY, name TEXT, subtitle TEXT, is_default INTEGER DEFAULT 0, config_json TEXT DEFAULT '{}', updated_at TEXT);
 CREATE TABLE IF NOT EXISTS facility_signups(id INTEGER PRIMARY KEY, child_name TEXT, age INTEGER, diagnosis TEXT, tier TEXT, weekly_hours INTEGER, payer TEXT, cohort TEXT, gym_track TEXT, enrollment_status TEXT DEFAULT 'committed', target_month INTEGER DEFAULT 1, notes TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS clinic_licenses(id INTEGER PRIMARY KEY, clinic_id INTEGER DEFAULT 1, clinic_name TEXT, contact_name TEXT, contact_email TEXT, tier TEXT DEFAULT 'growth', status TEXT DEFAULT 'active', license_key TEXT UNIQUE, base_fee INTEGER DEFAULT 599, max_clients INTEGER DEFAULT 40, per_client_fee INTEGER DEFAULT 15, max_seats INTEGER DEFAULT 20, per_seat_fee INTEGER DEFAULT 24, billing_cycle TEXT DEFAULT 'annual', is_primary INTEGER DEFAULT 0, issued_at TEXT, expires_at TEXT, msa_signed_by TEXT DEFAULT '', msa_signed_at TEXT DEFAULT '', baa_signed_by TEXT DEFAULT '', baa_signed_at TEXT DEFAULT '', eula_accepted_by TEXT DEFAULT '', eula_accepted_at TEXT DEFAULT '', notes TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS clinics(id INTEGER PRIMARY KEY, name TEXT, slug TEXT, owner_email TEXT, status TEXT DEFAULT 'active', plan_tier TEXT DEFAULT 'growth', billing_cycle TEXT DEFAULT 'annual', onboarding_status TEXT DEFAULT 'pilot', baa_status TEXT DEFAULT 'pending', current_period_end TEXT DEFAULT '', license_id INTEGER, created_at TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS clinics(id INTEGER PRIMARY KEY, name TEXT, slug TEXT, owner_email TEXT, status TEXT DEFAULT 'active', plan_tier TEXT DEFAULT 'growth', billing_cycle TEXT DEFAULT 'annual', onboarding_status TEXT DEFAULT 'pilot', baa_status TEXT DEFAULT 'pending', require_mfa INTEGER DEFAULT 1, current_period_end TEXT DEFAULT '', license_id INTEGER, created_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS staff_invites(id INTEGER PRIMARY KEY, clinic_id INTEGER DEFAULT 1, email TEXT, name TEXT, role TEXT DEFAULT 'RBT', token TEXT UNIQUE, invited_by TEXT DEFAULT '', expires_at TEXT DEFAULT '', accepted_at TEXT DEFAULT '', created_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS client_assessments(id INTEGER PRIMARY KEY, client_id INTEGER, assessment_ref_id TEXT, assessment_name TEXT, edition TEXT DEFAULT '', assessor_name TEXT DEFAULT '', assessor_role TEXT DEFAULT 'BCBA', assessment_date TEXT DEFAULT '', report_date TEXT DEFAULT '', status TEXT DEFAULT 'Completed', notes TEXT DEFAULT '', created_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS assessment_findings(id INTEGER PRIMARY KEY, client_id INTEGER, assessment_id INTEGER, assessment_name TEXT, domain TEXT, finding_text TEXT, result_value TEXT DEFAULT '', evidence_source TEXT DEFAULT '', context TEXT DEFAULT '', strengths TEXT DEFAULT '', support_needs TEXT DEFAULT '', missing_info_flag TEXT DEFAULT '', priority_status TEXT DEFAULT 'priority_goal', entered_by TEXT DEFAULT '', created_at TEXT DEFAULT '');
@@ -92,8 +108,15 @@ try { db.exec("ALTER TABLE users ADD COLUMN clinic_id INTEGER DEFAULT 1"); } cat
 try { db.exec("ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN mfa_secret TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN mfa_recovery_hashes TEXT DEFAULT '[]'"); } catch (e) {}
+try { db.exec("ALTER TABLE users ADD COLUMN mfa_last_step INTEGER DEFAULT 0"); } catch (e) {}
+try { db.exec("ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'active'"); } catch (e) {}
+try { db.exec("ALTER TABLE users ADD COLUMN disabled_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN password_updated_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE clients ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
+try { db.exec("ALTER TABLE clients ADD COLUMN status TEXT DEFAULT 'active'"); } catch (e) {}
+try { db.exec("ALTER TABLE clients ADD COLUMN archived_at TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE clients ADD COLUMN archived_by TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE clinics ADD COLUMN require_mfa INTEGER DEFAULT 1"); } catch (e) {}
 try { db.exec("ALTER TABLE clients ADD COLUMN address TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE clients ADD COLUMN meeting_point TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE clinic_licenses ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
@@ -233,11 +256,12 @@ const run = (sql, ...a) => {
   return res;
 };
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
-const logAudit = (u, { client_id = null, session_id = null, entity_type = 'record', entity_id = null, action = 'UPDATE', outcome = 'SUCCESS', phi_access = 0, ip_address = '', user_agent = '', details = '', clinic_id = null } = {}) => {
+const logAudit = (u, { client_id = null, session_id = null, entity_type = 'record', entity_id = null, action = 'UPDATE', outcome = 'SUCCESS', phi_access = undefined, ip_address = '', user_agent = '', details = '', clinic_id = null } = {}) => {
   try {
     const effClinic = clinic_id !== null && clinic_id !== undefined
       ? Number(clinic_id)
       : (u ? (u.role === 'SUPER_ADMIN' ? 0 : (Number(u.clinic_id) || 1)) : 0);
+    const effPhi = phi_access === undefined ? (client_id ? 1 : 0) : (phi_access ? 1 : 0);
     run(
       'INSERT INTO audit_logs(ts,clinic_id,user_id,user_name,user_role,client_id,session_id,entity_type,entity_id,action,outcome,phi_access,ip_address,user_agent,details) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       new Date().toISOString(),
@@ -251,7 +275,7 @@ const logAudit = (u, { client_id = null, session_id = null, entity_type = 'recor
       entity_id,
       action,
       outcome,
-      phi_access ? 1 : 0,
+      effPhi,
       String(ip_address || '').slice(0, 64),
       String(user_agent || '').slice(0, 180),
       details
@@ -344,7 +368,7 @@ function isSealedRolePermitted(sealed) {
   return false;
 }
 function rehydrateStatelessUserIfNeeded(uid, sealed) {
-  let user = uid ? get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE id=?', uid) : null;
+  let user = uid ? get('SELECT id,name,role,email,firebase_uid,clinic_id,status,mfa_enabled FROM users WHERE id=?', uid) : null;
   if (!ALLOW_STATELESS_SESSION_CARRYOVER || !sealed || !sealed.email || !isSealedRolePermitted(sealed)) {
     return user;
   }
@@ -352,7 +376,7 @@ function rehydrateStatelessUserIfNeeded(uid, sealed) {
   if (user && String(user.email || '').trim().toLowerCase() === sealedEmail) {
     return user;
   }
-  let byEmail = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', sealedEmail);
+  let byEmail = get('SELECT id,name,role,email,firebase_uid,clinic_id,status,mfa_enabled FROM users WHERE email=?', sealedEmail);
   if (byEmail) return byEmail;
   const cid = sealed.role === 'SUPER_ADMIN' ? 0 : (Number(sealed.cid) || 1);
   const nowIso = new Date().toISOString();
@@ -372,7 +396,7 @@ function rehydrateStatelessUserIfNeeded(uid, sealed) {
         sealed.role, sealed.fbUid || FB.generateFirebaseUid(sealedEmail), nowIso, cid
       );
     }
-    byEmail = get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', sealedEmail);
+    byEmail = get('SELECT id,name,role,email,firebase_uid,clinic_id,status,mfa_enabled FROM users WHERE email=?', sealedEmail);
     if (byEmail && byEmail.role === 'RBT' && DEMO_MODE && cid === 1) {
       const clientsList = all('SELECT id,clinic_id FROM clients').filter((c) => (Number(c.clinic_id) || 1) === 1);
       clientsList.forEach((c) => {
@@ -383,7 +407,7 @@ function rehydrateStatelessUserIfNeeded(uid, sealed) {
     }
     return byEmail;
   } catch (e) {
-    return get('SELECT id,name,role,email,firebase_uid,clinic_id FROM users WHERE email=?', sealedEmail) || user;
+    return get('SELECT id,name,role,email,firebase_uid,clinic_id,status,mfa_enabled FROM users WHERE email=?', sealedEmail) || user;
   }
 }
 function validateActiveSession(t, ebsCookie = '', ctx = null) {
@@ -466,6 +490,11 @@ const parseMfaChallengeToken = (tok) => {
   if (!uid || !exp || !cid || !sig) return null;
   if (!MFA.timingSafeEqualStr(sign(`mfa.${uid}.${exp}.${cid}`), sig) || Date.now() > +exp) return null;
   if (consumedMfaChallenges.has(cid)) return null;
+  if (DB_ENGINE === 'postgres' || PRODUCTION_MODE) {
+    try {
+      if (get('SELECT cid FROM mfa_consumed_challenges WHERE cid=?', cid)) return null;
+    } catch (e) {}
+  }
   return { uid: +uid, exp: +exp, cid };
 };
 const readMfaChallengeToken = (tok) => {
@@ -477,6 +506,11 @@ const consumeMfaChallengeToken = (tok) => {
   if (!parsed) return false;
   if (consumedMfaChallenges.size > 2000) pruneConsumedMfaChallenges();
   consumedMfaChallenges.set(parsed.cid, parsed.exp);
+  if (DB_ENGINE === 'postgres' || PRODUCTION_MODE) {
+    try {
+      run('INSERT INTO mfa_consumed_challenges(cid,expires_at) VALUES(?,?)', parsed.cid, parsed.exp);
+    } catch (e) {}
+  }
   return true;
 };
 
@@ -1320,7 +1354,7 @@ function enforceSuperAdminPolicy() {
   }
 }
 
-const CLIENT_VAULT_BLOCKED_TABLES = new Set(['user_sessions', 'staff_invites', 'clinic_licenses', 'clinics', 'audit_logs', 'leads']);
+const CLIENT_VAULT_BLOCKED_TABLES = new Set(['user_sessions', 'staff_invites', 'clinic_licenses', 'clinics', 'audit_logs', 'leads', 'password_reset_tokens', 'mfa_consumed_challenges', 'rate_limits']);
 
 function sanitizeSnapshotForMerge(snapshot) {
   if (!snapshot || typeof snapshot !== 'object' || !snapshot.tables) return snapshot;
@@ -3008,12 +3042,37 @@ const visibleClients = (u) => {
   return inClinic(all('SELECT * FROM clients WHERE parent_id=?', u.id));
 };
 
-// Bounded sliding-window rate limiter + proxy-safe client IP extractor
+// Bounded sliding-window rate limiter (Postgres-shared in HIPAA production) + proxy-safe client IP extractor
 const rateBuckets = new Map();
 const MAX_RATE_BUCKETS = 10000;
 function checkRateLimit(key, maxHits = 30, windowMs = 60000) {
   if (process.env.NODE_ENV === 'test') return;
   const now = Date.now();
+  if (DB_ENGINE === 'postgres') {
+    const k = String(key || 'anon').slice(0, 200);
+    let existing = null;
+    try { existing = get('SELECT hits_json FROM rate_limits WHERE bucket_key=?', k); } catch (e) {}
+    const parsedHits = existing && existing.hits_json ? (parse(existing.hits_json) || []) : [];
+    const arr = (Array.isArray(parsedHits) ? parsedHits : []).filter((ts) => now - Number(ts) < windowMs);
+    if (arr.length >= maxHits) {
+      const e = new Error('Too many requests. Please wait a moment and try again.');
+      e.code = 429;
+      throw e;
+    }
+    arr.push(now);
+    const hitsJson = JSON.stringify(arr);
+    try {
+      if (existing) {
+        run('UPDATE rate_limits SET hits_json=?, updated_at=? WHERE bucket_key=?', hitsJson, now, k);
+      } else {
+        run('INSERT INTO rate_limits(bucket_key,hits_json,updated_at) VALUES(?,?,?)', k, hitsJson, now);
+      }
+    } catch (e) {
+      // Concurrent insert race fallback
+      try { run('UPDATE rate_limits SET hits_json=?, updated_at=? WHERE bucket_key=?', hitsJson, now, k); } catch (_) {}
+    }
+    return;
+  }
   if (rateBuckets.size > 4000) {
     for (const [k, list] of rateBuckets.entries()) {
       const fresh = list.filter((ts) => now - ts < 300000);
@@ -3441,10 +3500,91 @@ function listOpenSessionsForUser(u) {
 
 function listSidebarClientsForUser(u) {
   if (!u) return [];
-  return all('SELECT id,name FROM clients ORDER BY id')
-    .filter((c) => c && canSeeClient(u, c.id))
+  return all('SELECT id,name,status FROM clients ORDER BY id')
+    .filter((c) => c && String(c.status || 'active') !== 'archived' && canSeeClient(u, c.id))
     .map((c) => ({ id: Number(c.id), name: String(c.name || 'Client') }));
 }
+
+function isMfaEnrollmentRequired(user) {
+  if (!user) return false;
+  if (user.role === 'PARENT') return false;
+  if (Number(user.mfa_enabled) === 1) return false;
+  if (!PRODUCTION_MODE) return false;
+  if (user.role === 'SUPER_ADMIN') return true;
+  const clinicId = getUserClinicId(user);
+  const clinic = clinicId ? get('SELECT id,require_mfa FROM clinics WHERE id=?', clinicId) : null;
+  if (!clinic) return true;
+  return Number(clinic.require_mfa) !== 0;
+}
+
+function assertClinicBaaExecuted(u, clinicId = null) {
+  if (!PRODUCTION_MODE || !u || u.role === 'SUPER_ADMIN') return;
+  const effClinicId = Number(clinicId) || getUserClinicId(u);
+  const clinic = effClinicId ? get('SELECT id,name,baa_status FROM clinics WHERE id=?', effClinicId) : null;
+  if (!clinic || String(clinic.baa_status || '').toLowerCase() !== 'executed') {
+    logAudit(u, {
+      clinic_id: effClinicId,
+      entity_type: 'clinic',
+      entity_id: effClinicId,
+      action: 'BAA_GATE_BLOCKED',
+      outcome: 'DENIED',
+      details: `Blocked PHI write before HIPAA BAA execution for clinic #${effClinicId}`
+    });
+    const e = new Error('HIPAA Business Associate Agreement (BAA) must be electronically executed by your Practice Owner before creating or storing patient clinical records.');
+    e.code = 403;
+    e.apiCode = 'BAA_REQUIRED';
+    throw e;
+  }
+}
+
+function clientHasClinicalRecords(cid) {
+  const id = Number(cid);
+  if (!id) return false;
+  const directTables = [
+    'sessions',
+    'abc_logs',
+    'behavior_events',
+    'reauth_reports',
+    'plans',
+    'stories',
+    'supervision_logs',
+    'client_assessments',
+    'assessment_findings',
+    'goals'
+  ];
+  for (const tbl of directTables) {
+    try {
+      const cnt = get(`SELECT COUNT(*) c FROM ${tbl} WHERE client_id=?`, id);
+      if (cnt && Number(cnt.c) > 0) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+function assertCanAdminStaffMember(actor, targetUser) {
+  if (!targetUser) bad(404, 'Staff member not found');
+  if (targetUser.role === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') {
+    bad(403, 'Cannot modify Platform Super-Admin account.');
+  }
+  if (!isPlatformAdmin(actor) && (Number(targetUser.clinic_id) || 1) !== getUserClinicId(actor)) {
+    bad(403, 'Cannot manage staff outside your clinic.');
+  }
+  if (actor.role === 'ADMIN' && targetUser.role === 'OWNER') {
+    bad(403, 'Administrators cannot modify Practice Owner accounts.');
+  }
+}
+
+const MFA_GATE_ALLOWLIST = new Set([
+  '/api/me',
+  '/api/logout',
+  '/api/health',
+  '/api/config/public',
+  '/api/licensing/status',
+  '/api/auth/mfa/status',
+  '/api/auth/mfa/setup',
+  '/api/auth/mfa/enable',
+  '/api/auth/change-password'
+]);
 let cloudHydrated = false;
 let lastCloudPullAtMs = 0;
 
@@ -3587,6 +3727,10 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
   }
 
   const primaryLic = getEffectiveLicenseForUser(row);
+  if (String(row.status || 'active') === 'disabled') {
+    logAudit(row, { entity_type: 'auth', entity_id: row.id, action: 'LOGIN_FAILED', outcome: 'DENIED', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `Blocked login for deactivated account (${row.email})` });
+    bad(403, 'This account has been deactivated by your clinic administrator.');
+  }
   if (row.role !== 'OWNER' && row.role !== 'SUPER_ADMIN' && isLicenseLockedOut(primaryLic)) {
     logAudit(row, { entity_type: 'auth', entity_id: row.id, action: 'LOGIN_LOCKED_OUT', outcome: 'DENIED', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `Blocked login due to clinic license Hard Lockout` });
     bad(403, 'Software License Expired or Suspended (Hard Lockout). Non-Owner logins are blocked until the Practice Owner renews the clinic license key.');
@@ -3606,7 +3750,11 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
     }
     checkRateLimit(`mfa:${row.id}`, 10, 60000);
     const plainMfaSecret = MFA.decryptMfaSecret(row.mfa_secret, MFA_ENC_KEY);
-    let mfaOk = MFA.verifyTotp(plainMfaSecret, mfaCode, { userKey: `login:${row.id}` });
+    const totpCheck = MFA.verifyTotpWithStep(plainMfaSecret, mfaCode, { userKey: `login:${row.id}`, lastStep: Number(row.mfa_last_step) || 0 });
+    let mfaOk = totpCheck.ok;
+    if (mfaOk && totpCheck.step) {
+      run('UPDATE users SET mfa_last_step=? WHERE id=?', totpCheck.step, row.id);
+    }
     if (!mfaOk) {
       const hashes = parse(row.mfa_recovery_hashes) || [];
       const rec = MFA.consumeRecoveryCode(mfaCode, hashes);
@@ -3642,6 +3790,7 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
     baa_status: clinicRec ? clinicRec.baa_status : 'executed',
     is_platform_admin: isPlatformAdmin(row),
     mfa_enabled: Boolean(Number(row.mfa_enabled) === 1),
+    mfa_enrollment_required: isMfaEnrollmentRequired(row),
     firebase_uid: fbUid,
     firebase_live: liveFirebaseAuthed,
     active_sessions: listOpenSessionsForUser(row),
@@ -3657,10 +3806,17 @@ route('POST', '/api/auth/mfa/verify', (u, b, _p, ctx) => {
   checkRateLimit(`mfa:${uid}`, 10, 60000);
   const row = get('SELECT * FROM users WHERE id=?', uid);
   if (!row || !Number(row.mfa_enabled) || !row.mfa_secret) bad(400, 'MFA is not active on this account.');
+  if (String(row.status || 'active') === 'disabled') {
+    bad(403, 'This account has been deactivated by your clinic administrator.');
+  }
 
   const plainMfaSecret = MFA.decryptMfaSecret(row.mfa_secret, MFA_ENC_KEY);
-  let matched = MFA.verifyTotp(plainMfaSecret, code, { userKey: `login:${row.id}` });
+  const totpCheck = MFA.verifyTotpWithStep(plainMfaSecret, code, { userKey: `login:${row.id}`, lastStep: Number(row.mfa_last_step) || 0 });
+  let matched = totpCheck.ok;
   let usedRecovery = false;
+  if (matched && totpCheck.step) {
+    run('UPDATE users SET mfa_last_step=? WHERE id=?', totpCheck.step, row.id);
+  }
   if (!matched) {
     const hashes = parse(row.mfa_recovery_hashes) || [];
     const rec = MFA.consumeRecoveryCode(code, hashes);
@@ -3689,8 +3845,11 @@ route('POST', '/api/auth/mfa/verify', (u, b, _p, ctx) => {
     role: row.role,
     clinic_id: userClinicId,
     clinic_name: clinicRec ? clinicRec.name : (row.role === 'SUPER_ADMIN' ? 'EBA Platform HQ' : 'Effective Behavioral Approach'),
+    onboarding_status: clinicRec ? clinicRec.onboarding_status : 'active',
+    baa_status: clinicRec ? clinicRec.baa_status : 'executed',
     is_platform_admin: isPlatformAdmin(row),
     mfa_enabled: true,
+    mfa_enrollment_required: false,
     used_recovery_code: usedRecovery,
     active_sessions: listOpenSessionsForUser(row)
   };
@@ -3728,6 +3887,13 @@ route('POST', '/api/auth/mfa/enable', (u, b) => {
 });
 
 route('POST', '/api/auth/mfa/disable', (u, b) => {
+  if (PRODUCTION_MODE && u.role !== 'PARENT') {
+    const clinicId = getUserClinicId(u);
+    const clinic = clinicId ? get('SELECT id,require_mfa FROM clinics WHERE id=?', clinicId) : null;
+    if (!clinic || Number(clinic.require_mfa) !== 0 || u.role === 'SUPER_ADMIN') {
+      bad(403, '2FA is mandatory in HIPAA production mode. Contact your Practice Owner if you lost your authenticator device.');
+    }
+  }
   const password = String((b && b.password) || '');
   const code = String((b && b.code) || '').trim();
   const row = get('SELECT * FROM users WHERE id=?', u.id);
@@ -3739,9 +3905,32 @@ route('POST', '/api/auth/mfa/disable', (u, b) => {
     const okRec = MFA.consumeRecoveryCode(code, hashes).matched;
     if (!okTotp && !okRec) bad(401, 'Valid authenticator code or recovery code required to disable 2FA.');
   }
-  run('UPDATE users SET mfa_enabled=0, mfa_secret=?, mfa_recovery_hashes=? WHERE id=?', '', '[]', u.id);
+  run('UPDATE users SET mfa_enabled=0, mfa_secret=?, mfa_recovery_hashes=?, mfa_last_step=0 WHERE id=?', '', '[]', u.id);
   logAudit(u, { entity_type: 'user_mfa', entity_id: u.id, action: 'MFA_DISABLED', details: `Disabled 2FA for ${u.email}` });
   return { ok: true, enabled: false };
+});
+
+route('POST', '/api/auth/change-password', (u, b, _p, ctx) => {
+  const currentPassword = String((b && b.current_password) || '');
+  const newPassword = String((b && b.new_password) || '');
+  const row = get('SELECT * FROM users WHERE id=?', u.id);
+  if (!row || !verify(currentPassword, row.pw)) {
+    bad(401, 'Current password is incorrect.');
+  }
+  const pwCheck = MFA.validatePasswordStrength(newPassword, PRODUCTION_MODE);
+  if (!pwCheck.ok) bad(400, pwCheck.error);
+  if (verify(newPassword, row.pw)) bad(400, 'New password must be different from your current password.');
+  const nowIso = new Date().toISOString();
+  run('UPDATE users SET pw=?, password_updated_at=? WHERE id=?', hash(newPassword), nowIso, u.id);
+  // Revoke all other active sessions on password change
+  const others = all('SELECT jti,revoked_at FROM user_sessions WHERE user_id=?', u.id);
+  others.forEach((s) => {
+    if (!s.revoked_at && (!ctx || s.jti !== ctx.jti)) {
+      run('UPDATE user_sessions SET revoked_at=? WHERE jti=?', nowIso, s.jti);
+    }
+  });
+  logAudit(u, { entity_type: 'auth', entity_id: u.id, action: 'CHANGE_PASSWORD', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `Changed password for ${u.email} and revoked other sessions` });
+  return { ok: true };
 });
 
 route('POST', '/api/auth/register', async (u, b, p, ctx) => {
@@ -3799,8 +3988,8 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
   if (inviteRow && ['BCBA', 'RBT', 'ADMIN'].includes(role)) {
     const cLic = getClinicLicense(targetClinicId);
     if (cLic) {
-      const clinicSeats = all('SELECT id,role,clinic_id FROM users').filter((usr) =>
-        (Number(usr.clinic_id) || 1) === targetClinicId && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
+      const clinicSeats = all('SELECT id,role,clinic_id,status FROM users').filter((usr) =>
+        (Number(usr.clinic_id) || 1) === targetClinicId && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
       ).length;
       if (clinicSeats >= Number(cLic.max_seats)) {
         bad(403, `Clinic seat cap reached (${cLic.max_seats} max seats). Practice Owner must upgrade seats before adding staff.`);
@@ -3808,7 +3997,9 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
     }
   }
 
-  const fbAuth = await FB.firebaseAuthRequest('accounts:signUp', { email: effEmail, password, displayName: effName });
+  const fbAuth = (PRODUCTION_MODE || DB_ENGINE === 'postgres')
+    ? { fallback: true }
+    : await FB.firebaseAuthRequest('accounts:signUp', { email: effEmail, password, displayName: effName });
   if (fbAuth && fbAuth.error) {
     if (fbAuth.error === 'EMAIL_EXISTS') bad(409, 'This email is already registered in Firebase Auth. Please sign in.');
     if (fbAuth.error === 'WEAK_PASSWORD') bad(400, 'Password must be at least 6 characters.');
@@ -3900,10 +4091,30 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
   };
 }, { public: true });
 
-route('POST', '/api/auth/password-reset', async (u, b) => {
+route('POST', '/api/auth/password-reset', async (u, b, _p, ctx) => {
   const email = String((b && b.email) || '').trim().toLowerCase();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     bad(400, 'Please enter a valid email address.');
+  }
+  checkRateLimit(`pwreset:${email}`, 8, 60000);
+  if (PRODUCTION_MODE || DB_ENGINE === 'postgres') {
+    const existingProd = get('SELECT id,name,role,clinic_id FROM users WHERE email=?', email);
+    if (existingProd) {
+      logAudit(existingProd, {
+        clinic_id: getUserClinicId(existingProd),
+        entity_type: 'user',
+        entity_id: existingProd.id,
+        action: 'PASSWORD_RESET_REQUESTED',
+        ip_address: ctx && ctx.ip,
+        user_agent: ctx && ctx.userAgent,
+        details: `Password reset requested for ${email} (production admin-issued link required)`
+      });
+    }
+    return {
+      ok: true,
+      managedByClinicAdmin: true,
+      message: 'For HIPAA security, production password resets are issued via a 30-minute encrypted link by your Practice Owner or Clinic Administrator.'
+    };
   }
   const res = await FB.firebaseSendPasswordResetEmail(email);
   if (res && !res.ok) {
@@ -3927,8 +4138,64 @@ route('POST', '/api/auth/password-reset', async (u, b) => {
   }
   return {
     ok: true,
-    message: 'If an account is registered for that email, a password reset link has been sent. Check your inbox and Spam/Junk folder (from noreply@rbt-sepia-aba.firebaseapp.com).'
+    message: 'If an account is registered for that email, a password reset link has been sent. Check your inbox and Spam/Junk folder.'
   };
+}, { public: true });
+
+route('GET', '/api/auth/password-reset/:token', (_u, _b, p, ctx) => {
+  checkRateLimit(`pwreset_get:${(ctx && ctx.ip) || 'anon'}`, 15, 60000);
+  const rawToken = String(p.token || '').trim();
+  if (!rawToken) bad(404, 'Reset token is required.');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const row = get('SELECT * FROM password_reset_tokens WHERE token_hash=?', tokenHash);
+  if (!row) bad(404, 'Invalid or unknown password reset link.');
+  if (row.used_at) bad(409, 'This password reset link has already been used.');
+  if (row.expires_at && new Date(row.expires_at).getTime() < Date.now()) {
+    bad(410, 'This password reset link has expired. Ask your clinic administrator for a new link.');
+  }
+  const usr = get('SELECT id,name,email,role,status FROM users WHERE id=?', row.user_id);
+  if (!usr) bad(404, 'Account not found.');
+  if (String(usr.status || 'active') === 'disabled') bad(403, 'This account has been deactivated by your clinic administrator.');
+  return {
+    ok: true,
+    email: usr.email,
+    name: usr.name,
+    strongPasswordRequired: PRODUCTION_MODE,
+    expiresAt: row.expires_at
+  };
+}, { public: true });
+
+route('POST', '/api/auth/password-reset/:token/confirm', (_u, b, p, ctx) => {
+  checkRateLimit(`pwreset_confirm:${(ctx && ctx.ip) || 'anon'}`, 10, 60000);
+  const rawToken = String(p.token || '').trim();
+  if (!rawToken) bad(404, 'Reset token is required.');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const row = get('SELECT * FROM password_reset_tokens WHERE token_hash=?', tokenHash);
+  if (!row) bad(404, 'Invalid or unknown password reset link.');
+  if (row.used_at) bad(409, 'This password reset link has already been used.');
+  if (row.expires_at && new Date(row.expires_at).getTime() < Date.now()) {
+    bad(410, 'This password reset link has expired. Ask your clinic administrator for a new link.');
+  }
+  const usr = get('SELECT * FROM users WHERE id=?', row.user_id);
+  if (!usr) bad(404, 'Account not found.');
+  if (String(usr.status || 'active') === 'disabled') bad(403, 'This account has been deactivated by your clinic administrator.');
+  const newPassword = String((b && b.password) || '');
+  const pwCheck = MFA.validatePasswordStrength(newPassword, PRODUCTION_MODE);
+  if (!pwCheck.ok) bad(400, pwCheck.error);
+  const nowIso = new Date().toISOString();
+  run('UPDATE users SET pw=?, password_updated_at=? WHERE id=?', hash(newPassword), nowIso, usr.id);
+  run('UPDATE password_reset_tokens SET used_at=? WHERE token_hash=?', nowIso, tokenHash);
+  run('UPDATE user_sessions SET revoked_at=? WHERE user_id=?', nowIso, usr.id);
+  logAudit(usr, {
+    clinic_id: getUserClinicId(usr),
+    entity_type: 'auth',
+    entity_id: usr.id,
+    action: 'COMPLETE_PASSWORD_RESET',
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Completed single-use password reset for ${usr.email} and revoked all existing sessions`
+  });
+  return { ok: true, email: usr.email };
 }, { public: true });
 
 route('POST', '/api/auth/firebase', async (u, b, p, ctx) => {
@@ -4209,8 +4476,9 @@ route('POST', '/api/logout', (u, b, p, ctx) => {
 });
 route('GET', '/api/me', (u) => {
   const userClinicId = getUserClinicId(u);
-  const clinicRec = userClinicId ? get('SELECT id,name,plan_tier,onboarding_status,baa_status FROM clinics WHERE id=?', userClinicId) : null;
-  const uFull = get('SELECT mfa_enabled FROM users WHERE id=?', u.id);
+  const clinicRec = userClinicId ? get('SELECT id,name,plan_tier,onboarding_status,baa_status,require_mfa FROM clinics WHERE id=?', userClinicId) : null;
+  const uFull = get('SELECT mfa_enabled,status FROM users WHERE id=?', u.id);
+  const effUser = { ...u, mfa_enabled: uFull ? uFull.mfa_enabled : 0, status: (uFull && uFull.status) || 'active' };
   return {
     id: u.id,
     name: u.name,
@@ -4220,8 +4488,10 @@ route('GET', '/api/me', (u) => {
     clinic_name: clinicRec ? clinicRec.name : (u.role === 'SUPER_ADMIN' ? 'EBA Platform HQ' : 'Effective Behavioral Approach'),
     onboarding_status: clinicRec ? clinicRec.onboarding_status : 'active',
     baa_status: clinicRec ? clinicRec.baa_status : 'executed',
+    require_mfa: clinicRec ? (Number(clinicRec.require_mfa) !== 0) : true,
     is_platform_admin: isPlatformAdmin(u),
     mfa_enabled: Boolean(uFull && Number(uFull.mfa_enabled) === 1),
+    mfa_enrollment_required: isMfaEnrollmentRequired(effUser),
     hipaaIdleTimeoutMin: HIPAA_IDLE_TIMEOUT_MIN,
     dbEngine: DB_ENGINE,
     allowClientVault: ALLOW_CLIENT_VAULT,
@@ -4670,13 +4940,13 @@ route('GET', '/api/clinics/overview', (u) => {
   const uClinic = getUserClinicId(u);
   const licPayload = buildLicensingPayload(u);
   const allClinics = all('SELECT * FROM clinics ORDER BY id DESC');
-  const allUsers = all('SELECT id,name,email,role,clinic_id,mfa_enabled FROM users');
+  const allUsers = all('SELECT id,name,email,role,clinic_id,mfa_enabled,status,disabled_at FROM users');
   const allSessions = all('SELECT * FROM user_sessions');
   const allInvites = all('SELECT * FROM staff_invites ORDER BY id DESC');
   const allAudit = all('SELECT * FROM audit_logs ORDER BY id DESC');
 
   const scopedClinics = isVendor ? allClinics : allClinics.filter((c) => Number(c.id) === uClinic);
-  const scopedUsers = isVendor ? allUsers : allUsers.filter((usr) => (Number(usr.clinic_id) || 1) === uClinic);
+  const scopedUsers = isVendor ? allUsers : allUsers.filter((usr) => usr.role !== 'SUPER_ADMIN' && (Number(usr.clinic_id) || 1) === uClinic);
   const nowMs = Date.now();
   const activeSessions = allSessions.filter((s) =>
     !s.revoked_at &&
@@ -4686,11 +4956,12 @@ route('GET', '/api/clinics/overview', (u) => {
   const scopedInvites = isVendor
     ? allInvites
     : allInvites.filter((i) => (Number(i.clinic_id) || 1) === uClinic);
-  const scopedAudit = (isVendor ? allAudit : allAudit.filter((a) => (Number(a.clinic_id) || 1) === uClinic)).slice(0, 60);
+  const scopedAudit = (isVendor ? allAudit : allAudit.filter((a) => Number(a.clinic_id) === uClinic)).slice(0, 60);
 
   const staffUsers = scopedUsers.filter((usr) => ['SUPER_ADMIN', 'OWNER', 'ADMIN', 'BCBA', 'RBT'].includes(usr.role));
-  const mfaEnabledCount = staffUsers.filter((usr) => Number(usr.mfa_enabled) === 1).length;
-  const mfaAdoptionPct = staffUsers.length ? Math.round((mfaEnabledCount / staffUsers.length) * 100) : 0;
+  const activeStaffUsers = staffUsers.filter((usr) => String(usr.status || 'active') !== 'disabled');
+  const mfaEnabledCount = activeStaffUsers.filter((usr) => Number(usr.mfa_enabled) === 1).length;
+  const mfaAdoptionPct = activeStaffUsers.length ? Math.round((mfaEnabledCount / activeStaffUsers.length) * 100) : 0;
 
   return {
     isPlatformAdmin: isVendor,
@@ -4702,7 +4973,7 @@ route('GET', '/api/clinics/overview', (u) => {
       idleTimeoutMinutes: HIPAA_IDLE_TIMEOUT_MIN,
       mfaAdoptionPct,
       mfaEnabledUsers: mfaEnabledCount,
-      totalStaffUsers: staffUsers.length,
+      totalStaffUsers: activeStaffUsers.length,
       activeSessionsCount: activeSessions.length,
       executedBaasCount: scopedClinics.filter((c) => c.baa_status === 'executed').length,
       totalClinicsCount: scopedClinics.length,
@@ -4717,6 +4988,8 @@ route('GET', '/api/clinics/overview', (u) => {
       email: usr.email,
       role: usr.role,
       clinic_id: Number(usr.clinic_id) || 0,
+      status: String(usr.status || 'active'),
+      disabled_at: usr.disabled_at || '',
       mfa_enabled: Boolean(Number(usr.mfa_enabled) === 1),
       active_sessions: activeSessions.filter((s) => Number(s.user_id) === Number(usr.id)).length
     })),
@@ -4726,19 +4999,48 @@ route('GET', '/api/clinics/overview', (u) => {
   };
 });
 
-route('GET', '/api/audit-logs', (u, _b, _p, ctx) => {
-  need(u, 'OWNER', 'ADMIN', 'BCBA', 'SUPER_ADMIN');
+function filterAuditLogRows(u, query = {}) {
   const isVendor = isPlatformAdmin(u);
   const uClinic = getUserClinicId(u);
-  const phiOnly = ctx && ctx.query && ctx.query.phi_only === '1';
-  const limit = Math.max(10, Math.min(500, Number(ctx && ctx.query && ctx.query.limit) || 150));
   let rows = all('SELECT * FROM audit_logs ORDER BY id DESC');
   if (!isVendor) {
-    rows = rows.filter((a) => (Number(a.clinic_id) || 1) === uClinic);
+    rows = rows.filter((a) => Number(a.clinic_id) === uClinic);
   }
-  if (phiOnly) {
+  if (query.phi_only === '1') {
     rows = rows.filter((a) => Number(a.phi_access) === 1);
   }
+  if (query.action) {
+    const actFilter = String(query.action).trim().toUpperCase();
+    rows = rows.filter((a) => String(a.action || '').toUpperCase().includes(actFilter));
+  }
+  if (query.outcome) {
+    const outFilter = String(query.outcome).trim().toUpperCase();
+    rows = rows.filter((a) => String(a.outcome || '').toUpperCase() === outFilter);
+  }
+  if (query.user_id) {
+    const uidFilter = Number(query.user_id);
+    if (uidFilter) rows = rows.filter((a) => Number(a.user_id) === uidFilter);
+  }
+  if (query.client_id) {
+    const cidFilter = Number(query.client_id);
+    if (cidFilter) rows = rows.filter((a) => Number(a.client_id) === cidFilter);
+  }
+  if (query.from) {
+    const fromStr = String(query.from).slice(0, 10);
+    rows = rows.filter((a) => String(a.ts || '').slice(0, 10) >= fromStr);
+  }
+  if (query.to) {
+    const toStr = String(query.to).slice(0, 10);
+    rows = rows.filter((a) => String(a.ts || '').slice(0, 10) <= toStr);
+  }
+  return rows;
+}
+
+route('GET', '/api/audit-logs', (u, _b, _p, ctx) => {
+  need(u, 'OWNER', 'ADMIN', 'BCBA', 'SUPER_ADMIN');
+  const q = (ctx && ctx.query) || {};
+  const limit = Math.max(10, Math.min(500, Number(q.limit) || 150));
+  const rows = filterAuditLogRows(u, q);
   return {
     total: rows.length,
     immutableEnforced: DB_ENGINE === 'postgres',
@@ -4746,16 +5048,118 @@ route('GET', '/api/audit-logs', (u, _b, _p, ctx) => {
   };
 });
 
+route('GET', '/api/audit-logs/export', (u, _b, _p, ctx) => {
+  need(u, 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const q = (ctx && ctx.query) || {};
+  const rows = filterAuditLogRows(u, q);
+  const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const header = ['id', 'ts', 'clinic_id', 'user_id', 'user_name', 'user_role', 'client_id', 'session_id', 'entity_type', 'entity_id', 'action', 'outcome', 'phi_access', 'ip_address', 'details'];
+  const lines = [
+    header.join(','),
+    ...rows.map((a) => header.map((col) => csvEsc(a[col])).join(','))
+  ];
+  logAudit(u, {
+    entity_type: 'audit_logs',
+    action: 'EXPORT_AUDIT_LOGS',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Exported ${rows.length} HIPAA audit log row(s) as CSV`
+  });
+  return {
+    filename: `EBA_HIPAA_Audit_Logs_${getLocalDate()}.csv`,
+    rowCount: rows.length,
+    csv: lines.join('\n')
+  };
+});
+
+route('GET', '/api/clinics/:id/export', (u, _b, p, ctx) => {
+  need(u, 'OWNER', 'SUPER_ADMIN');
+  const targetClinicId = Number(p.id);
+  if (!targetClinicId) bad(400, 'Valid clinic ID required');
+  if (!isPlatformAdmin(u) && targetClinicId !== getUserClinicId(u)) {
+    bad(403, 'Cannot export records for another clinic.');
+  }
+  const clinic = get('SELECT * FROM clinics WHERE id=?', targetClinicId);
+  if (!clinic) bad(404, 'Clinic not found');
+  const clinicClients = all('SELECT * FROM clients').filter((c) => (Number(c.clinic_id) || 1) === targetClinicId);
+  const clientIds = new Set(clinicClients.map((c) => Number(c.id)));
+  const byClient = (tbl) => {
+    try { return all(`SELECT * FROM ${tbl}`).filter((r) => clientIds.has(Number(r.client_id))); } catch (e) { return []; }
+  };
+  const clinicSessions = byClient('sessions');
+  const sessionIds = new Set(clinicSessions.map((s) => Number(s.id)));
+  const clinicGoals = byClient('goals');
+  const goalIds = new Set(clinicGoals.map((g) => Number(g.id)));
+  const clinicTrials = all('SELECT * FROM trials').filter((t) => sessionIds.has(Number(t.session_id)) || goalIds.has(Number(t.goal_id)));
+  const clinicUsers = all('SELECT id,name,email,role,clinic_id,status,disabled_at,mfa_enabled,created_at,password_updated_at FROM users')
+    .filter((usr) => usr.role !== 'SUPER_ADMIN' && (Number(usr.clinic_id) || 1) === targetClinicId)
+    .map((usr) => ({
+      id: usr.id,
+      name: usr.name,
+      email: usr.email,
+      role: usr.role,
+      clinic_id: Number(usr.clinic_id) || 1,
+      status: String(usr.status || 'active'),
+      disabled_at: usr.disabled_at || '',
+      mfa_enabled: Boolean(Number(usr.mfa_enabled) === 1),
+      created_at: usr.created_at || '',
+      password_updated_at: usr.password_updated_at || ''
+    }));
+  const clinicAudit = all('SELECT * FROM audit_logs ORDER BY id DESC').filter((a) => Number(a.clinic_id) === targetClinicId);
+
+  const tables = {
+    users: clinicUsers,
+    clients: clinicClients,
+    assignments: byClient('assignments'),
+    goals: clinicGoals,
+    plans: byClient('plans'),
+    stories: byClient('stories'),
+    appointments: byClient('appointments'),
+    sessions: clinicSessions,
+    trials: clinicTrials,
+    authorizations: byClient('authorizations'),
+    abc_logs: byClient('abc_logs'),
+    supervision_logs: byClient('supervision_logs'),
+    behavior_programs: byClient('behavior_programs'),
+    behavior_events: byClient('behavior_events'),
+    session_events: byClient('session_events'),
+    task_analyses: byClient('task_analyses'),
+    fidelity_ioa_logs: byClient('fidelity_ioa_logs'),
+    client_assessments: byClient('client_assessments'),
+    assessment_findings: byClient('assessment_findings'),
+    smart_goal_drafts: byClient('smart_goal_drafts'),
+    reauth_reports: byClient('reauth_reports'),
+    audit_logs: clinicAudit
+  };
+  const recordCounts = {};
+  Object.entries(tables).forEach(([k, arr]) => { recordCounts[k] = arr.length; });
+  logAudit(u, {
+    clinic_id: targetClinicId,
+    entity_type: 'clinic',
+    entity_id: targetClinicId,
+    action: 'CLINIC_DATA_EXPORT',
+    phi_access: 1,
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Exported portable clinic backup for #${targetClinicId} (${clinicClients.length} client(s), ${clinicSessions.length} session(s))`
+  });
+  return {
+    exportedAt: new Date().toISOString(),
+    clinicId: targetClinicId,
+    clinicName: clinic.name,
+    recordCounts,
+    tables
+  };
+});
+
 route('POST', '/api/staff/:id/revoke-sessions', (u, _b, p, ctx) => {
   need(u, 'OWNER', 'ADMIN', 'SUPER_ADMIN');
   const targetId = Number(p.id);
   const targetUser = get('SELECT id,name,email,role,clinic_id FROM users WHERE id=?', targetId);
-  if (!targetUser) bad(404, 'Staff member not found');
-  if (!isPlatformAdmin(u) && (Number(targetUser.clinic_id) || 1) !== getUserClinicId(u)) {
-    bad(403, 'Cannot revoke sessions for staff outside your clinic.');
-  }
+  assertCanAdminStaffMember(u, targetUser);
   const nowIso = new Date().toISOString();
-  const active = all('SELECT jti FROM user_sessions WHERE user_id=?', targetId).filter((s) => !s.revoked_at);
+  const active = all('SELECT jti,revoked_at FROM user_sessions WHERE user_id=?', targetId).filter((s) => !s.revoked_at);
   run('UPDATE user_sessions SET revoked_at=? WHERE user_id=?', nowIso, targetId);
   logAudit(u, {
     clinic_id: Number(targetUser.clinic_id) || 1,
@@ -4767,6 +5171,97 @@ route('POST', '/api/staff/:id/revoke-sessions', (u, _b, p, ctx) => {
     details: `Revoked ${active.length} active session(s) for ${targetUser.name} (${targetUser.email})`
   });
   return { ok: true, userId: targetId, revokedCount: active.length };
+});
+
+route('POST', '/api/staff/:id/deactivate', (u, _b, p, ctx) => {
+  need(u, 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const targetId = Number(p.id);
+  if (targetId === Number(u.id)) bad(400, 'You cannot deactivate your own account.');
+  const targetUser = get('SELECT id,name,email,role,clinic_id,status FROM users WHERE id=?', targetId);
+  assertCanAdminStaffMember(u, targetUser);
+  const nowIso = new Date().toISOString();
+  const active = all('SELECT jti,revoked_at FROM user_sessions WHERE user_id=?', targetId).filter((s) => !s.revoked_at);
+  run('UPDATE users SET status=?, disabled_at=? WHERE id=?', 'disabled', nowIso, targetId);
+  run('UPDATE user_sessions SET revoked_at=? WHERE user_id=?', nowIso, targetId);
+  logAudit(u, {
+    clinic_id: Number(targetUser.clinic_id) || 1,
+    entity_type: 'user',
+    entity_id: targetId,
+    action: 'DEACTIVATE_STAFF',
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Deactivated ${targetUser.name} (${targetUser.email}) and revoked ${active.length} active session(s)`
+  });
+  return { ok: true, userId: targetId, status: 'disabled', revokedCount: active.length };
+});
+
+route('POST', '/api/staff/:id/reactivate', (u, _b, p, ctx) => {
+  need(u, 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const targetId = Number(p.id);
+  const targetUser = get('SELECT id,name,email,role,clinic_id,status FROM users WHERE id=?', targetId);
+  assertCanAdminStaffMember(u, targetUser);
+  run('UPDATE users SET status=?, disabled_at=? WHERE id=?', 'active', '', targetId);
+  logAudit(u, {
+    clinic_id: Number(targetUser.clinic_id) || 1,
+    entity_type: 'user',
+    entity_id: targetId,
+    action: 'REACTIVATE_STAFF',
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Reactivated ${targetUser.name} (${targetUser.email})`
+  });
+  return { ok: true, userId: targetId, status: 'active' };
+});
+
+route('POST', '/api/staff/:id/reset-mfa', (u, _b, p, ctx) => {
+  need(u, 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const targetId = Number(p.id);
+  const targetUser = get('SELECT id,name,email,role,clinic_id FROM users WHERE id=?', targetId);
+  assertCanAdminStaffMember(u, targetUser);
+  const nowIso = new Date().toISOString();
+  run('UPDATE users SET mfa_enabled=0, mfa_secret=?, mfa_recovery_hashes=?, mfa_last_step=0 WHERE id=?', '', '[]', targetId);
+  run('UPDATE user_sessions SET revoked_at=? WHERE user_id=?', nowIso, targetId);
+  logAudit(u, {
+    clinic_id: Number(targetUser.clinic_id) || 1,
+    entity_type: 'user_mfa',
+    entity_id: targetId,
+    action: 'ADMIN_RESET_MFA',
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Reset 2FA/MFA and revoked active sessions for ${targetUser.name} (${targetUser.email}); user must re-enroll on next sign-in`
+  });
+  return { ok: true, userId: targetId, mfa_enabled: false };
+});
+
+route('POST', '/api/staff/:id/password-reset-link', (u, _b, p, ctx) => {
+  need(u, 'OWNER', 'ADMIN', 'SUPER_ADMIN');
+  const targetId = Number(p.id);
+  const targetUser = get('SELECT id,name,email,role,clinic_id,status FROM users WHERE id=?', targetId);
+  assertCanAdminStaffMember(u, targetUser);
+  if (String(targetUser.status || 'active') === 'disabled') {
+    bad(400, 'Cannot issue a password reset link for a deactivated account. Reactivate first.');
+  }
+  const rawToken = 'rst_' + crypto.randomBytes(24).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const nowIso = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();
+  const clinicId = Number(targetUser.clinic_id) || 1;
+  run(
+    'INSERT INTO password_reset_tokens(token_hash,user_id,clinic_id,issued_by,created_at,expires_at,used_at) VALUES(?,?,?,?,?,?,?)',
+    tokenHash, targetId, clinicId, u.name, nowIso, expiresAt, ''
+  );
+  const baseUrl = process.env.APP_BASE_URL || (ctx && ctx.origin) || `http://localhost:${PORT}`;
+  const resetUrl = `${baseUrl}/?reset=${encodeURIComponent(rawToken)}`;
+  logAudit(u, {
+    clinic_id: clinicId,
+    entity_type: 'auth',
+    entity_id: targetId,
+    action: 'ISSUE_PASSWORD_RESET_LINK',
+    ip_address: ctx && ctx.ip,
+    user_agent: ctx && ctx.userAgent,
+    details: `Issued 30-minute single-use password reset link for ${targetUser.name} (${targetUser.email})`
+  });
+  return { ok: true, userId: targetId, token: rawToken, resetUrl, expiresAt };
 });
 
 // ---------- Invite-Only Clinic Team Onboarding API ----------
@@ -4793,8 +5288,8 @@ route('POST', '/api/invites', (u, b, _p, ctx) => {
   const targetClinicId = (b.clinic_id && isPlatformAdmin(u)) ? Number(b.clinic_id) : getUserClinicId(u);
   const lic = getClinicLicense(targetClinicId);
   if (lic && ['OWNER', 'BCBA', 'RBT', 'ADMIN'].includes(role)) {
-    const activeSeats = all('SELECT id,role,clinic_id FROM users').filter((usr) =>
-      (Number(usr.clinic_id) || 1) === targetClinicId && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
+    const activeSeats = all('SELECT id,role,clinic_id,status FROM users').filter((usr) =>
+      (Number(usr.clinic_id) || 1) === targetClinicId && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
     ).length;
     if (activeSeats >= Number(lic.max_seats)) {
       bad(403, `License Clinician Seat Cap Reached (${lic.max_seats} staff seats max). Upgrade seats before inviting additional clinicians.`);
@@ -4865,8 +5360,8 @@ route('POST', '/api/invites/:token/accept', async (u, b, p, ctx) => {
   if (['OWNER', 'BCBA', 'RBT', 'ADMIN'].includes(role)) {
     const cLic = getClinicLicense(clinicId);
     if (cLic) {
-      const clinicSeats = all('SELECT id,role,clinic_id FROM users').filter((usr) =>
-        (Number(usr.clinic_id) || 1) === clinicId && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
+      const clinicSeats = all('SELECT id,role,clinic_id,status FROM users').filter((usr) =>
+        (Number(usr.clinic_id) || 1) === clinicId && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
       ).length;
       if (clinicSeats >= Number(cLic.max_seats)) {
         bad(403, `Clinic seat cap reached (${cLic.max_seats} max seats). Practice Owner must upgrade seats before adding staff.`);
@@ -4883,8 +5378,9 @@ route('POST', '/api/invites/:token/accept', async (u, b, p, ctx) => {
   const uid = Number(ur.lastInsertRowid);
   run('UPDATE staff_invites SET accepted_at=? WHERE id=?', nowIso, inv.id);
 
-  // If RBT invited into clinic, assign to that clinic's existing clients
-  if (role === 'RBT') {
+  // HIPAA Minimum Necessary: Only auto-assign existing clinic clients in demo/sandbox mode.
+  // In production, new RBTs start with an empty caseload until explicitly assigned by a BCBA/Owner.
+  if (role === 'RBT' && !PRODUCTION_MODE) {
     const clinicClients = all('SELECT id,clinic_id FROM clients').filter((c) => (Number(c.clinic_id) || 1) === clinicId);
     clinicClients.forEach((c) => {
       if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', c.id, uid)) {
@@ -4896,13 +5392,19 @@ route('POST', '/api/invites/:token/accept', async (u, b, p, ctx) => {
   logAudit({ id: uid, name, role, clinic_id: clinicId }, { clinic_id: clinicId, entity_type: 'user', entity_id: uid, action: 'ACCEPT_STAFF_INVITE', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `${email} accepted invite to clinic #${clinicId} as ${role}` });
   const tok = makeToken(uid, ctx);
   ctx.setCookie = buildAuthCookies(tok, null, ctx);
+  const acceptedUser = { id: uid, name, email, role, clinic_id: clinicId, mfa_enabled: 0, status: 'active' };
+  const clinicRec = get('SELECT id,name,baa_status FROM clinics WHERE id=?', clinicId);
   return {
     ok: true,
     id: uid,
     name,
     email,
     role,
-    clinic_id: clinicId
+    clinic_id: clinicId,
+    clinic_name: clinicRec ? clinicRec.name : 'Effective Behavioral Approach',
+    baa_status: clinicRec ? clinicRec.baa_status : 'executed',
+    mfa_enabled: false,
+    mfa_enrollment_required: isMfaEnrollmentRequired(acceptedUser)
   };
 }, { public: true });
 
@@ -5174,7 +5676,7 @@ function buildClientBillingSnapshot(c, allUsersList, allAuthsList, allSessionsLi
     })
   ];
   const assignedTeam = [
-    ...(rbtNames.length ? rbtNames : ['Sam Lee, RBT']),
+    ...(rbtNames.length ? rbtNames : ['Unassigned']),
     ...(bcbaUser ? [bcbaUser.name] : [])
   ].join(' · ');
 
@@ -5228,7 +5730,7 @@ function buildClientBillingSnapshot(c, allUsersList, allAuthsList, allSessionsLi
   const sortedSessions = [...rawSessions].sort((a, b) => String(b.start || '').localeCompare(String(a.start || '')));
   const sessionClaims = sortedSessions.map((s, idx) => {
     const usr = userMap[s.user_id] || {};
-    const staffName = s.staff_name || usr.name || 'Sam Lee, RBT';
+    const staffName = s.staff_name || usr.name || 'Assigned Clinician';
     const staffRole = s.staff_role || usr.role || 'RBT';
     const cptCode = staffRole === 'BCBA' ? '97155' : '97153';
     const rateObj = CPT_BILLING_RATES[cptCode] || CPT_BILLING_RATES['97153'];
@@ -5656,9 +6158,9 @@ route('GET', '/api/dashboard', (u) => {
       school: c.school || 'Clinic / School',
       communication: c.communication || 'Vocal',
       reinforcers: c.reinforcers || 'LEGO, bubbles, sensory swing',
-      sensory: c.sensory || 'Sensory sensitive',
-      triggers: c.triggers || 'Task transitions',
-      assignedRbts: assignedRbts.length ? assignedRbts : ['Sam Lee, RBT'],
+      sensory: c.sensory || '',
+      triggers: c.triggers || '',
+      assignedRbts: assignedRbts,
       activeGoalsCount: cActiveGoals.length,
       masteredGoalsCount: cMasteredGoals.length,
       criteriaMetCount: cCriteriaMet.length,
@@ -5689,7 +6191,7 @@ route('GET', '/api/dashboard', (u) => {
       clientId: a.client_id,
       clientName: a.client,
       staffId: a.user_id,
-      staffName: a.staff_name || 'Dr. Dana Rivera, BCBA',
+      staffName: a.staff_name || 'Unassigned Clinician',
       role: a.role || a.staff_role || 'BCBA',
       cptCode: isBcbaSession ? '97155' : '97153',
       serviceType: isBcbaSession ? 'BCBA Supervision & Protocol Mod (97155)' : 'Supervised RBT 1:1 Session (97153)',
@@ -6001,7 +6503,7 @@ function enrichBehaviorProgram(bp, clientEvents = [], clientAbcLogs = []) {
     version: Number(bp.version) || versionHistory.length || 1,
     version_history: versionHistory,
     updated_at: bp.updated_at || (versionHistory[versionHistory.length - 1] && versionHistory[versionHistory.length - 1].ts) || '',
-    updated_by: bp.updated_by || (versionHistory[versionHistory.length - 1] && versionHistory[versionHistory.length - 1].modified_by) || 'Dr. Dana Rivera, BCBA',
+    updated_by: bp.updated_by || (versionHistory[versionHistory.length - 1] && versionHistory[versionHistory.length - 1].modified_by) || 'Clinician',
     historical_event_count: linkedEvents.length,
     historical_abc_count: linkedAbc.length,
     total_historical_records: linkedEvents.length + linkedAbc.length,
@@ -6009,8 +6511,9 @@ function enrichBehaviorProgram(bp, clientEvents = [], clientAbcLogs = []) {
   };
 }
 
-route('GET', '/api/clients', (u) => {
-  const list = visibleClients(u);
+route('GET', '/api/clients', (u, _b, _p, ctx) => {
+  const includeArchived = Boolean(ctx && ctx.query && ctx.query.include_archived === '1');
+  const list = visibleClients(u).filter((c) => includeArchived || String(c.status || 'active') !== 'archived');
   if (u.role === 'PARENT') return list;
   const allUsersList = all('SELECT * FROM users');
   const userMap = Object.fromEntries(allUsersList.map(usr => [usr.id, usr]));
@@ -6021,6 +6524,7 @@ route('GET', '/api/clients', (u) => {
   const allPlansList = all('SELECT * FROM plans').map(x => ({ ...x, data: parse(x.data) }));
   const allAuthsList = all('SELECT * FROM authorizations');
   const allSessionsList = all('SELECT * FROM sessions');
+  const allFidelityLogs = all('SELECT * FROM fidelity_ioa_logs');
   const allAssignList = all('SELECT a.client_id, a.user_id, u.name user_name, u.role user_role FROM assignments a JOIN users u ON u.id=a.user_id');
 
   return list.map(c => {
@@ -6057,11 +6561,22 @@ route('GET', '/api/clients', (u) => {
       .map(a => a.user_name || (userMap[a.user_id] || {}).name)
       .filter(Boolean);
 
+    const cFidLogs = allFidelityLogs.filter(fl => Number(fl.client_id) === Number(c.id));
+    const avgFidelityPct = cFidLogs.length
+      ? Math.round(cFidLogs.reduce((acc, fl) => acc + (Number(fl.fidelity_pct) || 0), 0) / cFidLogs.length)
+      : null;
+    const avgIoaPct = cFidLogs.length
+      ? Math.round(cFidLogs.reduce((acc, fl) => acc + (Number(fl.ioa_pct) || 0), 0) / cFidLogs.length)
+      : null;
+
     return {
       ...c,
-      assignedRbts: assignedRbts.length ? assignedRbts : ['Sam Lee, RBT'],
+      status: String(c.status || 'active'),
+      assignedRbts: assignedRbts,
       record360: {
         todaySessionsCount: todayApptsCount,
+        avgFidelityPct,
+        avgIoaPct,
         goalsSummary: {
           activeCount: activeGoals.length,
           masteredCount: masteredGoals.length,
@@ -6097,8 +6612,8 @@ route('GET', '/api/clients', (u) => {
           dominantFunction: abcSum.dominantFunction ? abcSum.dominantFunction.name : 'Escape',
           dominantFunctionPct: abcSum.dominantFunction ? abcSum.dominantFunction.pct : 0,
           pctChange: abcSum.reductionMetrics ? abcSum.reductionMetrics.pctChange : 0,
-          peakWindow: (abcSum.scatterplot && abcSum.scatterplot.peakWindow) ? abcSum.scatterplot.peakWindow.label : '11:00 AM',
-          peakWindowObj: (abcSum.scatterplot && abcSum.scatterplot.peakWindow) || { label: '11:00 AM', count: 2, primaryAntecedent: 'Pre-lunch clean-up transition' }
+          peakWindow: (abcSum.total > 0 && abcSum.scatterplot && abcSum.scatterplot.peakWindow) ? abcSum.scatterplot.peakWindow.label : null,
+          peakWindowObj: (abcSum.total > 0 && abcSum.scatterplot && abcSum.scatterplot.peakWindow) ? abcSum.scatterplot.peakWindow : null
         },
         bip360: {
           status: topPlan ? topPlan.status : 'none',
@@ -6126,26 +6641,58 @@ route('GET', '/api/clients', (u) => {
 route('POST', '/api/clients', (u, b) => {
   need(u, 'BCBA', 'OWNER', 'ADMIN'); if (!b.name) bad(400, 'Name required');
   const uClinic = u.role === 'SUPER_ADMIN' ? (Number(b.clinic_id) || 1) : getUserClinicId(u);
+  assertClinicBaaExecuted(u, uClinic);
   const clinicLic = getClinicLicense(uClinic);
   if (clinicLic) {
-    const currentClients = all('SELECT id,clinic_id FROM clients').filter((c) => (Number(c.clinic_id) || 1) === uClinic).length;
+    const currentClients = all('SELECT id,clinic_id,status FROM clients').filter((c) => (Number(c.clinic_id) || 1) === uClinic && String(c.status || 'active') !== 'archived').length;
     if (currentClients >= Number(clinicLic.max_clients)) {
       bad(403, `License Client Cap Reached (${clinicLic.max_clients} active clients max on ${clinicLic.tier.toUpperCase()} tier). Upgrade clinic license or increase the Per-Client Cap.`);
     }
   }
-  const r = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan,address,meeting_point,clinic_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    b.name, b.dob || '', b.diagnosis || '', b.guardian || '', b.school || '', b.emergency || '', b.insurance || '', b.reinforcers || '', b.sensory || '', b.triggers || '', b.communication || '', b.crisis_plan || '', b.address || '', b.meeting_point || '', uClinic);
-  const newCid = Number(r.lastInsertRowid);
-  // Assign ONLY this clinic's RBTs and default CPT authorizations
-  const rbts = all('SELECT id,clinic_id FROM users WHERE role=\'RBT\'').filter((rbt) => (Number(rbt.clinic_id) || 1) === uClinic);
-  rbts.forEach((rbt) => {
-    if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', newCid, rbt.id)) {
-      run('INSERT INTO assignments VALUES(?,?)', newCid, rbt.id);
+  let validParentId = null;
+  if (b.parent_id !== undefined && b.parent_id !== null && b.parent_id !== '') {
+    const pUser = get('SELECT id,role,clinic_id,status FROM users WHERE id=?', Number(b.parent_id));
+    if (!pUser || pUser.role !== 'PARENT' || (Number(pUser.clinic_id) || 1) !== uClinic || String(pUser.status || 'active') === 'disabled') {
+      bad(403, 'Selected caregiver/parent account does not belong to this clinic.');
     }
-  });
-  run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', newCid, '97153', 480);
-  run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', newCid, '97155', 80);
-  return { id: newCid, clinic_id: uClinic };
+    validParentId = pUser.id;
+  }
+  const r = run('INSERT INTO clients(name,dob,diagnosis,guardian,school,emergency,insurance,reinforcers,sensory,triggers,communication,crisis_plan,address,meeting_point,parent_id,clinic_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    b.name, b.dob || '', b.diagnosis || '', b.guardian || '', b.school || '', b.emergency || '', b.insurance || '', b.reinforcers || '', b.sensory || '', b.triggers || '', b.communication || '', b.crisis_plan || '', b.address || '', b.meeting_point || '', validParentId, uClinic, 'active');
+  const newCid = Number(r.lastInsertRowid);
+  if (PRODUCTION_MODE) {
+    // HIPAA Minimum Necessary: Only assign RBTs explicitly specified in assigned_rbt_ids (never auto-assign entire clinic staff)
+    const reqRbtIds = Array.isArray(b.assigned_rbt_ids) ? [...new Set(b.assigned_rbt_ids.map(Number).filter(Boolean))] : [];
+    reqRbtIds.forEach((rid) => {
+      const rbtUsr = get('SELECT id,role,clinic_id,status FROM users WHERE id=?', rid);
+      if (!rbtUsr || rbtUsr.role !== 'RBT' || (Number(rbtUsr.clinic_id) || 1) !== uClinic || String(rbtUsr.status || 'active') === 'disabled') {
+        bad(403, 'Cannot assign RBT from another clinic or inactive account.');
+      }
+      run('INSERT INTO assignments VALUES(?,?)', newCid, rid);
+    });
+    // Never fabricate placeholder 480/80 payer authorizations in production; only store explicit payer approvals
+    if (Array.isArray(b.initial_authorizations)) {
+      b.initial_authorizations.forEach((au) => {
+        const code = String((au && au.code) || '').trim();
+        const units = Number(au && au.authorized);
+        if (code && Number.isFinite(units) && units > 0 && units <= 100000) {
+          run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', newCid, code, Math.round(units));
+        }
+      });
+    }
+  } else {
+    // Non-production demo/test convenience: assign clinic RBTs and default demo authorizations
+    const rbts = all('SELECT id,clinic_id FROM users WHERE role=\'RBT\'').filter((rbt) => (Number(rbt.clinic_id) || 1) === uClinic);
+    rbts.forEach((rbt) => {
+      if (!get('SELECT 1 x FROM assignments WHERE client_id=? AND user_id=?', newCid, rbt.id)) {
+        run('INSERT INTO assignments VALUES(?,?)', newCid, rbt.id);
+      }
+    });
+    run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', newCid, '97153', 480);
+    run('INSERT INTO authorizations(client_id,code,authorized,used) VALUES(?,?,?,0)', newCid, '97155', 80);
+  }
+  logAudit(u, { clinic_id: uClinic, client_id: newCid, entity_type: 'client', entity_id: newCid, action: 'CREATE_CLIENT', phi_access: 1, details: `Created client profile #${newCid} (${b.name})` });
+  return { id: newCid, clinic_id: uClinic, status: 'active' };
 });
 function hydrateStoryRecord(row) {
   const inputs = parse(row.inputs) || {};
@@ -7099,8 +7646,14 @@ route('POST', '/api/clients/:id/progress-report-template/populate', (u, b, p) =>
 });
 route('POST', '/api/clients/reindex', (u, _b, _p, ctx) => {
   need(u, 'BCBA', 'OWNER', 'ADMIN');
-  const existingClients = all('SELECT * FROM clients ORDER BY id ASC');
+  if (PRODUCTION_MODE || DB_ENGINE === 'postgres') {
+    bad(403, 'Client ID re-indexing is disabled in HIPAA production mode to preserve immutable audit logs and external payer references.');
+  }
+  const uClinic = getUserClinicId(u);
+  const existingClients = all('SELECT * FROM clients ORDER BY id ASC')
+    .filter((c) => u.role === 'SUPER_ADMIN' || (Number(c.clinic_id) || 1) === uClinic);
   const mapping = [];
+  // NOTE: audit_logs is intentionally excluded so append-only HIPAA audit trails are never mutated!
   const childClientTables = [
     'assignments',
     'goals',
@@ -7119,8 +7672,7 @@ route('POST', '/api/clients/reindex', (u, _b, _p, ctx) => {
     'client_assessments',
     'assessment_findings',
     'smart_goal_drafts',
-    'reauth_reports',
-    'audit_logs'
+    'reauth_reports'
   ];
 
   // Build sequential 1..N target IDs (two-phase via +1,000,000 offset prevents any primary-key collisions)
@@ -7155,7 +7707,6 @@ route('POST', '/api/clients/reindex', (u, _b, _p, ctx) => {
 
   // Update schedule notification client_id references
   const remapByOld = new Map(mapping.map((m) => [m.oldId, m.newId]));
-  const uClinic = getUserClinicId(u);
   const cfg = getScheduleConfig(uClinic);
   if (Array.isArray(cfg.notifications)) {
     const validIds = new Set(mapping.map((m) => m.newId));
@@ -7192,8 +7743,195 @@ route('POST', '/api/clients/reindex', (u, _b, _p, ctx) => {
     details: `Compacted ${mapping.length} client index(es) sequentially starting at #1`
   });
 
-  const finalClients = all('SELECT id, name FROM clients ORDER BY id ASC').map((c) => ({ id: Number(c.id), name: c.name }));
+  const finalClients = all('SELECT id, name FROM clients ORDER BY id ASC')
+    .filter((c) => u.role === 'SUPER_ADMIN' || (Number(c.clinic_id) || 1) === uClinic)
+    .map((c) => ({ id: Number(c.id), name: c.name }));
   return { ok: true, mapping, clients: finalClients, nextId: finalClients.length + 1 };
+});
+
+route('POST', '/api/clients/:id/archive', (u, _b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cid = +p.id;
+  if (!cid) bad(400, 'Invalid client ID');
+  const c = get('SELECT * FROM clients WHERE id=?', cid);
+  if (!c) bad(404, 'Client not found');
+  clientOr403(u, cid);
+  const nowIso = new Date().toISOString();
+  run('UPDATE clients SET status=?, archived_at=?, archived_by=? WHERE id=?', 'archived', nowIso, u.name, cid);
+  logAudit(u, {
+    client_id: cid,
+    entity_type: 'client',
+    entity_id: cid,
+    action: 'ARCHIVE_CLIENT',
+    phi_access: 1,
+    details: `Discharged/archived client #${cid} (${c.name}) per HIPAA retention policy`
+  });
+  return { ok: true, id: cid, status: 'archived', archived_at: nowIso };
+});
+
+route('POST', '/api/clients/:id/restore', (u, _b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cid = +p.id;
+  if (!cid) bad(400, 'Invalid client ID');
+  const c = get('SELECT * FROM clients WHERE id=?', cid);
+  if (!c) bad(404, 'Client not found');
+  clientOr403(u, cid);
+  run('UPDATE clients SET status=?, archived_at=?, archived_by=? WHERE id=?', 'active', '', '', cid);
+  logAudit(u, {
+    client_id: cid,
+    entity_type: 'client',
+    entity_id: cid,
+    action: 'RESTORE_CLIENT',
+    phi_access: 1,
+    details: `Restored archived client #${cid} (${c.name}) to active caseload`
+  });
+  return { ok: true, id: cid, status: 'active' };
+});
+
+route('GET', '/api/clients/:id/assignments', (u, _b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cid = +p.id;
+  const c = get('SELECT id,name,clinic_id,parent_id FROM clients WHERE id=?', cid);
+  if (!c) bad(404, 'Client not found');
+  clientOr403(u, cid);
+  const cClinic = Number(c.clinic_id) || 1;
+  const assignedRows = all('SELECT client_id,user_id FROM assignments WHERE client_id=?', cid);
+  const assignedIds = assignedRows.map((a) => Number(a.user_id));
+  const assignedSet = new Set(assignedIds);
+  const clinicUsers = all('SELECT id,name,email,role,clinic_id,status,created_at FROM users')
+    .filter((usr) => (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === cClinic) && String(usr.status || 'active') !== 'disabled');
+  const availableRbts = clinicUsers.filter((usr) => usr.role === 'RBT').map(({ id, name, email }) => ({ id, name, email }));
+  const availableParents = clinicUsers.filter((usr) => usr.role === 'PARENT').map(({ id, name, email }) => ({ id, name, email }));
+  const assignedRbts = availableRbts.filter((r) => assignedSet.has(Number(r.id)));
+  const parentUser = c.parent_id ? (availableParents.find((pr) => Number(pr.id) === Number(c.parent_id)) || null) : null;
+  const staff = clinicUsers
+    .filter((usr) => ['RBT', 'BCBA'].includes(usr.role))
+    .map((usr) => {
+      const prof = hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: false });
+      return {
+        id: usr.id,
+        name: usr.name,
+        role: usr.role,
+        job_title: prof.job_title,
+        employment_status: prof.employment_status,
+        credential_type: prof.credential_type,
+        cert_expiration_date: prof.cert_expiration_date,
+        compliance_status: prof.compliance_status,
+        compliance_label: prof.compliance_label,
+        supervising_bcba: prof.supervising_bcba,
+        assigned_clients_count: prof.assigned_clients_count,
+        is_assigned: assignedSet.has(Number(usr.id))
+      };
+    });
+  return {
+    client_id: cid,
+    client_name: c.name,
+    assigned_rbt_ids: assignedIds,
+    assigned_user_ids: assignedIds,
+    assigned_rbts: assignedRbts,
+    staff,
+    parent_id: c.parent_id ? Number(c.parent_id) : null,
+    parent_user: parentUser,
+    available_rbts: availableRbts,
+    available_parents: availableParents
+  };
+});
+
+route('PUT', '/api/clients/:id/assignments', (u, b, p) => {
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
+  const cid = +p.id;
+  const c = get('SELECT id,name,clinic_id,parent_id FROM clients WHERE id=?', cid);
+  if (!c) bad(404, 'Client not found');
+  clientOr403(u, cid);
+  const cClinic = Number(c.clinic_id) || 1;
+
+  if (Array.isArray(b.rbt_ids)) {
+    const cleanIds = [...new Set(b.rbt_ids.map(Number).filter(Boolean))];
+    for (const rid of cleanIds) {
+      const rbtUsr = get('SELECT id,role,clinic_id,status FROM users WHERE id=?', rid);
+      if (!rbtUsr || rbtUsr.role !== 'RBT' || (Number(rbtUsr.clinic_id) || 1) !== cClinic || String(rbtUsr.status || 'active') === 'disabled') {
+        bad(403, 'Cannot assign an RBT from another clinic or an inactive account.');
+      }
+    }
+    run('DELETE FROM assignments WHERE client_id=?', cid);
+    cleanIds.forEach((rid) => {
+      run('INSERT INTO assignments VALUES(?,?)', cid, rid);
+    });
+  } else if (Array.isArray(b.user_ids)) {
+    const cleanIds = [...new Set(b.user_ids.map(Number).filter(Boolean))];
+    const validStaff = [];
+    for (const uid of cleanIds) {
+      const stUsr = get('SELECT id,name,email,role,clinic_id,status,created_at FROM users WHERE id=?', uid);
+      if (!stUsr || !['RBT', 'BCBA'].includes(stUsr.role) || (u.role !== 'SUPER_ADMIN' && (Number(stUsr.clinic_id) || 1) !== cClinic) || String(stUsr.status || 'active') === 'disabled') {
+        bad(403, 'Cannot assign a clinician from another clinic or an inactive account.');
+      }
+      validStaff.push(stUsr);
+    }
+    run('DELETE FROM assignments WHERE client_id=?', cid);
+    validStaff.forEach((usr) => {
+      run('INSERT INTO assignments VALUES(?,?)', cid, usr.id);
+    });
+    const primaryAssignedBcba = validStaff.find((s) => s.role === 'BCBA');
+    if (primaryAssignedBcba) {
+      validStaff.filter((s) => s.role === 'RBT').forEach((rbtUsr) => {
+        const sp = getOrCreateStaffProfileRow(rbtUsr);
+        if (sp && !sp.supervising_bcba_id) {
+          run('UPDATE staff_profiles SET supervising_bcba_id=?, updated_by=?, updated_at=? WHERE id=?',
+            primaryAssignedBcba.id, u.name, new Date().toISOString(), sp.id);
+        }
+      });
+    }
+  }
+
+  if (b.parent_id !== undefined) {
+    if (b.parent_id === null || b.parent_id === '' || Number(b.parent_id) === 0) {
+      run('UPDATE clients SET parent_id=NULL WHERE id=?', cid);
+    } else {
+      const pid = Number(b.parent_id);
+      const pUsr = get('SELECT id,role,clinic_id,status FROM users WHERE id=?', pid);
+      if (!pUsr || pUsr.role !== 'PARENT' || (Number(pUsr.clinic_id) || 1) !== cClinic || String(pUsr.status || 'active') === 'disabled') {
+        bad(403, 'Cannot link a parent/caregiver from another clinic or an inactive account.');
+      }
+      run('UPDATE clients SET parent_id=? WHERE id=?', pid, cid);
+    }
+  }
+
+  logAudit(u, {
+    client_id: cid,
+    entity_type: 'assignments',
+    entity_id: cid,
+    action: 'UPDATE_CLIENT_CARE_TEAM',
+    phi_access: 1,
+    details: `Updated Care Team assignments for client #${cid} (${c.name})`
+  });
+
+  const updatedClient = get('SELECT id,name,clinic_id,parent_id FROM clients WHERE id=?', cid);
+  const updatedIds = all('SELECT user_id FROM assignments WHERE client_id=?', cid).map((a) => Number(a.user_id));
+  const assigned = updatedIds
+    .map((uid) => get('SELECT id,name,email,role,clinic_id,created_at FROM users WHERE id=?', uid))
+    .filter(Boolean)
+    .map((usr) => {
+      const pRow = hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: false });
+      return {
+        id: pRow.user_id,
+        name: pRow.name,
+        role: pRow.role,
+        job_title: pRow.job_title,
+        compliance_status: pRow.compliance_status,
+        compliance_label: pRow.compliance_label,
+        cert_expiration_date: pRow.cert_expiration_date,
+        assigned_clients_count: pRow.assigned_clients_count
+      };
+    });
+  return {
+    ok: true,
+    client_id: cid,
+    client_name: c.name,
+    assigned_rbt_ids: updatedIds,
+    assigned_user_ids: updatedIds,
+    assigned,
+    parent_id: updatedClient && updatedClient.parent_id ? Number(updatedClient.parent_id) : null
+  };
 });
 
 route('DELETE', '/api/clients/:id', (u, _b, p) => {
@@ -7203,6 +7941,24 @@ route('DELETE', '/api/clients/:id', (u, _b, p) => {
   const c = get('SELECT * FROM clients WHERE id=?', cid);
   if (!c) bad(404, 'Client not found');
   clientOr403(u, cid);
+
+  if (PRODUCTION_MODE) {
+    if (clientHasClinicalRecords(cid)) {
+      logAudit(u, {
+        client_id: cid,
+        entity_type: 'client',
+        entity_id: cid,
+        action: 'DELETE_CLIENT_BLOCKED_RETENTION',
+        outcome: 'DENIED',
+        phi_access: 1,
+        details: `Blocked hard delete of client #${cid} (${c.name}) with existing clinical history`
+      });
+      bad(403, 'HIPAA & pediatric record retention rules prohibit hard-deleting clients with clinical history. Use Archive / Discharge instead.');
+    }
+    if (!['OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role)) {
+      bad(403, 'Only a Practice Owner or Administrator may delete an empty draft client record in production.');
+    }
+  }
 
   // Cascade delete all client-linked clinical, scheduling & billing records (recording tombstones in MemoryDB for Firestore sync)
   const clientSessions = all('SELECT id FROM sessions WHERE client_id=?', cid);
@@ -7255,97 +8011,12 @@ route('DELETE', '/api/clients/:id', (u, _b, p) => {
 });
 
 route('PUT', '/api/clients/:id', (u, b, p) => {
-  need(u, 'BCBA');
+  need(u, 'BCBA', 'OWNER', 'ADMIN');
   clientOr403(u, +p.id);
   const f = ['name', 'dob', 'diagnosis', 'guardian', 'school', 'emergency', 'insurance', 'reinforcers', 'sensory', 'triggers', 'communication', 'crisis_plan', 'address', 'meeting_point'];
   run(`UPDATE clients SET ${f.map((x) => x + '=?').join(',')} WHERE id=?`, ...f.map((x) => b[x] ?? ''), +p.id);
   logAudit(u, { client_id: +p.id, entity_type: 'client', entity_id: +p.id, action: 'UPDATE_CLIENT_VITALS', details: `Updated Client 360 profile for ${b.name || 'Client'}` });
   return {};
-});
-
-route('GET', '/api/clients/:id/assignments', (u, _b, p) => {
-  need(u, 'BCBA', 'OWNER', 'ADMIN');
-  const cid = Number(p.id);
-  clientOr403(u, cid);
-  const c = get('SELECT * FROM clients WHERE id=?', cid);
-  if (!c) bad(404, 'Client not found');
-  const cClinic = Number(c.clinic_id) || getUserClinicId(u) || 1;
-  const assignedIds = new Set(all('SELECT user_id FROM assignments WHERE client_id=?', cid).map((a) => Number(a.user_id)));
-  const staff = all('SELECT id,name,email,role,clinic_id,created_at FROM users')
-    .filter((usr) => ['RBT', 'BCBA'].includes(usr.role) && (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === cClinic))
-    .map((usr) => {
-      const prof = hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: false });
-      return {
-        id: usr.id,
-        name: usr.name,
-        role: usr.role,
-        job_title: prof.job_title,
-        employment_status: prof.employment_status,
-        credential_type: prof.credential_type,
-        cert_expiration_date: prof.cert_expiration_date,
-        compliance_status: prof.compliance_status,
-        compliance_label: prof.compliance_label,
-        supervising_bcba: prof.supervising_bcba,
-        assigned_clients_count: prof.assigned_clients_count,
-        is_assigned: assignedIds.has(Number(usr.id))
-      };
-    });
-  return { client_id: cid, client_name: c.name, assigned_user_ids: Array.from(assignedIds), staff };
-});
-
-route('PUT', '/api/clients/:id/assignments', (u, b, p) => {
-  need(u, 'BCBA', 'OWNER', 'ADMIN');
-  const cid = Number(p.id);
-  clientOr403(u, cid);
-  const c = get('SELECT * FROM clients WHERE id=?', cid);
-  if (!c) bad(404, 'Client not found');
-  const cClinic = Number(c.clinic_id) || getUserClinicId(u) || 1;
-  const incomingIds = Array.isArray(b.user_ids) ? [...new Set(b.user_ids.map(Number).filter(Boolean))] : [];
-  const validStaff = incomingIds
-    .map((uid) => get('SELECT id,name,email,role,clinic_id FROM users WHERE id=?', uid))
-    .filter((usr) => usr && ['RBT', 'BCBA'].includes(usr.role) && (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === cClinic));
-
-  run('DELETE FROM assignments WHERE client_id=?', cid);
-  validStaff.forEach((usr) => {
-    run('INSERT INTO assignments VALUES(?,?)', cid, usr.id);
-  });
-
-  const primaryAssignedBcba = validStaff.find((s) => s.role === 'BCBA');
-  if (primaryAssignedBcba) {
-    validStaff.filter((s) => s.role === 'RBT').forEach((rbtUsr) => {
-      const sp = getOrCreateStaffProfileRow(rbtUsr);
-      if (sp && !sp.supervising_bcba_id) {
-        run('UPDATE staff_profiles SET supervising_bcba_id=?, updated_by=?, updated_at=? WHERE id=?',
-          primaryAssignedBcba.id, u.name, new Date().toISOString(), sp.id);
-      }
-    });
-  }
-
-  logAudit(u, {
-    client_id: cid,
-    entity_type: 'client_assignments',
-    entity_id: cid,
-    action: 'UPDATE_CLIENT_ASSIGNMENTS',
-    details: `Updated clinical team for ${c.name}: ${validStaff.map((s) => `${s.name} (${s.role})`).join(', ') || 'None'}`
-  });
-
-  const updatedProfiles = validStaff.map((usr) => hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: false }));
-  return {
-    ok: true,
-    client_id: cid,
-    client_name: c.name,
-    assigned_user_ids: validStaff.map((s) => s.id),
-    assigned: updatedProfiles.map((p) => ({
-      id: p.user_id,
-      name: p.name,
-      role: p.role,
-      job_title: p.job_title,
-      compliance_status: p.compliance_status,
-      compliance_label: p.compliance_label,
-      cert_expiration_date: p.cert_expiration_date,
-      assigned_clients_count: p.assigned_clients_count
-    }))
-  };
 });
 route('POST', '/api/clients/:id/goals', (u, b, p) => {
   clientOr403(u, p.id);
@@ -9958,6 +10629,7 @@ route('GET', '/api/appointments/:id/details', (u, b, p) => {
 route('POST', '/api/appointments', (u, b) => {
   // RBTs have read-only schedule access; only BCBAs, Practice Owners, and Administrators may book or modify schedules
   need(u, 'BCBA', 'OWNER', 'ADMIN');
+  assertClinicBaaExecuted(u, getUserClinicId(u));
   const today = new Date().toISOString().slice(0, 10);
   const rawDate = (b.date && String(b.date).slice(0, 10)) || (b.start && String(b.start).slice(0, 10)) || today;
   const rawStartTime = (b.start_time && String(b.start_time).slice(0, 5)) || (b.start && String(b.start).includes('T') ? String(b.start).split('T')[1].slice(0, 5) : '09:00');
@@ -10157,6 +10829,7 @@ route('POST', '/api/schedule/recurring/preview', (u, b) => {
 
 route('POST', '/api/schedule/recurring', (u, b) => {
   need(u, 'BCBA', 'OWNER', 'ADMIN');
+  assertClinicBaaExecuted(u, getUserClinicId(u));
   const clientId = +(b.client_id || 0);
   const userId = +(b.user_id || b.staff_id || 0);
   if (!clientId || !userId) bad(400, 'Client and assigned clinician are required');
@@ -11055,20 +11728,21 @@ route('GET', '/api/schedule/drive-time/export-csv', (u, b, p, ctx) => {
     csv
   };
 });
-route('GET', '/api/staff', (u) => {
+route('GET', '/api/staff', (u, _b, _p, ctx) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
   const uClinic = getUserClinicId(u);
   const isSuper = u.role === 'SUPER_ADMIN';
-  return all('SELECT id,name,email,role,clinic_id FROM users WHERE role IN (\'RBT\',\'BCBA\',\'ADMIN\',\'OWNER\')')
-    .filter((usr) => isSuper || (Number(usr.clinic_id) || 1) === uClinic)
-    .map(({ id, name, email, role, clinic_id }) => ({ id, name, email, role, clinic_id: Number(clinic_id) || 1 }));
+  const includeDisabled = ctx && ctx.query && ctx.query.include_disabled === '1';
+  return all('SELECT id,name,email,role,clinic_id,status FROM users WHERE role IN (\'RBT\',\'BCBA\',\'ADMIN\',\'OWNER\')')
+    .filter((usr) => (isSuper || (Number(usr.clinic_id) || 1) === uClinic) && (includeDisabled || String(usr.status || 'active') !== 'disabled'))
+    .map(({ id, name, email, role, clinic_id, status }) => ({ id, name, email, role, clinic_id: Number(clinic_id) || 1, status: String(status || 'active') }));
 });
 
 route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
   const uClinic = getUserClinicId(u);
   const isSuper = u.role === 'SUPER_ADMIN';
-  const q = (ctx && ctx.q) || {};
+  const q = (ctx && (ctx.q || ctx.query)) || {};
   const roleFilter = String(q.role || '').trim().toUpperCase();
   const statusFilter = String(q.status || '').trim().toLowerCase();
   const locFilter = String(q.location || '').trim().toLowerCase();
@@ -11076,8 +11750,8 @@ route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
   const search = String(q.search || '').trim().toLowerCase();
   const expWithin = Number(q.expiring_within) || 0;
 
-  let staffUsers = all('SELECT id,name,email,role,clinic_id,created_at FROM users')
-    .filter((usr) => ['RBT', 'BCBA', 'ADMIN', 'OWNER'].includes(usr.role) && (isSuper || (Number(usr.clinic_id) || 1) === uClinic));
+  let staffUsers = all('SELECT id,name,email,role,clinic_id,status,created_at FROM users')
+    .filter((usr) => ['RBT', 'BCBA', 'ADMIN', 'OWNER'].includes(usr.role) && String(usr.status || 'active') !== 'disabled' && (isSuper || (Number(usr.clinic_id) || 1) === uClinic));
   if (u.role === 'RBT') {
     staffUsers = staffUsers.filter((usr) => Number(usr.id) === Number(u.id));
   }
@@ -11104,8 +11778,8 @@ route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
     );
   }
 
-  const bcbas = all('SELECT id,name,role,clinic_id FROM users')
-    .filter((usr) => usr.role === 'BCBA' && (isSuper || (Number(usr.clinic_id) || 1) === uClinic))
+  const bcbas = all('SELECT id,name,role,clinic_id,status FROM users')
+    .filter((usr) => usr.role === 'BCBA' && String(usr.status || 'active') !== 'disabled' && (isSuper || (Number(usr.clinic_id) || 1) === uClinic))
     .map(({ id, name }) => ({ id, name }));
 
   const compliance = u.role === 'RBT' ? null : buildAgencyComplianceDashboard(u, uClinic);
@@ -11194,8 +11868,8 @@ route('GET', '/api/staff/:id/profile', (u, _b, p, ctx) => {
     bad(403, 'RBTs can only view their own Clinical Staff Profile');
   }
   const profile = hydrateStaffProfile(u, targetUser, { includeAudit: true, includeDocuments: true });
-  const bcbas = all('SELECT id,name,role,clinic_id FROM users')
-    .filter((usr) => usr.role === 'BCBA' && (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === (Number(targetUser.clinic_id) || 1)))
+  const bcbas = all('SELECT id,name,role,clinic_id,status FROM users')
+    .filter((usr) => usr.role === 'BCBA' && String(usr.status || 'active') !== 'disabled' && (u.role === 'SUPER_ADMIN' || (Number(usr.clinic_id) || 1) === (Number(targetUser.clinic_id) || 1)))
     .map(({ id, name }) => ({ id, name }));
   logAudit(u, {
     entity_type: 'staff_profile',
@@ -11487,8 +12161,8 @@ route('POST', '/api/staff', (u, b) => {
   const uClinic = u.role === 'SUPER_ADMIN' ? (Number(b.clinic_id) || 1) : getUserClinicId(u);
   const clinicLic = getClinicLicense(uClinic);
   if (clinicLic) {
-    const activeSeats = all('SELECT id,role,clinic_id FROM users').filter((usr) =>
-      (Number(usr.clinic_id) || 1) === uClinic && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
+    const activeSeats = all('SELECT id,role,clinic_id,status FROM users').filter((usr) =>
+      (Number(usr.clinic_id) || 1) === uClinic && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
     ).length;
     if (activeSeats >= Number(clinicLic.max_seats)) {
       bad(403, `License Clinician Seat Cap Reached (${clinicLic.max_seats} staff seats max on ${clinicLic.tier.toUpperCase()} tier). Upgrade clinic license or increase the Per-Seat Cap.`);
@@ -11622,6 +12296,7 @@ route('POST', '/api/staff', (u, b) => {
 route('POST', '/api/appointments/:id/start', (u, b, p) => {
   if (u.role === 'PARENT') bad(403, 'Not allowed');
   const uClinic = getUserClinicId(u);
+  assertClinicBaaExecuted(u, uClinic);
   let a = get('SELECT * FROM appointments WHERE id=?', +p.id);
   if (!a) {
     if (PRODUCTION_MODE || DB_ENGINE === 'postgres' || !ALLOW_CLIENT_VAULT) {
@@ -13128,6 +13803,28 @@ async function readJsonBody(req, maxBytes = 5e6) {
   try { return JSON.parse(raw); } catch { bad(400, 'Invalid JSON body'); }
 }
 
+function isWriteRequestMethod(method) {
+  return method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+}
+
+function isPhiReadAuditPath(pathname) {
+  return (
+    pathname === '/api/clients' ||
+    /^\/api\/clients\/\d+(?:\/|$)/.test(pathname) ||
+    /^\/api\/sessions\/\d+(?:\/timeline)?$/.test(pathname) ||
+    pathname === '/api/notes' ||
+    /^\/api\/goals\/\d+$/.test(pathname) ||
+    /^\/api\/behaviors\/\d+$/.test(pathname) ||
+    /^\/api\/behavior-events\/\d+$/.test(pathname) ||
+    /^\/api\/reauth-reports\/\d+$/.test(pathname) ||
+    pathname === '/api/schedule' ||
+    pathname === '/api/schedule/bundle' ||
+    /^\/api\/appointments\/\d+\/details$/.test(pathname) ||
+    pathname === '/api/supervision' ||
+    pathname === '/api/schedule/drive-time'
+  );
+}
+
 async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   const proto = String(req.headers['x-forwarded-proto'] || (ON_VERCEL ? 'https' : 'http')).split(',')[0].trim();
@@ -13207,7 +13904,40 @@ async function handler(req, res) {
 
       // SECURITY: Strictly resolve user ONLY by verified session cookie uid (and server-HMAC-signed HttpOnly `ebs` on stateless Vercel MemoryDB; never trust client-supplied headers!)
       let user = uid ? rehydrateStatelessUserIfNeeded(uid, sessCheck.sealed) : null;
+      if (user && String(user.status || 'active') === 'disabled') {
+        if (sessCheck.jti) {
+          try { run('UPDATE user_sessions SET revoked_at=? WHERE jti=?', new Date().toISOString(), sessCheck.jti); } catch (e) {}
+        }
+        res.writeHead(401, { 'Content-Type': 'application/json', ...SECURITY_HEADERS });
+        return res.end(JSON.stringify({ error: 'Your account has been deactivated by your clinic administrator.', code: 'ACCOUNT_DISABLED' }));
+      }
       authedUser = user;
+
+      // SECURITY (CSRF Defense-in-Depth): Block cross-site state-changing requests authenticated by cookies
+      if (isWriteRequestMethod(req.method) && cookies.tok) {
+        const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+        const allowedHosts = new Set([String(host || '').toLowerCase()]);
+        if (process.env.APP_BASE_URL) {
+          try { allowedHosts.add(new URL(process.env.APP_BASE_URL).host.toLowerCase()); } catch (e) {}
+        }
+        let csrfBlocked = fetchSite === 'cross-site';
+        if (!csrfBlocked && req.headers.origin) {
+          try {
+            const oHost = new URL(String(req.headers.origin)).host.toLowerCase();
+            if (!allowedHosts.has(oHost)) csrfBlocked = true;
+          } catch (e) { csrfBlocked = true; }
+        } else if (!csrfBlocked && req.headers.referer) {
+          try {
+            const rHost = new URL(String(req.headers.referer)).host.toLowerCase();
+            if (!allowedHosts.has(rHost)) csrfBlocked = true;
+          } catch (e) { csrfBlocked = true; }
+        }
+        if (csrfBlocked) {
+          logAudit(user, { entity_type: 'security', action: 'CSRF_BLOCKED', outcome: 'DENIED', ip_address: clientIp, user_agent: clientUa, details: `Blocked cross-site ${req.method} ${url.pathname}` });
+          res.writeHead(403, { 'Content-Type': 'application/json', ...SECURITY_HEADERS });
+          return res.end(JSON.stringify({ error: 'Cross-site state-changing request blocked (CSRF protection).', code: 'CSRF_BLOCKED' }));
+        }
+      }
 
       // Multi-instance Cloud Firestore synchronization (demo/stateless sandbox ONLY; disabled on PostgreSQL/production)
       const isWriteReq = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
@@ -13254,17 +13984,25 @@ async function handler(req, res) {
         if (user && user.role !== 'OWNER' && user.role !== 'SUPER_ADMIN' && !r.public && isLicenseLockedOut(getEffectiveLicenseForUser(user))) {
           bad(403, 'Software License Expired or Suspended (Hard Lockout). Non-Owner access is locked until the Practice Owner renews the clinic license key.');
         }
+        if (user && !r.public && isMfaEnrollmentRequired(user) && !MFA_GATE_ALLOWLIST.has(url.pathname)) {
+          res.writeHead(403, { 'Content-Type': 'application/json', ...SECURITY_HEADERS });
+          return res.end(JSON.stringify({
+            error: 'Two-Factor Authentication (2FA) enrollment is mandatory before accessing clinical records.',
+            code: 'MFA_ENROLLMENT_REQUIRED'
+          }));
+        }
         const out = await r.fn(user, b, m.groups || {}, ctx);
 
         // HIPAA §164.312(b) Automatic PHI Read / Export Audit Trail
-        if (user && req.method === 'GET' && (/^\/api\/clients\/\d+(\/(export-csv|reauth-report|fba-report|billing-snapshot))?$/.test(url.pathname) || /^\/api\/sessions\/\d+$/.test(url.pathname))) {
+        if (user && req.method === 'GET' && isPhiReadAuditPath(url.pathname)) {
           const pathParts = url.pathname.split('/');
+          const seg2 = pathParts[2] || '';
           const entId = Number(pathParts[3]) || null;
-          const isExport = url.pathname.includes('export-csv') || url.pathname.includes('-report');
+          const isExport = /export-csv|-report|goal-summary|audit-logs\/export|\/export$/i.test(url.pathname);
           logAudit(user, {
-            client_id: pathParts[2] === 'clients' ? entId : (out && out.session ? out.session.client_id : null),
-            session_id: pathParts[2] === 'sessions' ? entId : null,
-            entity_type: pathParts[2] === 'sessions' ? 'session' : 'client',
+            client_id: seg2 === 'clients' ? entId : (out && out.session ? out.session.client_id : null),
+            session_id: seg2 === 'sessions' ? entId : null,
+            entity_type: seg2 || 'phi',
             entity_id: entId,
             action: isExport ? 'PHI_EXPORT' : 'PHI_READ',
             phi_access: 1,
@@ -13411,7 +14149,9 @@ async function handler(req, res) {
       logAudit(authedUser, { entity_type: 'access_control', action: 'ACCESS_DENIED', outcome: 'DENIED', phi_access: url.pathname.startsWith('/api/clients') ? 1 : 0, ip_address: clientIp, user_agent: clientUa, details: `403 denied on ${req.method} ${url.pathname}: ${e.message || ''}` });
     }
     const safeMsg = status >= 500 ? 'Internal Server Error' : (e.message || 'Request failed');
-    res.writeHead(status, { 'Content-Type': 'application/json', ...SECURITY_HEADERS }); res.end(JSON.stringify({ error: safeMsg }));
+    const errBody = { error: safeMsg };
+    if (status < 500 && e.apiCode) errBody.code = e.apiCode;
+    res.writeHead(status, { 'Content-Type': 'application/json', ...SECURITY_HEADERS }); res.end(JSON.stringify(errBody));
   }
 }
 
