@@ -9961,6 +9961,14 @@ button:active:not(:disabled),
   min-height: 36px;
 }
 
+.stp-filter-bar select {
+  height: 36px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .stp-dir-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));

@@ -3452,7 +3452,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261228_05';
+const EBA_SERVER_BUILD = '20261228_06';
 const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
@@ -10475,8 +10475,8 @@ route('GET', '/api/schedule/bundle', (u, b, p, ctx) => {
     appts = appts.filter((x) => Number(x.user_id) === Number(u.id));
   }
   const enriched = enrichScheduleAppointments(u, appts);
-  const staff = all('SELECT id,name,email,role,clinic_id FROM users WHERE role IN (\'RBT\',\'BCBA\',\'ADMIN\',\'OWNER\')')
-    .filter((usr) => isSuper || (Number(usr.clinic_id) || 1) === uClinic)
+  const staff = all('SELECT id,name,email,role,clinic_id,status FROM users WHERE role IN (\'RBT\',\'BCBA\',\'ADMIN\',\'OWNER\')')
+    .filter((usr) => String(usr.status || 'active') !== 'disabled' && (isSuper || (Number(usr.clinic_id) || 1) === uClinic))
     .map(({ id, name, email, role, clinic_id }) => ({ id, name, email, role, clinic_id: Number(clinic_id) || 1 }));
   const clients = all('SELECT id,name,diagnosis,school,guardian,emergency,address,meeting_point,insurance,communication,clinic_id FROM clients')
     .filter((c) => canSeeClient(u, c.id));
@@ -11742,7 +11742,8 @@ route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
   need(u, 'BCBA', 'RBT', 'OWNER', 'ADMIN');
   const uClinic = getUserClinicId(u);
   const isSuper = u.role === 'SUPER_ADMIN';
-  const q = (ctx && (ctx.q || ctx.query)) || {};
+  const q = (ctx && (ctx.query || ctx.q)) || {};
+  const clinicianId = Number(q.clinician_id || q.user_id) || 0;
   const roleFilter = String(q.role || '').trim().toUpperCase();
   const statusFilter = String(q.status || '').trim().toLowerCase();
   const locFilter = String(q.location || '').trim().toLowerCase();
@@ -11756,9 +11757,28 @@ route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
     staffUsers = staffUsers.filter((usr) => Number(usr.id) === Number(u.id));
   }
 
-  let profiles = staffUsers.map((usr) => hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: true }));
+  const fullProfiles = staffUsers.map((usr) => hydrateStaffProfile(u, usr, { includeAudit: false, includeDocuments: true }));
+  const allStaff = fullProfiles
+    .map((p) => ({
+      id: Number(p.user_id),
+      name: p.name,
+      role: p.role,
+      role_template: p.role_template || p.role,
+      job_title: p.job_title || ''
+    }))
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+
+  let profiles = fullProfiles.slice();
+  if (clinicianId > 0) {
+    profiles = profiles.filter((p) => Number(p.user_id) === clinicianId);
+  }
   if (roleFilter && roleFilter !== 'ALL') {
-    profiles = profiles.filter((p) => String(p.role || '').toUpperCase() === roleFilter || String(p.role_template || '').toUpperCase() === roleFilter);
+    profiles = profiles.filter((p) => {
+      const pr = String(p.role || '').toUpperCase();
+      const pt = String(p.role_template || '').toUpperCase();
+      if (roleFilter === 'ADMIN') return pr === 'ADMIN' || pr === 'OWNER' || pt === 'ADMIN';
+      return pr === roleFilter || pt === roleFilter;
+    });
   }
   if (statusFilter && statusFilter !== 'all') {
     profiles = profiles.filter((p) => p.compliance_status === statusFilter || String(p.employment_status || '').toLowerCase() === statusFilter);
@@ -11774,7 +11794,7 @@ route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
   }
   if (search) {
     profiles = profiles.filter((p) =>
-      `${p.name} ${p.email} ${p.job_title} ${p.staff_code} ${p.credential_type} ${p.work_locations} ${(p.assigned_clients || []).map((c) => c.name).join(' ')}`.toLowerCase().includes(search)
+      `${p.name} ${p.email} ${p.role} ${p.role_template || ''} ${p.job_title} ${p.staff_code} ${p.credential_type} ${p.work_locations} ${(p.supervising_bcba && p.supervising_bcba.name) || ''} ${(p.assigned_clients || []).map((c) => c.name).join(' ')}`.toLowerCase().includes(search)
     );
   }
 
@@ -11785,6 +11805,8 @@ route('GET', '/api/staff/profiles', (u, _b, _p, ctx) => {
   const compliance = u.role === 'RBT' ? null : buildAgencyComplianceDashboard(u, uClinic);
   return {
     profiles,
+    allStaff,
+    totalUnfiltered: fullProfiles.length,
     bcbas,
     docTypes: STAFF_DOC_TYPES,
     roleTemplates: STAFF_ROLE_TEMPLATES,

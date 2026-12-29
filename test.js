@@ -4016,6 +4016,14 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       user_ids: [admCreateRbt.j && admCreateRbt.j.id, bcbaProf && bcbaProf.user_id].filter(Boolean)
     });
 
+    // Regression: GET /api/staff/profiles query filtering (clinician_id, role, search, unfiltered allStaff)
+    const filtByRoleRbt = await oProf('GET', '/api/staff/profiles?role=RBT');
+    const filtByRoleAdmin = await oProf('GET', '/api/staff/profiles?role=ADMIN');
+    const filtByClinician = admCreateRbt.j && admCreateRbt.j.id
+      ? await oProf('GET', `/api/staff/profiles?clinician_id=${admCreateRbt.j.id}`)
+      : { s: 0, j: {} };
+    const filtBySearch = await oProf('GET', '/api/staff/profiles?search=Sarah%20Miller');
+
     if (forcedOverride.j && forcedOverride.j.id) await b('DELETE', `/api/appointments/${forcedOverride.j.id}`);
     if (rbt2Prof) {
       await oProf('PUT', `/api/staff/${rbt2Prof.user_id}/profile`, { cert_status: origRbt2St, cert_expiration_date: origRbt2Exp });
@@ -4053,8 +4061,15 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        admOwnerBlocked.s === 403 && rbtCreateBlocked.s === 403 && parCreateBlocked.s === 403 &&
        ownerCreateOwner.s === 200 && ownerCreateOwner.j.role === 'OWNER' &&
        admAssignClient.s === 200 &&
+       filtByRoleRbt.s === 200 && (filtByRoleRbt.j.profiles || []).length >= 2 && (filtByRoleRbt.j.profiles || []).every((x) => x.role === 'RBT') &&
+       Array.isArray(filtByRoleRbt.j.allStaff) && filtByRoleRbt.j.allStaff.length > (filtByRoleRbt.j.profiles || []).length &&
+       filtByRoleAdmin.s === 200 && (filtByRoleAdmin.j.profiles || []).some((x) => x.name === 'Taylor Brooks') &&
+       filtByClinician.s === 200 && (filtByClinician.j.profiles || []).length === 1 && Number(filtByClinician.j.profiles[0].user_id) === Number(admCreateRbt.j.id) &&
+       filtBySearch.s === 200 && (filtBySearch.j.profiles || []).length === 1 && filtBySearch.j.profiles[0].name === 'Sarah Miller, RBT' &&
        fs.existsSync(mig4Path) &&
        stpAppJs.includes('async function teamView') &&
+       stpAppJs.includes('id="stp_f_clinician"') &&
+       stpAppJs.includes('setTeamSearchLive') &&
        stpAppJs.includes('renderKpiStaffProfileCard') &&
        stpAppJs.includes('openClientAssignTeamModal') &&
        stpAppJs.includes('openAddTeamMemberModal') &&

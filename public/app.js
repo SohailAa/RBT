@@ -2190,7 +2190,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261228_05';
+const EBA_CLIENT_BUILD = '20261228_06';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -9663,11 +9663,14 @@ async function notesView() {
 // ---------- Clinical Staff Profiles, Credential Compliance & KPI Profile Helpers ----------
 let teamActiveTab = 'directory';
 let teamSearchQuery = '';
+let teamClinicianFilter = 'ALL';
 let teamRoleFilter = 'ALL';
 let teamStatusFilter = 'all';
 let teamLocationFilter = 'all';
 let teamCredFilter = 'all';
 let teamExpWindowFilter = '0';
+let teamSearchDebounceTimer = null;
+let teamRestoreSearchFocus = null;
 let teamRevealedSecretIds = new Set();
 
 function stpAvatarClass(role) {
@@ -10044,6 +10047,7 @@ async function teamView(targetUserId = '') {
 
   // Agency Clinical Team Directory & Credential Compliance Dashboard (Owner, BCBA, Admin)
   const qs = new URLSearchParams();
+  if (teamClinicianFilter !== 'ALL') qs.set('clinician_id', teamClinicianFilter);
   if (teamRoleFilter !== 'ALL') qs.set('role', teamRoleFilter);
   if (teamStatusFilter !== 'all') qs.set('status', teamStatusFilter);
   if (teamLocationFilter !== 'all') qs.set('location', teamLocationFilter);
@@ -10051,14 +10055,55 @@ async function teamView(targetUserId = '') {
   if (teamExpWindowFilter !== '0') qs.set('expiring_within', teamExpWindowFilter);
   if (teamSearchQuery.trim()) qs.set('search', teamSearchQuery.trim());
   const data = await api('GET', `/api/staff/profiles${qs.toString() ? `?${qs.toString()}` : ''}`);
-  const profiles = data.profiles || [];
-  const compSum = data.complianceSummary || { total: profiles.length, active_verified: 0, expiring_soon: 0, expired: 0, pending_verification: 0, missing: 0 };
+  const rawProfiles = data.profiles || [];
+  const allStaff = Array.isArray(data.allStaff) && data.allStaff.length
+    ? data.allStaff
+    : rawProfiles.map((p) => ({ id: Number(p.user_id), name: p.name, role: p.role, role_template: p.role_template || p.role })).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const totalUnfiltered = Number(data.totalUnfiltered) || allStaff.length || rawProfiles.length;
+  // Deterministic client-side filter safety net mirroring server query parameters
+  const qNorm = teamSearchQuery.trim().toLowerCase();
+  const roleNorm = String(teamRoleFilter || 'ALL').toUpperCase();
+  const statusNorm = String(teamStatusFilter || 'all').toLowerCase();
+  const locNorm = String(teamLocationFilter || 'all').toLowerCase();
+  const expNum = Number(teamExpWindowFilter) || 0;
+  const profiles = rawProfiles.filter((p) => {
+    if (teamClinicianFilter !== 'ALL' && Number(p.user_id) !== Number(teamClinicianFilter)) return false;
+    if (roleNorm !== 'ALL') {
+      const pr = String(p.role || '').toUpperCase();
+      const pt = String(p.role_template || '').toUpperCase();
+      if (roleNorm === 'ADMIN') {
+        if (pr !== 'ADMIN' && pr !== 'OWNER' && pt !== 'ADMIN') return false;
+      } else if (pr !== roleNorm && pt !== roleNorm) {
+        return false;
+      }
+    }
+    if (statusNorm !== 'all' && p.compliance_status !== statusNorm && String(p.employment_status || '').toLowerCase() !== statusNorm) return false;
+    if (locNorm !== 'all' && !String(p.work_locations || '').toLowerCase().includes(locNorm)) return false;
+    if (expNum > 0 && !(p.compliance_items || []).some((it) => it.daysLeft !== null && it.daysLeft <= expNum)) return false;
+    if (qNorm) {
+      const hay = `${p.name} ${p.email} ${p.role} ${p.role_template || ''} ${p.job_title} ${p.staff_code} ${p.credential_type} ${p.work_locations} ${(p.supervising_bcba && p.supervising_bcba.name) || ''} ${(p.assigned_clients || []).map((c) => c.name).join(' ')}`.toLowerCase();
+      if (!hay.includes(qNorm)) return false;
+    }
+    return true;
+  });
+  const compSum = data.complianceSummary || { total: totalUnfiltered, active_verified: 0, expiring_soon: 0, expired: 0, pending_verification: 0, missing: 0 };
   const alerts = data.complianceAlerts || [];
   const compCfg = data.complianceConfig || { reminder_days: [90, 60, 30] };
   const canManageComp = Boolean(data.canManageCompliance);
   const canAddStaff = Boolean(me && ['BCBA', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(me.role));
   const expiredAlerts = alerts.filter((a) => a.status === 'expired');
   const expiringAlerts = alerts.filter((a) => a.status === 'expiring_soon');
+  const hasActiveTeamFilters = Boolean(teamSearchQuery.trim() || teamClinicianFilter !== 'ALL' || teamRoleFilter !== 'ALL' || teamStatusFilter !== 'all' || teamLocationFilter !== 'all' || teamExpWindowFilter !== '0');
+  const activeTeamFilterParts = [];
+  if (teamClinicianFilter !== 'ALL') {
+    const selStaff = allStaff.find((s) => String(s.id) === String(teamClinicianFilter));
+    activeTeamFilterParts.push(`Clinician: ${selStaff ? selStaff.name : `#${teamClinicianFilter}`}`);
+  }
+  if (teamRoleFilter !== 'ALL') activeTeamFilterParts.push(`Role: ${teamRoleFilter === 'ADMIN' ? 'Director / Admin' : teamRoleFilter}`);
+  if (teamStatusFilter !== 'all') activeTeamFilterParts.push(`Status: ${teamStatusFilter.replace(/_/g, ' ')}`);
+  if (teamLocationFilter !== 'all') activeTeamFilterParts.push(`Location: ${teamLocationFilter}`);
+  if (teamExpWindowFilter !== '0') activeTeamFilterParts.push(`Expiring ≤ ${teamExpWindowFilter}d`);
+  if (teamSearchQuery.trim()) activeTeamFilterParts.push(`Search: "${teamSearchQuery.trim()}"`);
 
   return `
   <div class="stp-head">
@@ -10068,7 +10113,7 @@ async function teamView(targetUserId = '') {
     </div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <div class="stp-seg-bar" role="tablist">
-        <button type="button" class="stp-seg-btn ${teamActiveTab === 'directory' ? 'is-active' : ''}" onclick="act.setTeamTab('directory')">Staff Directory (${compSum.total || profiles.length})</button>
+        <button type="button" class="stp-seg-btn ${teamActiveTab === 'directory' ? 'is-active' : ''}" onclick="act.setTeamTab('directory')">Staff Directory (${totalUnfiltered})</button>
         <button type="button" class="stp-seg-btn ${teamActiveTab === 'compliance' ? 'is-active' : ''}" onclick="act.setTeamTab('compliance')">Credential Compliance${(compSum.expired + compSum.expiring_soon + compSum.pending_verification + compSum.missing) > 0 ? ` (${compSum.expired + compSum.expiring_soon + compSum.pending_verification + compSum.missing})` : ''}</button>
       </div>
       ${canAddStaff ? `<button type="button" class="ok" style="padding:7px 14px;font-size:0.82rem;font-weight:600" onclick="act.openAddTeamMemberModal()">+ Add Team Member</button>` : ''}
@@ -10113,16 +10158,25 @@ async function teamView(targetUserId = '') {
   </div>
 
   <!-- Shared Filter Bar -->
-  <div class="stp-filter-bar">
-    <input id="stp_f_search" style="flex:1.6;min-width:190px" placeholder="Search clinician, client, credential, or location..." value="${esc(teamSearchQuery)}" onkeydown="if(event.key==='Enter')act.setTeamFilter('search',this.value)" onchange="act.setTeamFilter('search',this.value)">
-    <select style="flex:0.8;min-width:120px" onchange="act.setTeamFilter('role',this.value)">
+  <div class="stp-filter-bar" style="${hasActiveTeamFilters ? 'margin-bottom:8px' : ''}">
+    <input id="stp_f_search" style="flex:1.4;min-width:185px" placeholder="Search clinician, client, credential, or location..." value="${esc(teamSearchQuery)}" oninput="act.setTeamSearchLive(this.value, this.selectionStart)" onkeydown="if(event.key==='Enter'){event.preventDefault();act.setTeamFilter('search',this.value)}">
+    <select id="stp_f_clinician" aria-label="Filter by clinician" style="flex:1.15;min-width:175px" onchange="act.setTeamFilter('clinician',this.value)">
+      <option value="ALL" ${teamClinicianFilter === 'ALL' ? 'selected' : ''}>All Clinicians (${totalUnfiltered})</option>
+      ${allStaff.map((s) => {
+        const rTag = String(s.role_template || s.role || '').trim();
+        const hasRoleInName = rTag && new RegExp(`\\b${rTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(String(s.name || ''));
+        const label = hasRoleInName || !rTag ? s.name : `${s.name} (${rTag})`;
+        return `<option value="${Number(s.id)}" ${String(teamClinicianFilter) === String(s.id) ? 'selected' : ''}>${esc(label)}</option>`;
+      }).join('')}
+    </select>
+    <select id="stp_f_role" aria-label="Filter by role" style="flex:0.8;min-width:120px" onchange="act.setTeamFilter('role',this.value)">
       <option value="ALL" ${teamRoleFilter === 'ALL' ? 'selected' : ''}>All Roles</option>
       <option value="RBT" ${teamRoleFilter === 'RBT' ? 'selected' : ''}>RBT</option>
       <option value="BCBA" ${teamRoleFilter === 'BCBA' ? 'selected' : ''}>BCBA</option>
       <option value="BCaBA" ${teamRoleFilter === 'BCaBA' ? 'selected' : ''}>BCaBA</option>
       <option value="ADMIN" ${teamRoleFilter === 'ADMIN' ? 'selected' : ''}>Director / Admin</option>
     </select>
-    <select style="flex:0.9;min-width:140px" onchange="act.setTeamFilter('status',this.value)">
+    <select id="stp_f_status" aria-label="Filter by compliance status" style="flex:0.9;min-width:140px" onchange="act.setTeamFilter('status',this.value)">
       <option value="all" ${teamStatusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
       <option value="active_verified" ${teamStatusFilter === 'active_verified' ? 'selected' : ''}>Active / Verified</option>
       <option value="expiring_soon" ${teamStatusFilter === 'expiring_soon' ? 'selected' : ''}>Expiring Soon</option>
@@ -10130,23 +10184,33 @@ async function teamView(targetUserId = '') {
       <option value="pending_verification" ${teamStatusFilter === 'pending_verification' ? 'selected' : ''}>Pending Verification</option>
       <option value="missing" ${teamStatusFilter === 'missing' ? 'selected' : ''}>Missing</option>
     </select>
-    <select style="flex:0.8;min-width:125px" onchange="act.setTeamFilter('location',this.value)">
+    <select id="stp_f_location" aria-label="Filter by location" style="flex:0.8;min-width:125px" onchange="act.setTeamFilter('location',this.value)">
       <option value="all" ${teamLocationFilter === 'all' ? 'selected' : ''}>All Locations</option>
       <option value="clinic" ${teamLocationFilter === 'clinic' ? 'selected' : ''}>Clinic</option>
       <option value="home" ${teamLocationFilter === 'home' ? 'selected' : ''}>Home</option>
       <option value="school" ${teamLocationFilter === 'school' ? 'selected' : ''}>School</option>
     </select>
     ${teamActiveTab === 'compliance' ? `
-    <select style="flex:0.85;min-width:135px" onchange="act.setTeamFilter('exp',this.value)">
+    <select id="stp_f_exp" aria-label="Filter by expiration window" style="flex:0.85;min-width:135px" onchange="act.setTeamFilter('exp',this.value)">
       <option value="0" ${teamExpWindowFilter === '0' ? 'selected' : ''}>Any Expiration</option>
       <option value="30" ${teamExpWindowFilter === '30' ? 'selected' : ''}>Expiring ≤ 30 days</option>
       <option value="60" ${teamExpWindowFilter === '60' ? 'selected' : ''}>Expiring ≤ 60 days</option>
       <option value="90" ${teamExpWindowFilter === '90' ? 'selected' : ''}>Expiring ≤ 90 days</option>
     </select>` : ''}
-    ${(teamSearchQuery || teamRoleFilter !== 'ALL' || teamStatusFilter !== 'all' || teamLocationFilter !== 'all' || teamExpWindowFilter !== '0')
+    ${hasActiveTeamFilters
       ? `<button type="button" class="sec" style="padding:6px 10px;font-size:0.78rem;min-height:36px" onclick="act.resetTeamFilters()">Reset</button>`
       : ''}
   </div>
+
+  ${hasActiveTeamFilters ? `
+  <div id="stp_filter_active_bar" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:7px 11px;margin-bottom:14px;border-radius:var(--radius-sm);background:var(--ok-light);border:1px solid var(--ok-border);font-size:0.78rem;color:#065f46">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span class="domain-pill">Filter Active</span>
+      <b>${esc(activeTeamFilterParts.join(' · '))}</b>
+      <span style="font-family:var(--font-mono);font-size:0.73rem">Showing ${profiles.length} of ${totalUnfiltered} clinician${totalUnfiltered === 1 ? '' : 's'}</span>
+    </div>
+    <button type="button" class="sec" style="padding:3px 9px;font-size:0.73rem;min-height:28px" onclick="act.resetTeamFilters()">Reset Filters</button>
+  </div>` : ''}
 
   ${teamActiveTab === 'directory' ? `
     <div class="stp-dir-grid">
@@ -16841,7 +16905,12 @@ const act = {
     render();
   },
   setTeamFilter: (field, value) => {
+    if (teamSearchDebounceTimer) {
+      clearTimeout(teamSearchDebounceTimer);
+      teamSearchDebounceTimer = null;
+    }
     if (field === 'search') teamSearchQuery = String(value || '');
+    else if (field === 'clinician') teamClinicianFilter = String(value || 'ALL');
     else if (field === 'role') teamRoleFilter = String(value || 'ALL');
     else if (field === 'status') teamStatusFilter = String(value || 'all');
     else if (field === 'location') teamLocationFilter = String(value || 'all');
@@ -16849,8 +16918,23 @@ const act = {
     else if (field === 'exp') teamExpWindowFilter = String(value || '0');
     render();
   },
+  setTeamSearchLive: (value, cursorPos) => {
+    teamSearchQuery = String(value || '');
+    if (teamSearchDebounceTimer) clearTimeout(teamSearchDebounceTimer);
+    const pos = typeof cursorPos === 'number' ? cursorPos : teamSearchQuery.length;
+    teamSearchDebounceTimer = setTimeout(() => {
+      teamSearchDebounceTimer = null;
+      teamRestoreSearchFocus = { pos };
+      render();
+    }, 180);
+  },
   resetTeamFilters: () => {
+    if (teamSearchDebounceTimer) {
+      clearTimeout(teamSearchDebounceTimer);
+      teamSearchDebounceTimer = null;
+    }
     teamSearchQuery = '';
+    teamClinicianFilter = 'ALL';
     teamRoleFilter = 'ALL';
     teamStatusFilter = 'all';
     teamLocationFilter = 'all';
@@ -16964,6 +17048,13 @@ const act = {
     };
     const res = await api('POST', '/api/staff', payload);
     activeModal = null;
+    teamSearchQuery = '';
+    teamClinicianFilter = 'ALL';
+    teamRoleFilter = 'ALL';
+    teamStatusFilter = 'all';
+    teamLocationFilter = 'all';
+    teamCredFilter = 'all';
+    teamExpWindowFilter = '0';
     calShowScheduleToast(`Added ${res.name} (${res.role_template || res.role}) to the clinical team.`);
     go('team', res.id);
   }),
@@ -22305,6 +22396,14 @@ async function render() {
     else if (route === 'account') html = await accountSecurityView();
     else html = '<h1>View Not Found</h1><div class="card">Please select an option from the navigation menu.</div>';
     $app.innerHTML = shell(html, route === 'client' ? 'clients' : (route === 'session' ? 'session' : route), id || '');
+    if (teamRestoreSearchFocus && route === 'team' && !id) {
+      const fInput = document.getElementById('stp_f_search');
+      if (fInput) {
+        const pos = Math.min(Number(teamRestoreSearchFocus.pos) || fInput.value.length, fInput.value.length);
+        try { fInput.focus(); fInput.setSelectionRange(pos, pos); } catch {}
+      }
+      teamRestoreSearchFocus = null;
+    }
     bindActiveSessionBannerClock();
     mountAppFx(`${me ? me.role : 'guest'}:${route}:${id || ''}`);
   } catch (e) {
