@@ -1,11 +1,11 @@
 const http = require('http');
-const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { createDatabase, MemoryDB } = require('./lib/db');
 const G = require('./lib/generators');
 const FB = require('./lib/firebase');
 const MFA = require('./lib/mfa');
+const { securityHeaders } = require('./lib/http-headers');
 const { RCM_SQLITE_DDL, ALL_RCM_TABLES } = require('./lib/rcm/schema');
 const { createRcmService } = require('./lib/rcm/service');
 const RCM_TABLE_SET = new Set(ALL_RCM_TABLES);
@@ -13,6 +13,11 @@ const RCM_TABLE_SET = new Set(ALL_RCM_TABLES);
 const PORT = process.env.PORT || 3000;
 const ON_VERCEL = !!process.env.VERCEL;
 const PRODUCTION_MODE = process.env.EBA_PRODUCTION_MODE === '1';
+const API_ONLY = process.env.EBA_API_ONLY === '1';
+const SECURITY_HEADERS = securityHeaders(PRODUCTION_MODE, ON_VERCEL || PRODUCTION_MODE);
+const serveWeb = API_ONLY ? null : require('./apps/web/server').createWebHandler({
+  productionMode: PRODUCTION_MODE, headers: SECURITY_HEADERS
+});
 const DEMO_MODE = !PRODUCTION_MODE && process.env.EBA_DEMO_MODE !== '0';
 const requiresStaffMfa = (user) => PRODUCTION_MODE && user.role !== 'PARENT';
 const WEAK_SUPER_ADMIN_PASSWORDS = new Set(['password', '123456', '12345678', 'admin', 'admin123', 'superadmin', 'qwerty', 'changeme']);
@@ -14051,20 +14056,6 @@ window.addEventListener('keydown',e=>{
 }
 
 // ---------- server ----------
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.json': 'application/json; charset=utf-8',
-  '.xml': 'application/xml; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp'
-};
-
 function isServerBehindClientSignature(clientSig) {
   if (!clientSig || typeof clientSig !== 'string') return false;
   const curSnap = db.exportSnapshot ? db.exportSnapshot() : null;
@@ -14089,30 +14080,6 @@ function isServerBehindClientSignature(clientSig) {
   }
   return false;
 }
-
-const CSP_CONNECT_SRC = PRODUCTION_MODE
-  ? "'self'"
-  : "'self' https://identitytoolkit.googleapis.com https://firestore.googleapis.com https://securetoken.googleapis.com";
-
-const SECURITY_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-  'Content-Security-Policy': [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob:",
-    `connect-src ${CSP_CONNECT_SRC}`,
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'"
-  ].join('; '),
-  ...(ON_VERCEL || PRODUCTION_MODE ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {})
-};
 
 async function readRawBody(req, maxBytes = 65536) {
   if (typeof req.body === 'string') return req.body.slice(0, maxBytes);
@@ -14195,7 +14162,7 @@ async function handler(req, res) {
   let pendingWriteAudit = null;
   let auditRouteLabel = '';
   try {
-    if (url.pathname.startsWith('/api/')) {
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       if (ON_VERCEL && ALLOW_CLIENT_VAULT) {
         const diskSnap = FB.loadVaultSnapshot();
         if (diskSnap && typeof db.mergeSnapshot === 'function') {
@@ -14413,13 +14380,10 @@ async function handler(req, res) {
         }
         const h = {
           'Content-Type': 'application/json',
+          'X-EBA-API-Contract': '1',
           'Cache-Control': 'no-cache, no-store, must-revalidate',
-          'X-EBA-Build': EBA_SERVER_BUILD,
           ...SECURITY_HEADERS
         };
-        if (req.headers['x-eba-build'] !== EBA_SERVER_BUILD && process.env.NODE_ENV !== 'test') {
-          h['Clear-Site-Data'] = '"cache"';
-        }
         if (ctx.setCookie) {
           h['Set-Cookie'] = ctx.setCookie;
         } else if (ALLOW_STATELESS_SESSION_CARRYOVER && user && sessCheck.valid && sessCheck.needsCookieRefresh && url.pathname !== '/api/logout') {
@@ -14439,9 +14403,10 @@ async function handler(req, res) {
       }
       bad(404, 'Unknown endpoint');
     }
-    if (url.pathname.startsWith('/s/')) {
+    if (url.pathname === '/s' || url.pathname.startsWith('/s/')) {
       if (PRODUCTION_MODE) bad(410, 'Sign in to the caregiver portal to view shared stories.');
       const restPath = url.pathname.slice(3);
+      if (!restPath) bad(404, 'Unknown endpoint');
       if (req.method === 'POST' && restPath.endsWith('/read-log')) {
         const storyTok = restPath.slice(0, -'/read-log'.length);
         checkRateLimit(`story_read:${clientIp || 'anon'}:${storyTok}`, 20, 300000);
@@ -14497,33 +14462,8 @@ async function handler(req, res) {
       });
       return res.end(sp.html);
     }
-    let rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
-    if (rel === 'website' || rel === 'marketing') rel = 'website.html';
-    // SECURITY: Block unauthenticated access to internal clinic financial models even if stale files exist
-    if (/clinic_.*financial_model|^(?:facility-model|financial-model)$/i.test(rel)) {
-      res.writeHead(404, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS });
-      return res.end('Not found');
-    }
-    // SECURITY: Strictly confine static file serving to public/ directory (blocks /server.js, /eba.db, /.env, ../)
-    const publicRoots = [
-      path.resolve(__dirname, 'public'),
-      path.resolve(process.cwd(), 'public')
-    ];
-    let found = null;
-    for (const root of publicRoots) {
-      const candidate = path.resolve(root, rel);
-      if (!candidate.startsWith(root + path.sep) && candidate !== root) continue;
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) { found = candidate; break; }
-    }
-    if (!found) { res.writeHead(404, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS }); return res.end('Not found'); }
-    const ext = path.extname(found).toLowerCase();
-    const isStorySceneImg = rel.startsWith('story-scenes/') && (ext === '.jpg' || ext === '.jpeg' || ext === '.png' || ext === '.webp');
-    res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'text/plain',
-      'Cache-Control': isStorySceneImg ? 'public, max-age=31536000, immutable' : 'no-cache, no-store, must-revalidate',
-      ...SECURITY_HEADERS
-    });
-    res.end(fs.readFileSync(found));
+    if (API_ONLY) bad(404, 'Unknown endpoint');
+    return serveWeb(req, res, url);
   } catch (e) {
     const status = (typeof e.code === 'number' && e.code >= 100 && e.code <= 599) ? e.code : 500;
     if (pendingWriteAudit) {
@@ -14540,4 +14480,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-if (require.main === module) http.createServer(handler).listen(PORT, () => console.log(`EBA running at http://localhost:${PORT}`));
+if (require.main === module) http.createServer(handler).listen(PORT, process.env.EBA_BIND_HOST, () => console.log(`EBA running at http://localhost:${PORT}`));

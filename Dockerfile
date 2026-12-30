@@ -23,6 +23,7 @@ COPY server.js ./
 COPY lib ./lib
 COPY migrations ./migrations
 COPY public ./public
+COPY apps/web/server.js ./apps/web/server.js
 
 # Drop root privileges for container defense-in-depth
 RUN addgroup -S eba && adduser -S eba -G eba \

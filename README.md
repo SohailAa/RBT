@@ -2,14 +2,32 @@
 
 Child-centered ABA practice platform: child profiles, goals, AI-style (template-based) social stories and behavior plans, one-tap data collection, scheduling, session notes with BCBA sign-off.
 
-Zero npm dependencies. Requires **Node 24+** (uses built-in `node:sqlite`).
+Requires **Node 24**. Local development can use built-in `node:sqlite`. The production API installs the pinned PostgreSQL driver.
 
 ## Run locally
 ```
 npm start        # http://localhost:3000
-npm test         # with the server running
+npm test         # starts its own server
 ```
 Demo logins (password `password`): `bcba@eba.test`, `rbt@eba.test`, `parent@eba.test`.
+
+## Run the separate web and API services
+
+`npm run start:split` starts both services behind a local, same-origin gateway at
+`http://127.0.0.1:3000`. The gateway routes `/api`, `/api/*` and the legacy
+`/s` routes to the API. It sends the remaining routes to the web service.
+
+Build each deployment image from the repository root:
+
+```sh
+docker build -f apps/web/Dockerfile -t eba-web .
+docker build -f Dockerfile.api -t eba-api .
+node --test scripts/test-split.js
+```
+
+The web serves content-versioned asset URLs. The API exposes its compatibility
+version in `X-EBA-API-Contract`. The root `Dockerfile` still builds the existing
+combined service.
 
 ## Deploy to Vercel
 1. Push this repo to GitHub.
@@ -25,6 +43,6 @@ Do **not** enter real client data. Real use requires a hosting plan with a signe
 
 ## Structure
 - `server.js` – API + static fallback (exported as a handler for Vercel)
-- `api/index.js` – Vercel function entry
+- `api/[...slug].js` – Vercel function entry
 - `lib/generators.js` – template generators for stories, plans, notes; unit calculation
 - `public/` – single-page front end

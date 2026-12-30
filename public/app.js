@@ -2191,7 +2191,6 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261230_01';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -2525,16 +2524,7 @@ function pingServerSessionKeepalive(force = false) {
   const now = Date.now();
   if (!force && now - lastServerTouchMs < 240000) return;
   keepaliveInFlight = true;
-  fetch('/api/me', {
-    method: 'GET',
-    headers: { 'X-EBA-Build': EBA_CLIENT_BUILD }
-  }).then(async (res) => {
-    const srvBuild = res && res.headers && res.headers.get('x-eba-build');
-    if (srvBuild && srvBuild !== EBA_CLIENT_BUILD && typeof sessionStorage !== 'undefined' && sessionStorage.getItem('eba_reloaded_build') !== srvBuild) {
-      sessionStorage.setItem('eba_reloaded_build', srvBuild);
-      window.location.reload();
-      return;
-    }
+  fetch('/api/me').then(async (res) => {
     if (res && res.ok) {
       lastServerTouchMs = Date.now();
       const j = await res.json().catch(() => null);
@@ -2606,10 +2596,7 @@ async function api(method, url, body) {
     localVault = null;
   }
 
-  const headers = {
-    'Content-Type': 'application/json',
-    'X-EBA-Build': EBA_CLIENT_BUILD
-  };
+  const headers = { 'Content-Type': 'application/json' };
   if (vaultEnabled) headers['X-EBA-Client-Vault'] = '1';
   if (localVault && localVault.signature && localVault._vaultHmac) {
     headers['X-EBA-Vault-Sig'] = localVault.signature;
@@ -2634,11 +2621,6 @@ async function api(method, url, body) {
     headers,
     body: payloadObj !== undefined ? JSON.stringify(payloadObj) : undefined
   });
-  const srvBuild = r.headers.get('x-eba-build');
-  if (srvBuild && srvBuild !== EBA_CLIENT_BUILD && typeof sessionStorage !== 'undefined' && sessionStorage.getItem('eba_reloaded_build') !== srvBuild) {
-    sessionStorage.setItem('eba_reloaded_build', srvBuild);
-    window.location.reload();
-  }
   let j = await r.json().catch(() => ({}));
 
   // Self-heal stale pre-rotation vaultUser on /api/login by clearing stale local vault and retrying clean auth
@@ -22435,7 +22417,7 @@ async function render() {
     if (extraHeaders && Object.keys(extraHeaders).length) {
       const opts = {
         method: m,
-        headers: { 'Content-Type': 'application/json', 'X-EBA-Build': EBA_CLIENT_BUILD, ...extraHeaders }
+        headers: { 'Content-Type': 'application/json', ...extraHeaders }
       };
       if (b !== undefined) opts.body = JSON.stringify(b);
       const r = await fetch(u, opts);

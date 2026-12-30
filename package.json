@@ -5,6 +5,7 @@
   "description": "Effective Behavioral Approach – ABA practice platform MVP",
   "scripts": {
     "start": "node --no-warnings server.js",
+    "start:split": "node scripts/dev-split.js",
     "test": "node test.js",
     "deploy": "node scripts/deploy.js"
   },
