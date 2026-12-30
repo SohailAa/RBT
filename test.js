@@ -42,6 +42,20 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok((await r('POST', '/api/clients', { name: 'x' })).s === 403, 'RBT cannot add client');
   ok((await p('GET', '/api/clients/2')).s === 403, 'Parent blocked from other child');
   
+  const fieldId = await r('GET', '/api/v1/me');
+  const fieldClients = await r('GET', '/api/v1/clients?limit=1');
+  const fieldClientsNext = await r('GET', '/api/v1/clients?limit=1&after=' + fieldClients.j.next_after);
+  ok(fieldId.s === 200 && fieldId.j.role === 'RBT' && fieldId.j.clinic_id === 1, 'Field API returns the assigned RBT identity');
+  ok(fieldClients.s === 200 && fieldClients.j.items.length === 1 &&
+    Object.keys(fieldClients.j.items[0]).sort().join(',') === 'id,name' &&
+    fieldClientsNext.j.items[0]?.id > fieldClients.j.items[0].id &&
+    fieldClientsNext.j.next_after === null, 'Field client summary limits fields and paginates assigned records');
+  ok((await p('GET', '/api/v1/clients')).s === 403 &&
+    (await b('GET', '/api/v1/clients')).j.code === 'FIELD_ROLE_REQUIRED' &&
+    (await r('GET', '/api/v1/clients?limit=101')).j.code === 'INVALID_PAGE', 'Field client API rejects other roles and invalid page sizes');
+  ok((await fetch(base + '/api/v1/me').then(res => res.json())).code === 'AUTHENTICATION_REQUIRED',
+    'Field identity requires authentication');
+
   // 2. Client 360 Consolidated Data Check
   const c360 = (await b('GET', '/api/clients/1')).j;
   ok(c360.client && c360.client.communication && c360.client.crisis_plan, 'Client 360 includes communication & crisis vitals');
@@ -84,6 +98,16 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     end: new Date().toISOString().slice(0, 10) + 'T16:00',
     setting: 'School'
   });
+  const fieldDay = new Date().toISOString().slice(0, 10);
+  const fieldAppt = await b('POST', '/api/appointments', {
+    client_id: 1, user_id: fieldId.j.id, start: fieldDay + 'T17:00', end: fieldDay + 'T18:00', setting: 'School'
+  });
+  const fieldSchedule = await r('GET', '/api/v1/appointments?start=' + fieldDay + '&end=' + fieldDay);
+  ok(fieldSchedule.s === 200 && fieldSchedule.j.items.some(a => a.id === fieldAppt.j.id && a.client_id === 1) &&
+    fieldSchedule.j.items.every(a => Object.keys(a).sort().join(',') === 'client_id,client_name,end,id,start,status'),
+    'Field API returns a limited appointment summary for the assigned RBT');
+  ok((await r('GET', '/api/v1/appointments?start=2026-02-30&end=2026-03-02')).j.code === 'INVALID_DATE_RANGE',
+    'Field appointment range rejects invalid calendar dates');
   const st = await r('POST', `/api/appointments/${apptRes.j.id}/start`);
   const sid = st.j.id;
   const sView = (await r('GET', '/api/sessions/' + sid)).j;

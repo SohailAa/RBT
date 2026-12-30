@@ -70,8 +70,10 @@ const MFA_ENC_KEY = RAW_MFA_ENC_KEY || SECRET;
 if (!RAW_SESSION_SECRET && process.env.NODE_ENV !== 'test') {
   console.warn('[SECURITY WARNING] SESSION_SECRET env var is not set; using ephemeral per-boot random secret. Set SESSION_SECRET (>= 32 chars) in Vercel/Cloud Run for persistent sessions.');
 }
-db.exec('PRAGMA foreign_keys = ON');
-db.exec(`
+// Standalone production API verifies its schema and skips the legacy startup DDL.
+if (!db.schemaManagedExternally) {
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(`
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, pw TEXT, role TEXT, firebase_uid TEXT DEFAULT '', created_at TEXT DEFAULT '', clinic_id INTEGER DEFAULT 1, status TEXT DEFAULT 'active', disabled_at TEXT DEFAULT '', mfa_enabled INTEGER DEFAULT 0, mfa_secret TEXT DEFAULT '', mfa_recovery_hashes TEXT DEFAULT '[]', mfa_last_step INTEGER DEFAULT 0, password_updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS user_sessions(jti TEXT PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, created_at TEXT, last_activity_at TEXT, expires_at TEXT, revoked_at TEXT DEFAULT '', ip_address TEXT DEFAULT '', user_agent TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS password_reset_tokens(token_hash TEXT PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, issued_by TEXT DEFAULT '', created_at TEXT, expires_at TEXT, used_at TEXT DEFAULT '');
@@ -108,136 +110,137 @@ CREATE TABLE IF NOT EXISTS reauth_reports(id INTEGER PRIMARY KEY, client_id INTE
 CREATE TABLE IF NOT EXISTS staff_profiles(id INTEGER PRIMARY KEY, user_id INTEGER UNIQUE, clinic_id INTEGER DEFAULT 1, staff_code TEXT DEFAULT '', job_title TEXT DEFAULT '', role_template TEXT DEFAULT 'RBT', phone TEXT DEFAULT '', employment_status TEXT DEFAULT 'Active', employment_type TEXT DEFAULT 'Full-Time', hire_date TEXT DEFAULT '', work_locations TEXT DEFAULT 'Clinic, Home, School', credential_type TEXT DEFAULT 'BACB RBT', issuing_org TEXT DEFAULT 'BACB', cert_number TEXT DEFAULT '', cert_status TEXT DEFAULT 'pending_verification', cert_issue_date TEXT DEFAULT '', cert_expiration_date TEXT DEFAULT '', state_license_number TEXT DEFAULT '', state_license_state TEXT DEFAULT '', state_license_expiration TEXT DEFAULT '', cpr_status TEXT DEFAULT 'pending_verification', cpr_expiration_date TEXT DEFAULT '', background_status TEXT DEFAULT 'pending_verification', background_verified_date TEXT DEFAULT '', competency_status TEXT DEFAULT 'pending_verification', competency_date TEXT DEFAULT '', required_trainings_json TEXT DEFAULT '[]', npi_number TEXT DEFAULT '', payer_enrollment_status TEXT DEFAULT 'not_required', payer_enrollment_effective_date TEXT DEFAULT '', payer_notes TEXT DEFAULT '', supervising_bcba_id INTEGER, primary_service_code TEXT DEFAULT '97153', approved_service_codes TEXT DEFAULT '97153', supervision_requirement_pct INTEGER DEFAULT 5, supervision_requirement_note TEXT DEFAULT 'Configured by agency (5% BACB monthly minimum)', caseload_capacity INTEGER DEFAULT 4, verified_by TEXT DEFAULT '', verified_at TEXT DEFAULT '', verification_note TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS staff_documents(id INTEGER PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, doc_type TEXT DEFAULT 'rbt_certification', title TEXT DEFAULT '', file_name TEXT DEFAULT '', mime_type TEXT DEFAULT '', file_data_url TEXT DEFAULT '', version INTEGER DEFAULT 1, status TEXT DEFAULT 'pending_verification', issue_date TEXT DEFAULT '', expiration_date TEXT DEFAULT '', uploaded_by TEXT DEFAULT '', uploaded_at TEXT DEFAULT '', reviewer_name TEXT DEFAULT '', reviewed_at TEXT DEFAULT '', review_note TEXT DEFAULT '');
 `);
-db.exec(RCM_SQLITE_DDL);
-try { db.exec('ALTER TABLE rcm_billing_lines ADD COLUMN appointment_id INTEGER'); } catch (e) {}
-try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN billing_type TEXT DEFAULT 'insurance'"); } catch (e) {}
-try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN review_status TEXT DEFAULT 'draft'"); } catch (e) {}
-try { db.exec('ALTER TABLE rcm_billing_lines ADD COLUMN invoice_id INTEGER'); } catch (e) {}
-try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_reason TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_by TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN firebase_uid TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN mfa_secret TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN mfa_recovery_hashes TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN mfa_last_step INTEGER DEFAULT 0"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'active'"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN disabled_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN password_updated_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE clients ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
-try { db.exec("ALTER TABLE clients ADD COLUMN status TEXT DEFAULT 'active'"); } catch (e) {}
-try { db.exec("ALTER TABLE clients ADD COLUMN archived_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE clients ADD COLUMN archived_by TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE clinics ADD COLUMN require_mfa INTEGER DEFAULT 1"); } catch (e) {}
-try { db.exec("ALTER TABLE clients ADD COLUMN address TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE clients ADD COLUMN meeting_point TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE clinic_licenses ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
-try { db.exec("ALTER TABLE stories ADD COLUMN expires_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE stories ADD COLUMN access_pin TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE stories ADD COLUMN read_logs TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec("ALTER TABLE audit_logs ADD COLUMN clinic_id INTEGER DEFAULT 0"); } catch (e) {}
-try { db.exec("ALTER TABLE audit_logs ADD COLUMN user_role TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE audit_logs ADD COLUMN outcome TEXT DEFAULT 'SUCCESS'"); } catch (e) {}
-try { db.exec("ALTER TABLE audit_logs ADD COLUMN phi_access INTEGER DEFAULT 0"); } catch (e) {}
-try { db.exec("ALTER TABLE audit_logs ADD COLUMN ip_address TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE audit_logs ADD COLUMN user_agent TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN operational_definition TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN onset_criteria TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN offset_criteria TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN examples TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN non_examples TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN measurement_type TEXT DEFAULT 'trial_by_trial'"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN secondary_measurement TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN data_fields_json TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec('ALTER TABLE goals ADD COLUMN linked_finding_id INTEGER'); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN approved_by TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN approved_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE leads ADD COLUMN status TEXT DEFAULT 'new'"); } catch (e) {}
-try { db.exec("ALTER TABLE leads ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec('ALTER TABLE clients ADD COLUMN communication TEXT'); } catch (e) {}
-try { db.exec('ALTER TABLE clients ADD COLUMN crisis_plan TEXT'); } catch (e) {}
-try { db.exec('ALTER TABLE sessions ADD COLUMN submitted_by TEXT'); } catch (e) {}
-try { db.exec('ALTER TABLE sessions ADD COLUMN rbt_signed_at TEXT'); } catch (e) {}
-try { db.exec('ALTER TABLE sessions ADD COLUMN bcba_signed_at TEXT'); } catch (e) {}
-try { db.exec("ALTER TABLE sessions ADD COLUMN attendance_status TEXT DEFAULT 'Completed'"); } catch (e) {}
-try { db.exec("ALTER TABLE sessions ADD COLUMN barriers TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN domain TEXT DEFAULT 'DTT / Skill Acquisition'"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN prompt_strategy TEXT DEFAULT 'Least-to-Most'"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN scoring_rule TEXT DEFAULT 'independent_only'"); } catch (e) {}
-try { db.exec('ALTER TABLE goals ADD COLUMN mastery_sessions INTEGER DEFAULT 3'); } catch (e) {}
-try { db.exec("ALTER TABLE trials ADD COLUMN trial_type TEXT DEFAULT 'acquisition'"); } catch (e) {}
-try { db.exec("ALTER TABLE trials ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec('ALTER TABLE trials ADD COLUMN user_id INTEGER'); } catch (e) {}
-try { db.exec("ALTER TABLE trials ADD COLUMN observed_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE trials ADD COLUMN recorded_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE trials ADD COLUMN original_value_json TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE trials ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN setting TEXT DEFAULT 'School'"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN activity TEXT DEFAULT 'Structured Tabletop'"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN people_present TEXT DEFAULT 'RBT, Peer'"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN intensity TEXT DEFAULT 'Moderate'"); } catch (e) {}
-try { db.exec('ALTER TABLE abc_logs ADD COLUMN duration_sec INTEGER DEFAULT 0'); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN start_ts TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN end_ts TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN observed_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN recorded_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN original_value_json TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE abc_logs ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN onset_criteria TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN offset_criteria TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN examples TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN non_examples TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN baseline_data TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec('ALTER TABLE behavior_programs ADD COLUMN baseline_rate REAL DEFAULT 0'); } catch (e) {}
-try { db.exec('ALTER TABLE behavior_programs ADD COLUMN target_rate REAL DEFAULT 0'); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN reduction_goal TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN replacement_skill_goal TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN mastery_criteria TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN measurement_methods_json TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec('ALTER TABLE behavior_programs ADD COLUMN version INTEGER DEFAULT 1'); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN version_history_json TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN updated_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_programs ADD COLUMN updated_by TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec('ALTER TABLE behavior_events ADD COLUMN definition_version INTEGER DEFAULT 1'); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_events ADD COLUMN definition_snapshot TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_events ADD COLUMN start_ts TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_events ADD COLUMN end_ts TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_events ADD COLUMN observed_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_events ADD COLUMN recorded_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_events ADD COLUMN original_value_json TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE behavior_events ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec("ALTER TABLE goals ADD COLUMN configured_prompts TEXT DEFAULT 'I,V,G'"); } catch (e) {}
-try { db.exec('ALTER TABLE sessions ADD COLUMN breaks_count INTEGER DEFAULT 0'); } catch (e) {}
-try { db.exec("ALTER TABLE sessions ADD COLUMN break_started_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec('ALTER TABLE sessions ADD COLUMN pauses_count INTEGER DEFAULT 0'); } catch (e) {}
-try { db.exec("ALTER TABLE sessions ADD COLUMN pause_started_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec('ALTER TABLE sessions ADD COLUMN total_break_sec INTEGER DEFAULT 0'); } catch (e) {}
-try { db.exec('ALTER TABLE sessions ADD COLUMN total_pause_sec INTEGER DEFAULT 0'); } catch (e) {}
-try { db.exec("ALTER TABLE session_events ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE session_events ADD COLUMN meta_json TEXT DEFAULT '{}'"); } catch (e) {}
-try { db.exec("ALTER TABLE session_events ADD COLUMN original_value_json TEXT DEFAULT '{}'"); } catch (e) {}
-try { db.exec("ALTER TABLE session_events ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
-try { db.exec('ALTER TABLE appointments ADD COLUMN bcba_id INTEGER'); } catch (e) {}
-try { db.exec('ALTER TABLE appointments ADD COLUMN bcba_attending INTEGER DEFAULT 0'); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_start TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_end TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_mode TEXT DEFAULT 'In-Person'"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_note TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_confirmed_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN status TEXT DEFAULT 'scheduled'"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN series_id TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN series_meta_json TEXT DEFAULT '{}'"); } catch (e) {}
-try { db.exec('ALTER TABLE appointments ADD COLUMN buffer_min INTEGER DEFAULT 0'); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN address TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN location_detail TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN meeting_point TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN created_by TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN updated_by TEXT DEFAULT ''"); } catch (e) {}
-try { db.exec("ALTER TABLE appointments ADD COLUMN updated_at TEXT DEFAULT ''"); } catch (e) {}
+  db.exec(RCM_SQLITE_DDL);
+  try { db.exec('ALTER TABLE rcm_billing_lines ADD COLUMN appointment_id INTEGER'); } catch (e) {}
+  try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN billing_type TEXT DEFAULT 'insurance'"); } catch (e) {}
+  try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN review_status TEXT DEFAULT 'draft'"); } catch (e) {}
+  try { db.exec('ALTER TABLE rcm_billing_lines ADD COLUMN invoice_id INTEGER'); } catch (e) {}
+  try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_reason TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_by TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN firebase_uid TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN mfa_secret TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN mfa_recovery_hashes TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN mfa_last_step INTEGER DEFAULT 0"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'active'"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN disabled_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN password_updated_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE clients ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
+  try { db.exec("ALTER TABLE clients ADD COLUMN status TEXT DEFAULT 'active'"); } catch (e) {}
+  try { db.exec("ALTER TABLE clients ADD COLUMN archived_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE clients ADD COLUMN archived_by TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE clinics ADD COLUMN require_mfa INTEGER DEFAULT 1"); } catch (e) {}
+  try { db.exec("ALTER TABLE clients ADD COLUMN address TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE clients ADD COLUMN meeting_point TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE clinic_licenses ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
+  try { db.exec("ALTER TABLE stories ADD COLUMN expires_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE stories ADD COLUMN access_pin TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE stories ADD COLUMN read_logs TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec("ALTER TABLE audit_logs ADD COLUMN clinic_id INTEGER DEFAULT 0"); } catch (e) {}
+  try { db.exec("ALTER TABLE audit_logs ADD COLUMN user_role TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE audit_logs ADD COLUMN outcome TEXT DEFAULT 'SUCCESS'"); } catch (e) {}
+  try { db.exec("ALTER TABLE audit_logs ADD COLUMN phi_access INTEGER DEFAULT 0"); } catch (e) {}
+  try { db.exec("ALTER TABLE audit_logs ADD COLUMN ip_address TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE audit_logs ADD COLUMN user_agent TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN operational_definition TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN onset_criteria TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN offset_criteria TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN examples TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN non_examples TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN measurement_type TEXT DEFAULT 'trial_by_trial'"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN secondary_measurement TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN data_fields_json TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec('ALTER TABLE goals ADD COLUMN linked_finding_id INTEGER'); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN approved_by TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN approved_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE leads ADD COLUMN status TEXT DEFAULT 'new'"); } catch (e) {}
+  try { db.exec("ALTER TABLE leads ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec('ALTER TABLE clients ADD COLUMN communication TEXT'); } catch (e) {}
+  try { db.exec('ALTER TABLE clients ADD COLUMN crisis_plan TEXT'); } catch (e) {}
+  try { db.exec('ALTER TABLE sessions ADD COLUMN submitted_by TEXT'); } catch (e) {}
+  try { db.exec('ALTER TABLE sessions ADD COLUMN rbt_signed_at TEXT'); } catch (e) {}
+  try { db.exec('ALTER TABLE sessions ADD COLUMN bcba_signed_at TEXT'); } catch (e) {}
+  try { db.exec("ALTER TABLE sessions ADD COLUMN attendance_status TEXT DEFAULT 'Completed'"); } catch (e) {}
+  try { db.exec("ALTER TABLE sessions ADD COLUMN barriers TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN domain TEXT DEFAULT 'DTT / Skill Acquisition'"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN prompt_strategy TEXT DEFAULT 'Least-to-Most'"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN scoring_rule TEXT DEFAULT 'independent_only'"); } catch (e) {}
+  try { db.exec('ALTER TABLE goals ADD COLUMN mastery_sessions INTEGER DEFAULT 3'); } catch (e) {}
+  try { db.exec("ALTER TABLE trials ADD COLUMN trial_type TEXT DEFAULT 'acquisition'"); } catch (e) {}
+  try { db.exec("ALTER TABLE trials ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec('ALTER TABLE trials ADD COLUMN user_id INTEGER'); } catch (e) {}
+  try { db.exec("ALTER TABLE trials ADD COLUMN observed_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE trials ADD COLUMN recorded_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE trials ADD COLUMN original_value_json TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE trials ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN setting TEXT DEFAULT 'School'"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN activity TEXT DEFAULT 'Structured Tabletop'"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN people_present TEXT DEFAULT 'RBT, Peer'"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN intensity TEXT DEFAULT 'Moderate'"); } catch (e) {}
+  try { db.exec('ALTER TABLE abc_logs ADD COLUMN duration_sec INTEGER DEFAULT 0'); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN start_ts TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN end_ts TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN observed_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN recorded_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN original_value_json TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE abc_logs ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN onset_criteria TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN offset_criteria TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN examples TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN non_examples TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN baseline_data TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec('ALTER TABLE behavior_programs ADD COLUMN baseline_rate REAL DEFAULT 0'); } catch (e) {}
+  try { db.exec('ALTER TABLE behavior_programs ADD COLUMN target_rate REAL DEFAULT 0'); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN reduction_goal TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN replacement_skill_goal TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN mastery_criteria TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN measurement_methods_json TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec('ALTER TABLE behavior_programs ADD COLUMN version INTEGER DEFAULT 1'); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN version_history_json TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN updated_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_programs ADD COLUMN updated_by TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec('ALTER TABLE behavior_events ADD COLUMN definition_version INTEGER DEFAULT 1'); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_events ADD COLUMN definition_snapshot TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_events ADD COLUMN start_ts TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_events ADD COLUMN end_ts TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_events ADD COLUMN observed_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_events ADD COLUMN recorded_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_events ADD COLUMN original_value_json TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE behavior_events ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec("ALTER TABLE goals ADD COLUMN configured_prompts TEXT DEFAULT 'I,V,G'"); } catch (e) {}
+  try { db.exec('ALTER TABLE sessions ADD COLUMN breaks_count INTEGER DEFAULT 0'); } catch (e) {}
+  try { db.exec("ALTER TABLE sessions ADD COLUMN break_started_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec('ALTER TABLE sessions ADD COLUMN pauses_count INTEGER DEFAULT 0'); } catch (e) {}
+  try { db.exec("ALTER TABLE sessions ADD COLUMN pause_started_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec('ALTER TABLE sessions ADD COLUMN total_break_sec INTEGER DEFAULT 0'); } catch (e) {}
+  try { db.exec('ALTER TABLE sessions ADD COLUMN total_pause_sec INTEGER DEFAULT 0'); } catch (e) {}
+  try { db.exec("ALTER TABLE session_events ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE session_events ADD COLUMN meta_json TEXT DEFAULT '{}'"); } catch (e) {}
+  try { db.exec("ALTER TABLE session_events ADD COLUMN original_value_json TEXT DEFAULT '{}'"); } catch (e) {}
+  try { db.exec("ALTER TABLE session_events ADD COLUMN edit_history_json TEXT DEFAULT '[]'"); } catch (e) {}
+  try { db.exec('ALTER TABLE appointments ADD COLUMN bcba_id INTEGER'); } catch (e) {}
+  try { db.exec('ALTER TABLE appointments ADD COLUMN bcba_attending INTEGER DEFAULT 0'); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_start TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_end TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_mode TEXT DEFAULT 'In-Person'"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_attend_note TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN bcba_confirmed_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN status TEXT DEFAULT 'scheduled'"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN series_id TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN series_meta_json TEXT DEFAULT '{}'"); } catch (e) {}
+  try { db.exec('ALTER TABLE appointments ADD COLUMN buffer_min INTEGER DEFAULT 0'); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN address TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN location_detail TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN meeting_point TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN created_by TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN updated_by TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE appointments ADD COLUMN updated_at TEXT DEFAULT ''"); } catch (e) {}
+}
 
 // ---------- helpers ----------
 let isSeeding = false;
@@ -4509,6 +4512,62 @@ route('GET', '/api/me', (u, _b, _p, ctx) => {
     sidebar_clients: listSidebarClientsForUser(u),
     firebase: FB.getFirebaseStatus(db)
   };
+});
+
+function requireFieldClinician(user) {
+  if (!user || user.role !== 'RBT') bad(403, 'This workspace is available to assigned RBTs.', 'FIELD_ROLE_REQUIRED');
+}
+
+function fieldPage(query, items) {
+  const size = query.limit === undefined ? 25 : Number(query.limit);
+  const cursor = query.after === undefined ? 0 : Number(query.after);
+  if (!Number.isSafeInteger(size) || size < 1 || size > 100 || !Number.isSafeInteger(cursor) || cursor < 0) {
+    bad(400, 'Use a limit from 1 to 100 and a valid page cursor.', 'INVALID_PAGE');
+  }
+  const next = items.filter(item => item.id > cursor).sort((first, second) => first.id - second.id).slice(0, size + 1);
+  const page = next.slice(0, size);
+  return { items: page, next_after: next.length > size ? page.at(-1).id : null };
+}
+
+function fieldDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value ? parsed : null;
+}
+
+route('GET', '/api/v1/me', (u) => {
+  requireFieldClinician(u);
+  return { id: u.id, name: u.name, role: u.role, clinic_id: getUserClinicId(u) };
+});
+
+route('GET', '/api/v1/clients', (u, _b, _p, ctx) => {
+  requireFieldClinician(u);
+  const items = visibleClients(u)
+    .filter(client => String(client.status || 'active') === 'active')
+    .map(({ id, name }) => ({ id, name }));
+  return fieldPage(ctx.query, items);
+});
+
+route('GET', '/api/v1/appointments', (u, _b, _p, ctx) => {
+  requireFieldClinician(u);
+  const start = fieldDate(ctx.query.start);
+  const end = fieldDate(ctx.query.end);
+  if (!start || !end || start > end || end - start > 30 * 86400000) {
+    bad(400, 'Choose a date range of at most 31 calendar days.', 'INVALID_DATE_RANGE');
+  }
+  const clients = new Map(visibleClients(u)
+    .filter(client => String(client.status || 'active') === 'active')
+    .map(({ id, name }) => [id, name]));
+  const items = all('SELECT a.id, a.client_id, a.start, a.end, a.status FROM appointments a WHERE a.user_id=?', u.id)
+    .filter(appointment => {
+      const day = String(appointment.start || '').slice(0, 10);
+      return day >= ctx.query.start && day <= ctx.query.end &&
+        String(appointment.status || 'scheduled') !== 'cancelled' && clients.has(appointment.client_id);
+    })
+    .map(({ id, client_id, start, end, status }) => ({
+      id, client_id, client_name: clients.get(client_id), start, end, status: status || 'scheduled'
+    }));
+  return fieldPage(ctx.query, items);
 });
 
 // ---------- B2B Commercial Software Licensing, Hybrid Caps & Legal Agreements API ----------
@@ -14298,7 +14357,7 @@ async function handler(req, res) {
             res.writeHead(401, { 'Content-Type': 'application/json', ...SECURITY_HEADERS });
             return res.end(JSON.stringify({ error: sessCheck.reason, code: sessCheck.code }));
           }
-          bad(401, 'Login required');
+          bad(401, 'Login required', r.path.startsWith('/api/v1/') ? 'AUTHENTICATION_REQUIRED' : undefined);
         }
         if (PRODUCTION_MODE && user && user.role === 'PARENT' && !r.public && !caregiverRoutes.has(`${r.m} ${r.path}`)) {
           bad(403, 'This feature is available to clinic staff.');

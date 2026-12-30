@@ -24,7 +24,8 @@ public/Clinic_*Financial_Model*
 test.js
 docs
 infra
-scripts
+scripts/*
+!scripts/migrate-postgres.js
 firestore.rules
 vercel.json
 AGENTS.md

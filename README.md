@@ -27,7 +27,14 @@ node --test scripts/test-split.js
 
 The web serves content-versioned asset URLs. The API exposes its compatibility
 version in `X-EBA-API-Contract`. The root `Dockerfile` still builds the existing
-combined service.
+combined service. Before starting the standalone API against PostgreSQL, run
+`node scripts/migrate-postgres.js` from the API image using the migration owner's
+`DATABASE_URL`. Set `EBA_POSTGRES_RUNTIME_ROLE` to the existing restricted login
+to grant its application and audit privileges. Start the API with that restricted
+login's own database URL. The API verifies the schema and audit permissions at startup.
+
+The [field API contract](packages/api-contract/openapi.yaml) covers RBT identity,
+assigned clients and assigned appointments.
 
 ## Deploy to Vercel
 1. Push this repo to GitHub.

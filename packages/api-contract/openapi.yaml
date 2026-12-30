@@ -1,0 +1,128 @@
+openapi: 3.1.0
+info:
+  title: EBA field API
+  version: 1.0.0
+  description: Assigned field-work reads for RBT accounts. Existing billing v1 routes are outside this field contract.
+servers:
+  - url: /
+security:
+  - WebSession: []
+paths:
+  /api/v1/me:
+    get:
+      operationId: getFieldIdentity
+      responses:
+        '200':
+          description: Session identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, role, clinic_id]
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  role: { const: RBT }
+                  clinic_id: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/clients:
+    get:
+      operationId: listAssignedClients
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/After' }
+      responses:
+        '200':
+          description: Assigned active clients ordered by ID
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Client'
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/appointments:
+    get:
+      operationId: listAssignedAppointments
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/After' }
+        - name: start
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          description: First calendar date in the appointment schedule, inclusive.
+        - name: end
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          description: Last calendar date, inclusive, no more than 30 days after start.
+      responses:
+        '200':
+          description: Assigned scheduled and completed appointments ordered by ID
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Appointment'
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    WebSession:
+      type: apiKey
+      in: cookie
+      name: tok
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    After:
+      name: after
+      in: query
+      schema: { type: integer, minimum: 0 }
+      description: Use next_after from the previous page with the same filters.
+  responses:
+    Error:
+      description: API error without clinical details
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Client:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+    Appointment:
+      type: object
+      required: [id, client_id, client_name, start, end, status]
+      properties:
+        id: { type: integer }
+        client_id: { type: integer }
+        client_name: { type: string }
+        start: { type: string, description: Stored ISO appointment date and time. Legacy records may use local wall time. }
+        end: { type: string, description: Stored ISO appointment date and time. Legacy records may use local wall time. }
+        status: { type: string }
+    Page:
+      type: object
+      required: [items, next_after]
+      properties:
+        items: { type: array }
+        next_after: { type: [integer, 'null'] }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        code: { type: string }

@@ -1,11 +1,12 @@
 FROM node:24-alpine
-ENV NODE_ENV=production EBA_PRODUCTION_MODE=1 EBA_API_ONLY=1 TRUST_PROXY=1 PORT=8080
+ENV NODE_ENV=production EBA_PRODUCTION_MODE=1 EBA_API_ONLY=1 EBA_POSTGRES_SCHEMA_MODE=verify TRUST_PROXY=1 PORT=8080
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --include=optional --no-audit --no-fund && npm cache clean --force
 COPY server.js ./
 COPY lib ./lib
 COPY migrations ./migrations
+COPY scripts/migrate-postgres.js ./scripts/migrate-postgres.js
 USER node
 EXPOSE 8080
 HEALTHCHECK CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
