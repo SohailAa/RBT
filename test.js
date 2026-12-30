@@ -4281,6 +4281,129 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Multi-Payer ABA Billing & RCM 1.0 (Milestone 1): RBAC, Payer Rules, Auth Ledger, 837P, Idempotency, 999/277CA, 835 ERA, Reversals, Denials, Void/Correct & Analytics Verified');
   }
 
+  // Test R: Integrated ABA Billing Module MVP Acceptance Criteria (Auto-Sync Entries, Auth Warnings, Owner/Admin Override, Client Billing Profiles, Private-Pay Invoices & CSV Reports)
+  {
+    const oMvp = await login('owner@eba.test');
+    const ovInit = await oMvp('GET', '/api/v1/rcm/overview');
+    const clientsR = (ovInit.j && ovInit.j.clients) || [];
+    const clientR = clientsR[0];
+    const providersR = (ovInit.j && ovInit.j.providers) || [];
+    const rbtR = providersR.find((x) => x.role === 'RBT') || providersR[0];
+    const payersR = (ovInit.j && ovInit.j.payersBundle && ovInit.j.payersBundle.payers) || [];
+    const aetnaR = payersR[0];
+
+    // 1. Completed signed clinical session automatically appears in Billing Entries queue without duplicate entry
+    const apptAuto = await b('POST', '/api/appointments', {
+      client_id: clientR.id, user_id: rbtR.id, start: '2026-12-27T10:00', end: '2026-12-27T12:00', setting: 'Clinic', force_book: true
+    });
+    const autoSess = apptAuto.j && apptAuto.j.id ? await r('POST', `/api/appointments/${apptAuto.j.id}/start`) : { s: 0, j: {} };
+    if (autoSess.j && autoSess.j.id) {
+      await b('POST', `/api/sessions/${autoSess.j.id}/end`, { attendance_status: 'Completed', minutes_override: 120 });
+      const genN = await r('POST', `/api/sessions/${autoSess.j.id}/note/generate`, {});
+      await r('POST', `/api/sessions/${autoSess.j.id}/note/submit`, { note: (genN.j && genN.j.note) || 'Auto-sync clinical note.' });
+      await b('POST', `/api/sessions/${autoSess.j.id}/note/sign`, {});
+    }
+    const autoEntriesRes = await oMvp('GET', '/api/v1/billing-entries');
+    const autoEntry = (autoEntriesRes.j || []).find((e) => Number(e.session_id) === Number(autoSess.j.id));
+
+    // 2. Expiring-Soon Authorization Warning (expires in 10 days)
+    const exp10 = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+    const soonAuth = await oMvp('POST', '/api/v1/authorizations', {
+      client_id: clientR.id,
+      payer_id: aetnaR.id,
+      auth_number: `AUTH-EXP-SOON-${Date.now().toString(36)}`,
+      effective_from: '2026-01-01',
+      effective_to: exp10,
+      lines: [{ cpt_code: '97154', approved_units: 20 }]
+    });
+
+    // 3. Owner/Admin-only Documented Authorization Override (BILLER & BCBA blocked 403, short reason 400, Owner succeeds 200)
+    const billerEmail = `biller.mvp.${Date.now()}@eba.test`;
+    const mkBiller = await oMvp('POST', '/api/staff', { name: 'Morgan Reyes', email: billerEmail, role: 'BILLER', password: 'BillerPass2026!' });
+    const billerCli = mkBiller.s === 200 ? await login(billerEmail, 'BillerPass2026!') : null;
+    // Switch autoEntry to CPT 97158 (not on active auth) -> needs_correction with AUTHORIZATION_CPT_MISMATCH
+    const badAuthReval = autoEntry ? await oMvp('PUT', `/api/v1/billing-entries/${autoEntry.id}/revalidate`, { cpt_code: '97158' }) : { s: 0 };
+    const billerOverrideBlocked = (billerCli && autoEntry) ? await billerCli('POST', `/api/v1/billing-entries/${autoEntry.id}/override-auth`, { reason: 'Biller attempting override' }) : { s: 0 };
+    const bcbaOverrideBlocked = autoEntry ? await b('POST', `/api/v1/billing-entries/${autoEntry.id}/override-auth`, { reason: 'BCBA attempting override' }) : { s: 0 };
+    const shortReasonBlocked = autoEntry ? await oMvp('POST', `/api/v1/billing-entries/${autoEntry.id}/override-auth`, { reason: 'short' }) : { s: 0 };
+    // Add fee schedule for 97158 or switch back after testing override on a line with only auth hold:
+    // Create an entry with CPT 97153 on an expired-only auth? Even simpler: override works when non-auth holds are absent; add a 97158 rate first so ONLY AUTHORIZATION_CPT_MISMATCH is open!
+    const aetnaCtrId = aetnaR.contracts && aetnaR.contracts[0] && aetnaR.contracts[0].id;
+    if (aetnaCtrId) {
+      await oMvp('POST', '/api/v1/fee-schedules', { contract_id: aetnaCtrId, cpt_code: '97158', provider_type: '*', place_of_service: '*', rate: 25.00, effective_from: '2026-01-01', effective_to: '2028-12-31' });
+    }
+    const revalOnlyAuthHold = autoEntry ? await oMvp('PUT', `/api/v1/billing-entries/${autoEntry.id}/revalidate`, { cpt_code: '97158' }) : { s: 0 };
+    const ownerOverrideOk = autoEntry ? await oMvp('POST', `/api/v1/billing-entries/${autoEntry.id}/override-auth`, { reason: 'Retroactive payer auth confirmation #CA-8891 verified' }) : { s: 0 };
+
+    // 4. Client Billing Profile + Private-Pay Invoice Lifecycle (Draft -> Sent -> Partially Paid -> Paid + Void)
+    const cbpSave = await oMvp('PUT', `/api/v1/client-billing/${clientR.id}`, {
+      billing_responsibility: 'mixed',
+      billing_address: '412 Maple Grove Ave, Oakland, CA 94612',
+      invoice_recipient_name: 'Parent Guardian',
+      invoice_email: 'guardian@example.test',
+      invoice_frequency: 'monthly',
+      payment_terms_days: 15,
+      private_pay_rate: 25.00
+    });
+    const toPrivateEntry = autoEntry ? await oMvp('PUT', `/api/v1/billing-entries/${autoEntry.id}/revalidate`, { billing_type: 'private_pay', cpt_code: '97153' }) : { s: 0 };
+    const invCreate = autoEntry ? await oMvp('POST', '/api/v1/invoices', { client_id: clientR.id, billing_line_ids: [autoEntry.id] }) : { s: 0 };
+    const invId = invCreate.j && invCreate.j.id;
+    const invSend = invId ? await oMvp('POST', `/api/v1/invoices/${invId}/send`, {}) : { s: 0 };
+    const halfAmt = invCreate.j ? Math.round((Number(invCreate.j.total_amount || 0) / 2) * 100) / 100 : 50;
+    const invPartPay = invId ? await oMvp('POST', `/api/v1/invoices/${invId}/payments`, { amount: halfAmt, method: 'card', reference: 'STRP-TOK-001' }) : { s: 0 };
+    const remAmt = invPartPay.j && invPartPay.j.invoice ? Number(invPartPay.j.invoice.balance_due) : 50;
+    const invFullPay = invId ? await oMvp('POST', `/api/v1/invoices/${invId}/payments`, { amount: remAmt, method: 'ach', reference: 'ACH-TOK-002' }) : { s: 0 };
+
+    // Second unpaid invoice -> Void test
+    const invDraft2 = await oMvp('POST', '/api/v1/invoices', {
+      client_id: clientR.id,
+      lines: [{ service_date: '2026-12-26', cpt_code: '97153', description: 'Private-Pay Session', units: 4, rate: 25, adjustment: 10 }]
+    });
+    const invVoid2 = invDraft2.j && invDraft2.j.id ? await oMvp('POST', `/api/v1/invoices/${invDraft2.j.id}/void`, { reason: 'Duplicate family invoice' }) : { s: 0 };
+
+    // 5. Distinct Insurance AR vs Private-Pay AR in Financial Report + CSV Exports
+    const finMvp = await oMvp('GET', '/api/v1/reports/financial');
+    const csvClaims = await oMvp('GET', '/api/v1/reports/export-csv?type=claims');
+    const csvInv = await oMvp('GET', '/api/v1/reports/export-csv?type=invoices');
+    const csvEntries = await oMvp('GET', '/api/v1/reports/export-csv?type=billing_entries');
+    const mig7Path = path.join(__dirname, 'migrations', '007_rcm_mvp_private_pay.sql');
+
+    const rChecks = {
+      auto_sync_entry: Boolean(autoEntry && Number(autoEntry.session_id) === Number(autoSess.j.id) && autoEntry.review_status === 'ready' && Number(autoEntry.calculated_units) === 8),
+      auth_expiry_warn: Boolean(soonAuth.s === 200 && soonAuth.j.expiry_warning === 'expiring_soon' && soonAuth.j.has_warning === true),
+      biller_override_blocked: billerOverrideBlocked.s === 403 && bcbaOverrideBlocked.s === 403 && shortReasonBlocked.s === 400,
+      owner_override_ok: Boolean(revalOnlyAuthHold.s === 200 && ownerOverrideOk.s === 200 && ownerOverrideOk.j.review_status === 'ready' && ownerOverrideOk.j.override_by),
+      cbp_saved: Boolean(cbpSave.s === 200 && cbpSave.j.billing_responsibility === 'mixed' && Number(cbpSave.j.private_pay_rate) === 25),
+      private_pay_reval: Boolean(toPrivateEntry.s === 200 && toPrivateEntry.j.billing_type === 'private_pay' && Number(toPrivateEntry.j.contracted_rate) === 25),
+      inv_lifecycle: Boolean(
+        invCreate.s === 200 && invCreate.j.status === 'draft' && Number(invCreate.j.total_amount) === 200 &&
+        invSend.s === 200 && invSend.j.status === 'sent' &&
+        invPartPay.s === 200 && invPartPay.j.invoice.status === 'partially_paid' && Number(invPartPay.j.invoice.balance_due) === 100 &&
+        invFullPay.s === 200 && invFullPay.j.invoice.status === 'paid' && Number(invFullPay.j.invoice.balance_due) === 0
+      ),
+      inv_void_ok: Boolean(invDraft2.s === 200 && Number(invDraft2.j.total_amount) === 90 && invVoid2.s === 200 && invVoid2.j.status === 'voided'),
+      separate_ar_and_csv: Boolean(
+        finMvp.s === 200 && Number(finMvp.j.private_pay_paid) >= 200 && finMvp.j.insurance_ar_balance !== undefined &&
+        csvClaims.s === 200 && String(csvClaims.j.csv || '').includes('Control #') &&
+        csvInv.s === 200 && String(csvInv.j.csv || '').includes('Invoice #') &&
+        csvEntries.s === 200 && String(csvEntries.j.csv || '').includes('Session ID') &&
+        fs.existsSync(mig7Path)
+      )
+    };
+    const rFails = Object.entries(rChecks).filter(([, v]) => !v).map(([k]) => k);
+    if (rFails.length) {
+      console.error('TEST R FAILED KEYS:', rFails, {
+        autoEntry: autoEntry && { id: autoEntry.id, rev: autoEntry.review_status, units: autoEntry.calculated_units },
+        soonAuth: soonAuth.j && { exp: soonAuth.j.expiry_warning, warn: soonAuth.j.has_warning },
+        revalOnlyAuthHold: revalOnlyAuthHold.j && revalOnlyAuthHold.j.holds,
+        ownerOverrideOk: ownerOverrideOk.j,
+        invCreate: invCreate.j && { total: invCreate.j.total_amount, st: invCreate.j.status },
+        invPartPay: invPartPay.j && invPartPay.j.invoice && { st: invPartPay.j.invoice.status, bal: invPartPay.j.invoice.balance_due }
+      });
+    }
+    ok(rFails.length === 0, 'Integrated ABA Billing Module MVP: Auto-Sync Sessions, Auth Warnings, Owner/Admin Override, Client Billing Profiles, Private-Pay Invoices & CSV Reports Verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

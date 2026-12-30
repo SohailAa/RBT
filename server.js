@@ -104,6 +104,13 @@ CREATE TABLE IF NOT EXISTS staff_profiles(id INTEGER PRIMARY KEY, user_id INTEGE
 CREATE TABLE IF NOT EXISTS staff_documents(id INTEGER PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, doc_type TEXT DEFAULT 'rbt_certification', title TEXT DEFAULT '', file_name TEXT DEFAULT '', mime_type TEXT DEFAULT '', file_data_url TEXT DEFAULT '', version INTEGER DEFAULT 1, status TEXT DEFAULT 'pending_verification', issue_date TEXT DEFAULT '', expiration_date TEXT DEFAULT '', uploaded_by TEXT DEFAULT '', uploaded_at TEXT DEFAULT '', reviewer_name TEXT DEFAULT '', reviewed_at TEXT DEFAULT '', review_note TEXT DEFAULT '');
 `);
 db.exec(RCM_SQLITE_DDL);
+try { db.exec('ALTER TABLE rcm_billing_lines ADD COLUMN appointment_id INTEGER'); } catch (e) {}
+try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN billing_type TEXT DEFAULT 'insurance'"); } catch (e) {}
+try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN review_status TEXT DEFAULT 'draft'"); } catch (e) {}
+try { db.exec('ALTER TABLE rcm_billing_lines ADD COLUMN invoice_id INTEGER'); } catch (e) {}
+try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_reason TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_by TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN firebase_uid TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
@@ -3457,7 +3464,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261229_02';
+const EBA_SERVER_BUILD = '20261230_01';
 const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
@@ -13561,6 +13568,57 @@ route('GET', '/api/v1/reports/payer-performance', (u) => {
   return rcm.getPayerPerformance(u);
 });
 
+// Integrated ABA Billing Module MVP: Auto-Sync Billing Entries, Owner/Admin Override, Client Billing Profiles, Private-Pay Invoices & CSV Reports
+route('GET', '/api/v1/billing-entries', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listBillingEntries(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/billing-entries/sync', (u) => {
+  needRcmFinance(u);
+  return rcm.syncCompletedSessionsToBillingEntries(u, getUserClinicId(u));
+});
+route('PUT', '/api/v1/billing-entries/:id/revalidate', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.revalidateBillingEntry(u, p.id, b);
+});
+route('POST', '/api/v1/billing-entries/:id/override-auth', (u, b, p) => {
+  need(u, 'OWNER', 'ADMIN');
+  return rcm.overrideAuthorizationHold(u, p.id, b);
+});
+route('GET', '/api/v1/client-billing', (u) => {
+  needRcmRead(u);
+  return rcm.listClientBillingProfiles(u);
+});
+route('PUT', '/api/v1/client-billing/:clientId', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.upsertClientBillingProfile(u, p.clientId, b);
+});
+route('GET', '/api/v1/invoices', (u, _b, _p, ctx) => {
+  needRcmFinance(u);
+  return rcm.listInvoices(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/invoices', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createInvoice(u, b);
+});
+route('POST', '/api/v1/invoices/:id/send', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.sendInvoice(u, p.id, b);
+});
+route('POST', '/api/v1/invoices/:id/payments', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.recordInvoicePayment(u, p.id, b);
+});
+route('POST', '/api/v1/invoices/:id/void', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.voidInvoice(u, p.id, b);
+});
+route('GET', '/api/v1/reports/export-csv', (u, _b, _p, ctx) => {
+  needRcmFinance(u);
+  const type = String((ctx && ctx.query && ctx.query.type) || 'claims');
+  return rcm.exportReportCsv(u, type);
+});
+
 // ---------- parent story page (HIPAA hardened: expiring link + optional PIN + noindex + no-referrer) ----------
 function storyPage(token, providedPin = '') {
   const s = get('SELECT * FROM stories WHERE token=? AND status=\'shared\'', token);
@@ -14105,7 +14163,10 @@ function isPhiReadAuditPath(pathname) {
     pathname === '/api/v1/rcm/overview' ||
     pathname === '/api/v1/claims' ||
     pathname === '/api/v1/patient-insurance' ||
-    pathname === '/api/v1/authorizations'
+    pathname === '/api/v1/authorizations' ||
+    pathname === '/api/v1/billing-entries' ||
+    pathname === '/api/v1/client-billing' ||
+    pathname === '/api/v1/invoices'
   );
 }
 
