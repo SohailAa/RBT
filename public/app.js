@@ -2190,7 +2190,7 @@ const GOAL_STATUS_META = {
 const fmtT = (s) => s ? new Date(s.length === 16 ? s : s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const getInitials = (n) => (n || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'EBA';
 
-const EBA_CLIENT_BUILD = '20261228_06';
+const EBA_CLIENT_BUILD = '20261229_01';
 const FIREBASE_VAULT_STORAGE_KEY = 'eba_firebase_cloud_vault_v1';
 let knownSidebarClients = [];
 
@@ -2717,6 +2717,7 @@ const NAV_ICONS = {
   notes: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
   supervision: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>`,
   team: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16.5a3.5 3.5 0 0 1 7 0"/><line x1="14.5" y1="9.5" x2="18.5" y2="9.5"/><line x1="14.5" y1="13.5" x2="18.5" y2="13.5"/></svg>`,
+  billing: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/></svg>`,
   facility: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg>`,
   presentation: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`
 };
@@ -2725,6 +2726,7 @@ function getDefaultRouteForRole(role) {
   if (role === 'PARENT') return 'clients';
   if (role === 'SUPER_ADMIN') return 'licensing';
   if (role === 'RBT') return 'schedule';
+  if (role === 'BILLER') return 'billing';
   return 'dashboard';
 }
 
@@ -2733,6 +2735,7 @@ const NAV = {
     ['licensing', NAV_ICONS.supervision, 'HIPAA Security & Clinics HQ', 'Pilot Clinics, MFA & Audits'],
     ['leads', NAV_ICONS.clients, 'Inbound Pilot CRM', 'Clinic Demos & Pilots'],
     ['dashboard', NAV_ICONS.dashboard, 'Flagship KPI Dashboard', 'Platform Clinical Overview'],
+    ['billing', NAV_ICONS.billing, 'Billing & RCM', '837P Claims, 835 ERA & Auths'],
     ['clients', NAV_ICONS.clients, 'Clients Directory', 'Multi-Tenant Records'],
     ['team', NAV_ICONS.team, 'Clinical Team', 'Staff Profiles & Credentials'],
     ['facility', NAV_ICONS.presentation, 'Clinic & Gym Model', '36-Month Financial Pro-Forma'],
@@ -2740,6 +2743,7 @@ const NAV = {
   ],
   OWNER: [
     ['dashboard', NAV_ICONS.dashboard, 'KPI Dashboard', 'Business Performance & Revenue'],
+    ['billing', NAV_ICONS.billing, 'Billing & RCM', '837P Claims, 835 ERA & Auths'],
     ['licensing', NAV_ICONS.supervision, 'HIPAA Security, BAA & Team', '2FA, Invites, Sessions & Audit'],
     ['clients', NAV_ICONS.clients, 'Clients', 'Profiles, 360 Records & Snapshots'],
     ['team', NAV_ICONS.team, 'Clinical Team', 'Staff Profiles & Credentials'],
@@ -2755,6 +2759,7 @@ const NAV = {
     ['assessments', NAV_ICONS.assessments, 'ABA Assessment Center', 'Report Templates & Smart Planner'],
     ['schedule', NAV_ICONS.schedule, 'Schedule', 'Appointments & Live Sessions'],
     ['notes', NAV_ICONS.notes, 'Session Notes', 'Review & Co-Sign Notes'],
+    ['billing', NAV_ICONS.billing, 'Authorizations & Holds', 'Clinical Billing Readiness'],
     ['supervision', NAV_ICONS.supervision, 'Supervision', 'BACB 5% Tracking']
   ],
   RBT: [
@@ -2768,12 +2773,18 @@ const NAV = {
   ],
   ADMIN: [
     ['dashboard', NAV_ICONS.dashboard, 'KPI Dashboard', 'Missing Notes, Sessions & Billing'],
+    ['billing', NAV_ICONS.billing, 'Billing & RCM', '837P Claims, 835 ERA & Auths'],
     ['team', NAV_ICONS.team, 'Clinical Team', 'Staff Profiles & Compliance'],
     ['notes', NAV_ICONS.notes, 'Notes & Billing', 'Missing Notes & Ready Claims'],
     ['schedule', NAV_ICONS.schedule, 'Schedule', 'Appointments & Attendance'],
     ['clients', NAV_ICONS.clients, 'Clients', 'Profiles & Insurance Auths'],
     ['assessments', NAV_ICONS.assessments, 'ABA Assessment Center', 'Report Templates & Progress Packets'],
     ['supervision', NAV_ICONS.supervision, 'Supervision', 'BACB 5% Compliance']
+  ],
+  BILLER: [
+    ['billing', NAV_ICONS.billing, 'Billing & RCM', '837P Claims, 835 ERA & Auths'],
+    ['notes', NAV_ICONS.notes, 'Session Notes', 'Signed Clinical Documentation'],
+    ['clients', NAV_ICONS.clients, 'Clients', 'Insurance & Authorizations']
   ],
   PARENT: [
     ['clients', NAV_ICONS.clients, 'My Child Portal', 'Goals & Social Stories']
@@ -22377,10 +22388,27 @@ async function render() {
     try { window.history.replaceState({}, '', '#schedule'); } catch {}
   }
   const [parsedRoute, id] = (rawHash || defaultRoute).split('/');
-  const route = (me.role === 'RBT' && ['licensing', 'leads', 'facility'].includes(parsedRoute)) ? 'schedule' : parsedRoute;
+  const route = (me.role === 'RBT' && ['licensing', 'leads', 'facility', 'billing'].includes(parsedRoute)) ? 'schedule' : parsedRoute;
+  window.__ebaRcmApi = async (m, u, b, extraHeaders = {}) => {
+    if (extraHeaders && Object.keys(extraHeaders).length) {
+      const opts = {
+        method: m,
+        headers: { 'Content-Type': 'application/json', 'X-EBA-Build': EBA_CLIENT_BUILD, ...extraHeaders }
+      };
+      if (b !== undefined) opts.body = JSON.stringify(b);
+      const r = await fetch(u, opts);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+      return j;
+    }
+    return api(m, u, b);
+  };
+  window.__ebaRcmRender = () => render();
+  window.__ebaRcmToast = (msg) => { try { calShowScheduleToast(msg); } catch {} };
   try {
     let html;
     if (route === 'dashboard') html = await dashboardView();
+    else if (route === 'billing') html = (window.RcmUI && window.RcmUI.renderBillingView) ? await window.RcmUI.renderBillingView() : '<div class="card">Billing module unavailable.</div>';
     else if (route === 'clients') html = await clientsView();
     else if (route === 'client') html = await clientView(id);
     else if (route === 'team') html = await teamView(id);

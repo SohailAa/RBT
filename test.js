@@ -4080,6 +4080,184 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
        'Clinical Staff Profiles, Team Member Onboarding, KPI Profile Sync, Client Assignments, Credential Compliance, 6-Point Compatibility & RBAC: Verified');
   }
 
+  // Test Q: Multi-Payer ABA Billing & Revenue Cycle Management (RCM 1.0 - Milestone 1 End-to-End)
+  {
+    const oRcm = await login('owner@eba.test');
+    const aRcm = await login('admin@eba.test');
+
+    // 1. Financial Permission Separation (RBAC)
+    const rbtBlockedOv = await r('GET', '/api/v1/rcm/overview');
+    const parBlockedOv = await p('GET', '/api/v1/rcm/overview');
+    const bcbaReadOv = await b('GET', '/api/v1/rcm/overview');
+    const bcbaBlockedFin = await b('POST', '/api/v1/payers', { name: 'Blocked By Clinical Role' });
+    const ownerOv = await oRcm('GET', '/api/v1/rcm/overview');
+    const payersList = (ownerOv.j && ownerOv.j.payersBundle && ownerOv.j.payersBundle.payers) || [];
+    const aetna = payersList.find((x) => /Aetna/i.test(x.name));
+    const alameda = payersList.find((x) => /Alameda Alliance/i.test(x.name));
+    const kaiser = payersList.find((x) => /Kaiser/i.test(x.name));
+
+    // 2. Non-overlapping active fee schedule enforcement & draft->approve versioned rule lifecycle
+    const aetnaContractId = aetna && aetna.contracts && aetna.contracts[0] && aetna.contracts[0].id;
+    const dupFeeRes = aetnaContractId ? await oRcm('POST', '/api/v1/fee-schedules', {
+      contract_id: aetnaContractId,
+      cpt_code: '97153',
+      provider_type: 'RBT',
+      place_of_service: '*',
+      rate: 22.00,
+      effective_from: '2026-06-01',
+      effective_to: '2027-06-01'
+    }) : { s: 0 };
+    const draftRuleRes = aetna ? await oRcm('POST', '/api/v1/payer-rules', {
+      payer_id: aetna.id,
+      category: 'units',
+      service_code: '97154',
+      conditions: { max_units_per_session: 12 },
+      severity: 'blocking',
+      source_reference: ''
+    }) : { s: 0 };
+    const approveNoSrc = draftRuleRes.j && draftRuleRes.j.id
+      ? await oRcm('POST', `/api/v1/payer-rules/${draftRuleRes.j.id}/approve`, {})
+      : { s: 0 };
+    const approveWithSrc = draftRuleRes.j && draftRuleRes.j.id
+      ? await oRcm('POST', `/api/v1/payer-rules/${draftRuleRes.j.id}/approve`, { source_reference: 'Aetna Group ABA Guide Sec 4.2' })
+      : { s: 0 };
+
+    // 3. Patient Insurance encryption + 270/271 Eligibility Check
+    const insListRes = await oRcm('GET', '/api/v1/patient-insurance');
+    const firstIns = (insListRes.j || [])[0];
+    const eligRes = firstIns ? await oRcm('POST', '/api/v1/eligibility/check', {
+      client_id: firstIns.client_id,
+      patient_insurance_id: firstIns.id,
+      adapter: 'office_ally_sandbox'
+    }) : { s: 0 };
+
+    // 4. Transactional Authorization Ledger (Zero negative available units)
+    const authsRes = await oRcm('GET', '/api/v1/authorizations');
+    const targetAuth = (authsRes.j || []).find((a) => firstIns && Number(a.client_id) === Number(firstIns.client_id)) || (authsRes.j || [])[0];
+    const targetAuthLine = targetAuth && (targetAuth.lines || []).find((l) => l.cpt_code === '97153');
+    const initAvail = targetAuthLine ? Number(targetAuthLine.available_units) : 0;
+    const negGuardRes = (targetAuth && targetAuthLine) ? await oRcm('POST', `/api/v1/authorizations/${targetAuth.id}/ledger`, {
+      authorization_line_id: targetAuthLine.id,
+      event_type: 'reserve',
+      units: initAvail + 50,
+      reason: 'Overflow test'
+    }) : { s: 0 };
+
+    // 5. Hard-restriction blocking hold test (unsigned clinical session cannot be bypassed)
+    const clientsQ = (ownerOv.j && ownerOv.j.clients) || [];
+    const targetClientQ = (firstIns && clientsQ.find((c) => Number(c.id) === Number(firstIns.client_id))) || clientsQ[0];
+    const providersQ = (ownerOv.j && ownerOv.j.providers) || [];
+    const rbtUserQ = providersQ.find((x) => x.role === 'RBT') || providersQ[0];
+
+    // Start & end an unsigned session for Client Q via appointment -> start -> end
+    const apptUns = await b('POST', '/api/appointments', {
+      client_id: targetClientQ.id, user_id: rbtUserQ.id, start: '2026-12-28T09:00', end: '2026-12-28T11:00', setting: 'Clinic', force_book: true
+    });
+    const unsStart = apptUns.j && apptUns.j.id ? await r('POST', `/api/appointments/${apptUns.j.id}/start`) : { s: 0, j: {} };
+    const unsEnd = unsStart.j && unsStart.j.id ? await b('POST', `/api/sessions/${unsStart.j.id}/end`, { attendance_status: 'Completed', minutes_override: 120 }) : { s: 0 };
+    const billUnsigned = unsStart.j && unsStart.j.id ? await oRcm('POST', `/api/v1/sessions/${unsStart.j.id}/bill`, { duration_minutes: 120, cpt_code: '97153', place_of_service: '11' }) : { s: 0 };
+    const sigHold = billUnsigned.j && Array.isArray(billUnsigned.j.holds) ? billUnsigned.j.holds.find((h) => h.reason_code === 'NOTE_SIGNATURE_REQUIRED') : null;
+    const bypassBlocked = sigHold ? await oRcm('POST', `/api/v1/billing/holds/${sigHold.id}/resolve`, { action: 'override' }) : { s: 0 };
+
+    // 6. Milestone 1 End-to-End Insurance Cycle: Signed Session -> Bill -> Duplicate Guard -> 837P Claim -> Idempotent Submit -> 999/277CA -> 835 ERA -> Reversal -> Denial -> Unmatched -> Corrected -> Void
+    const apptSig = await b('POST', '/api/appointments', {
+      client_id: targetClientQ.id, user_id: rbtUserQ.id, start: '2026-12-29T13:00', end: '2026-12-29T15:00', setting: 'Clinic', force_book: true
+    });
+    const sStart = apptSig.j && apptSig.j.id ? await r('POST', `/api/appointments/${apptSig.j.id}/start`) : { s: 0, j: {} };
+    if (sStart.j && sStart.j.id) {
+      await b('POST', `/api/sessions/${sStart.j.id}/end`, { attendance_status: 'Completed', minutes_override: 120 });
+      const nGen = await r('POST', `/api/sessions/${sStart.j.id}/note/generate`, {});
+      await r('POST', `/api/sessions/${sStart.j.id}/note/submit`, { note: (nGen.j && nGen.j.note) || 'Completed ABA clinical session.' });
+      await b('POST', `/api/sessions/${sStart.j.id}/note/sign`, {});
+    }
+    const billedOk = sStart.j && sStart.j.id
+      ? await aRcm('POST', `/api/v1/sessions/${sStart.j.id}/bill`, { duration_minutes: 120, cpt_code: '97153', place_of_service: '11' })
+      : { s: 0 };
+    const dupBillHold = sStart.j && sStart.j.id
+      ? await aRcm('POST', `/api/v1/sessions/${sStart.j.id}/bill`, { duration_minutes: 120, cpt_code: '97153', place_of_service: '11' })
+      : { s: 0 };
+
+    const balAfterRes = targetAuth ? await oRcm('GET', `/api/v1/authorizations/${targetAuth.id}/balance`) : { s: 0 };
+    const lineAfterRes = balAfterRes.j && (balAfterRes.j.lines || []).find((l) => l.cpt_code === '97153');
+
+    const claimCreate = billedOk.j && billedOk.j.billing_record_id
+      ? await aRcm('POST', '/api/v1/claims', { billing_line_ids: [billedOk.j.billing_record_id], clearinghouse_adapter: 'office_ally_sandbox' })
+      : { s: 0 };
+    const claimId = claimCreate.j && claimCreate.j.id;
+    const claimEdi = claimId ? await aRcm('GET', `/api/v1/claims/${claimId}/edi`) : { s: 0 };
+
+    const idempKey = `test-idemp-${Date.now()}`;
+    const sub1 = claimId ? await aRcm('POST', `/api/v1/claims/${claimId}/submit`, { clearinghouse_connection_id: 'office_ally_sandbox', idempotency_key: idempKey }) : { s: 0 };
+    const subReplay = claimId ? await aRcm('POST', `/api/v1/claims/${claimId}/submit`, { clearinghouse_connection_id: 'office_ally_sandbox', idempotency_key: idempKey }) : { s: 0 };
+
+    const ackRes = claimId ? await aRcm('POST', `/api/v1/claims/${claimId}/ack`, { accept: true }) : { s: 0 };
+
+    // 835 ERA Import (Contractual Adj + Patient Resp) + Duplicate SHA-256 rejection + Immutable Payment Reversal
+    const eraAdj = claimId ? await aRcm('POST', '/api/v1/era/import', { sandbox_claim_id: claimId, sandbox_scenario: 'contractual_adj_pr', trace_suffix: '11111' }) : { s: 0 };
+    const eraRowRaw = (await oRcm('GET', '/api/v1/rcm/overview')).j.eras.find((e) => eraAdj.j && e.uuid === eraAdj.j.era_import_id);
+    const eraDupBlocked = eraRowRaw ? await aRcm('POST', '/api/v1/era/import', { raw_835: eraRowRaw.raw_payload }) : { s: 0 };
+    const revPayRes = eraAdj.j && eraAdj.j.payment_id ? await aRcm('POST', `/api/v1/payments/${eraAdj.j.payment_id}/reverse`, { reason: 'Test reversal' }) : { s: 0 };
+
+    // Partial Denial ERA -> Denials Queue + PATCH update
+    const eraDenial = claimId ? await aRcm('POST', '/api/v1/era/import', { sandbox_claim_id: claimId, sandbox_scenario: 'partial_denied', trace_suffix: '22222' }) : { s: 0 };
+    const denId = eraDenial.j && eraDenial.j.denials_created && eraDenial.j.denials_created[0] && eraDenial.j.denials_created[0].id;
+    const denUpdate = denId ? await aRcm('PATCH', `/api/v1/denials/${denId}`, { status: 'appealed', note: 'Submitted prior auth packet' }) : { s: 0 };
+
+    // Unmatched Exception ERA (must route to unmatched_exceptions, never auto-close)
+    const eraUnmatched = claimId ? await aRcm('POST', '/api/v1/era/import', { sandbox_claim_id: claimId, sandbox_scenario: 'unmatched_exception', trace_suffix: '33333' }) : { s: 0 };
+
+    // Corrected (Freq 7) & Void (Freq 8) Claim + Authorization Unit Reversal
+    const corrRes = claimId ? await aRcm('POST', `/api/v1/claims/${claimId}/correct`, {}) : { s: 0 };
+    const corrEdi = corrRes.j && corrRes.j.corrected_claim ? corrRes.j.corrected_claim.edi_payload : '';
+    const voidRes = claimId ? await aRcm('POST', `/api/v1/claims/${claimId}/void`, { reason: 'Test void & auth reversal' }) : { s: 0 };
+    const balAfterVoid = targetAuth ? await oRcm('GET', `/api/v1/authorizations/${targetAuth.id}/balance`) : { s: 0 };
+    const lineAfterVoid = balAfterVoid.j && (balAfterVoid.j.lines || []).find((l) => l.cpt_code === '97153');
+
+    const finRep = await aRcm('GET', '/api/v1/reports/financial');
+    const payerPerf = await aRcm('GET', '/api/v1/reports/payer-performance');
+
+    const mig5Path = path.join(__dirname, 'migrations', '005_rcm_billing_core.sql');
+    const rcmUiJs = fs.readFileSync(path.join(__dirname, 'public', 'rcm-ui.js'), 'utf8');
+    const rcmCss = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
+
+    const qChecks = {
+      rbac_rbt_par: rbtBlockedOv.s === 403 && parBlockedOv.s === 403,
+      rbac_bcba_ro: bcbaReadOv.s === 200 && bcbaReadOv.j.canWriteFinancial === false && bcbaBlockedFin.s === 403,
+      ca_payers: ownerOv.s === 200 && ownerOv.j.canWriteFinancial === true && Boolean(aetna && alameda && kaiser),
+      fee_no_overlap: dupFeeRes.s === 409,
+      rule_lifecycle: draftRuleRes.s === 200 && draftRuleRes.j.status === 'draft' && approveNoSrc.s === 400 && approveWithSrc.s === 200 && approveWithSrc.j.status === 'approved',
+      ins_masked: Boolean(firstIns && String(firstIns.member_id_masked || '').startsWith('••••') && !firstIns.encrypted_member_id),
+      elig_270_271: Boolean(eligRes.s === 200 && eligRes.j.request_270_raw.includes('ST*270*') && eligRes.j.response_271_raw.includes('ST*271*') && Array.isArray(eligRes.j.warnings) && eligRes.j.warnings.some((w) => /NOT proof of ABA/i.test(w))),
+      auth_no_neg: negGuardRes.s === 409,
+      hard_hold_no_bypass: Boolean(billUnsigned.s === 200 && billUnsigned.j.claim_eligible === false && sigHold && bypassBlocked.s === 403),
+      bill_signed_ok: Boolean(billedOk.s === 200 && billedOk.j.claim_eligible === true && billedOk.j.calculated_units === 8 && billedOk.j.charge_amount > 0),
+      dup_guard: Boolean(dupBillHold.s === 200 && dupBillHold.j.claim_eligible === false && dupBillHold.j.holds.some((h) => h.reason_code === 'DUPLICATE_SERVICE_DETECTED')),
+      auth_reserved: Boolean(lineAfterRes && Number(lineAfterRes.reserved_units) >= 8),
+      claim_837p: Boolean(claimCreate.s === 200 && claimId && claimEdi.s === 200 && claimEdi.j.edi_837p.includes('ST*837*') && claimEdi.j.edi_837p.includes('005010X222A1') && claimEdi.j.edi_837p.includes('SV1*HC:97153') && claimEdi.j.edi_837p.includes('REF*G1*')),
+      idemp_submit: Boolean(sub1.s === 200 && sub1.j.idempotent_replay === false && sub1.j.status === 'submitted' && subReplay.s === 200 && subReplay.j.idempotent_replay === true && subReplay.j.submission_id === sub1.j.submission_id),
+      acks_999_277ca: Boolean(ackRes.s === 200 && ackRes.j.claim_status === 'payer_received' && ackRes.j.acknowledgments.length === 2),
+      era_dedupe_rev: Boolean(eraAdj.s === 200 && eraAdj.j.matched_claims.length === 1 && eraDupBlocked.s === 409 && revPayRes.s === 200 && revPayRes.j.reversal_payment_id),
+      denial_queue: Boolean(eraDenial.s === 200 && eraDenial.j.denials_created.length === 1 && denUpdate.s === 200 && denUpdate.j.status === 'appealed'),
+      unmatched_queue: Boolean(eraUnmatched.s === 200 && eraUnmatched.j.unmatched_exceptions.length === 1 && eraUnmatched.j.matched_claims.length === 0),
+      corr_freq7: Boolean(corrRes.s === 200 && corrEdi.includes(':B:7*') && corrEdi.includes('REF*F8*')),
+      void_freq8_auth_rev: Boolean(voidRes.s === 200 && voidRes.j.void_claim.frequency_code === '8' && lineAfterVoid && Number(lineAfterVoid.available_units) === initAvail),
+      reports_ok: Boolean(finRep.s === 200 && payerPerf.s === 200 && Array.isArray(payerPerf.j) && payerPerf.j.length >= 3),
+      assets_ok: Boolean(fs.existsSync(mig5Path) && rcmUiJs.includes('window.RcmUI') && rcmCss.includes('.rcm-tabs'))
+    };
+    const failedKeys = Object.entries(qChecks).filter(([, v]) => !v).map(([k]) => k);
+    if (failedKeys.length) {
+      console.error('TEST Q FAILED KEYS:', failedKeys, {
+        eligWarnings: eligRes.j && eligRes.j.warnings,
+        firstInsMasked: firstIns && firstIns.member_id_masked,
+        lineAfterRes,
+        claimEdiSample: claimEdi.j && String(claimEdi.j.edi_837p || '').slice(0, 400),
+        corrEdiSample: String(corrEdi || '').slice(0, 400)
+      });
+    }
+    ok(failedKeys.length === 0,
+       'Multi-Payer ABA Billing & RCM 1.0 (Milestone 1): RBAC, Payer Rules, Auth Ledger, 837P, Idempotency, 999/277CA, 835 ERA, Reversals, Denials, Void/Correct & Analytics Verified');
+  }
+
   server.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED (Consolidated Clinical Record, Multi-Tenant Isolation, PostgreSQL Adapter & HIPAA Safeguards Verified)');
   process.exit(fails ? 1 : 0);

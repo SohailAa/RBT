@@ -6,6 +6,9 @@ const { createDatabase, MemoryDB } = require('./lib/db');
 const G = require('./lib/generators');
 const FB = require('./lib/firebase');
 const MFA = require('./lib/mfa');
+const { RCM_SQLITE_DDL, ALL_RCM_TABLES } = require('./lib/rcm/schema');
+const { createRcmService } = require('./lib/rcm/service');
+const RCM_TABLE_SET = new Set(ALL_RCM_TABLES);
 
 const PORT = process.env.PORT || 3000;
 const ON_VERCEL = !!process.env.VERCEL;
@@ -102,6 +105,7 @@ CREATE TABLE IF NOT EXISTS reauth_reports(id INTEGER PRIMARY KEY, client_id INTE
 CREATE TABLE IF NOT EXISTS staff_profiles(id INTEGER PRIMARY KEY, user_id INTEGER UNIQUE, clinic_id INTEGER DEFAULT 1, staff_code TEXT DEFAULT '', job_title TEXT DEFAULT '', role_template TEXT DEFAULT 'RBT', phone TEXT DEFAULT '', employment_status TEXT DEFAULT 'Active', employment_type TEXT DEFAULT 'Full-Time', hire_date TEXT DEFAULT '', work_locations TEXT DEFAULT 'Clinic, Home, School', credential_type TEXT DEFAULT 'BACB RBT', issuing_org TEXT DEFAULT 'BACB', cert_number TEXT DEFAULT '', cert_status TEXT DEFAULT 'pending_verification', cert_issue_date TEXT DEFAULT '', cert_expiration_date TEXT DEFAULT '', state_license_number TEXT DEFAULT '', state_license_state TEXT DEFAULT '', state_license_expiration TEXT DEFAULT '', cpr_status TEXT DEFAULT 'pending_verification', cpr_expiration_date TEXT DEFAULT '', background_status TEXT DEFAULT 'pending_verification', background_verified_date TEXT DEFAULT '', competency_status TEXT DEFAULT 'pending_verification', competency_date TEXT DEFAULT '', required_trainings_json TEXT DEFAULT '[]', npi_number TEXT DEFAULT '', payer_enrollment_status TEXT DEFAULT 'not_required', payer_enrollment_effective_date TEXT DEFAULT '', payer_notes TEXT DEFAULT '', supervising_bcba_id INTEGER, primary_service_code TEXT DEFAULT '97153', approved_service_codes TEXT DEFAULT '97153', supervision_requirement_pct INTEGER DEFAULT 5, supervision_requirement_note TEXT DEFAULT 'Configured by agency (5% BACB monthly minimum)', caseload_capacity INTEGER DEFAULT 4, verified_by TEXT DEFAULT '', verified_at TEXT DEFAULT '', verification_note TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS staff_documents(id INTEGER PRIMARY KEY, user_id INTEGER, clinic_id INTEGER DEFAULT 1, doc_type TEXT DEFAULT 'rbt_certification', title TEXT DEFAULT '', file_name TEXT DEFAULT '', mime_type TEXT DEFAULT '', file_data_url TEXT DEFAULT '', version INTEGER DEFAULT 1, status TEXT DEFAULT 'pending_verification', issue_date TEXT DEFAULT '', expiration_date TEXT DEFAULT '', uploaded_by TEXT DEFAULT '', uploaded_at TEXT DEFAULT '', reviewer_name TEXT DEFAULT '', reviewed_at TEXT DEFAULT '', review_note TEXT DEFAULT '');
 `);
+db.exec(RCM_SQLITE_DDL);
 try { db.exec("ALTER TABLE users ADD COLUMN firebase_uid TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE users ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
@@ -1411,6 +1415,10 @@ function stripSuperAdminFromClientSnapshot(snapshot) {
     }
     if (tName === 'reauth_reports') {
       cleanTables.reauth_reports = rows.filter((r) => r && (Number(r.clinic_id) || 1) === 1);
+      return;
+    }
+    if (RCM_TABLE_SET.has(tName)) {
+      cleanTables[tName] = rows.filter((r) => r && (Number(r.clinic_id) || 1) === 1);
       return;
     }
     if (tName === 'staff_profiles') {
@@ -3452,7 +3460,7 @@ function summarizeGoalsByDomain(goalsList = []) {
   }));
 }
 
-const EBA_SERVER_BUILD = '20261228_06';
+const EBA_SERVER_BUILD = '20261229_01';
 const MAX_ACTIVE_SESSION_BANNER_AGE_MS = 18 * 60 * 60 * 1000;
 
 function listOpenSessionsForUser(u) {
@@ -12174,7 +12182,7 @@ route('POST', '/api/staff', (u, b) => {
   const isBcaba = rawRole === 'BCaBA' || upperRole === 'BCABA' || String(b.role_template || '') === 'BCaBA';
   const role = upperRole === 'OWNER'
     ? 'OWNER'
-    : (isBcaba ? 'BCBA' : (['BCBA', 'RBT', 'ADMIN'].includes(upperRole) ? upperRole : 'RBT'));
+    : (isBcaba ? 'BCBA' : (['BCBA', 'RBT', 'ADMIN', 'BILLER'].includes(upperRole) ? upperRole : 'RBT'));
   const roleTemplate = isBcaba
     ? 'BCaBA'
     : (['RBT', 'BCBA', 'BCaBA', 'ADMIN'].includes(b.role_template)
@@ -13303,6 +13311,200 @@ route('GET', '/api/notes', (u) => {
   });
 });
 
+// ---------- Multi-Payer ABA Revenue Cycle Management (RCM 1.0 - Milestone 1 /api/v1/*) ----------
+// Keeps clinical permissions (RBT/BCBA) strictly separated from financial billing permissions (OWNER/ADMIN/BILLER).
+const rcm = createRcmService({
+  all,
+  get,
+  run,
+  bad,
+  getUserClinicId,
+  logAudit,
+  encSecret: MFA_ENC_KEY,
+  eventSigningSecret: SECRET,
+  isDemoMode: () => DEMO_MODE,
+  isProductionMode: () => PRODUCTION_MODE
+});
+
+const needRcmRead = (u) => need(u, 'OWNER', 'ADMIN', 'BILLER', 'BCBA');
+const needRcmFinance = (u) => need(u, 'OWNER', 'ADMIN', 'BILLER');
+
+route('GET', '/api/v1/rcm/overview', (u) => {
+  needRcmRead(u);
+  return rcm.getWorkbenchOverview(u);
+});
+
+// Payers, Plans, Contracts, Fee Schedules & Versioned Rules
+route('GET', '/api/v1/payers', (u) => {
+  needRcmRead(u);
+  return rcm.listPayers(u);
+});
+route('POST', '/api/v1/payers', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createPayer(u, b);
+});
+route('GET', '/api/v1/payer-plans', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listPlans(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/payer-plans', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createPlan(u, b);
+});
+route('GET', '/api/v1/payer-contracts', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listContracts(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/payer-contracts', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createContract(u, b);
+});
+route('GET', '/api/v1/fee-schedules', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listFeeSchedules(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/fee-schedules', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createFeeSchedule(u, b);
+});
+route('GET', '/api/v1/payer-rules', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listPayerRules(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/payer-rules', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createPayerRule(u, b);
+});
+route('POST', '/api/v1/payer-rules/:id/approve', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.approvePayerRule(u, p.id, b);
+});
+
+// Patient Insurance History & 270/271 Eligibility
+route('GET', '/api/v1/patient-insurance', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listPatientInsurance(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/patient-insurance', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createPatientInsurance(u, b);
+});
+route('POST', '/api/v1/eligibility/check', (u, b) => {
+  needRcmFinance(u);
+  return rcm.runEligibility(u, b);
+});
+
+// Authorizations & Transactional Unit Ledger
+route('GET', '/api/v1/authorizations', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listAuthorizations(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/authorizations', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createAuthorization(u, b);
+});
+route('GET', '/api/v1/authorizations/:id/balance', (u, _b, p) => {
+  needRcmRead(u);
+  return rcm.getAuthorizationBalance(u, p.id);
+});
+route('POST', '/api/v1/authorizations/:id/ledger', (u, b, p) => {
+  needRcmFinance(u);
+  const clinicId = getUserClinicId(u);
+  const auth = rcm.getAuthorizationBalance(u, p.id);
+  return rcm.recordAuthLedgerEvent(u, clinicId, {
+    authorization_id: auth.id,
+    authorization_line_id: b && b.authorization_line_id,
+    event_type: b && b.event_type,
+    units: b && b.units,
+    reason: b && b.reason
+  });
+});
+
+// Session-to-Claim, Billing Validation & Structured Holds Queue
+route('POST', '/api/v1/sessions/:id/bill', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.billSession(u, p.id, b);
+});
+route('POST', '/api/v1/billing/validate', (u, b) => {
+  needRcmRead(u);
+  return rcm.validateBillingPayload(u, b);
+});
+route('GET', '/api/v1/billing/holds', (u, _b, _p, ctx) => {
+  needRcmRead(u);
+  return rcm.listBillingHolds(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/billing/holds/:id/resolve', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.resolveBillingHold(u, p.id, b);
+});
+
+// Claims Lifecycle, X12 837P, Idempotent Submission, 999/277CA Acks, Void & Correct
+route('GET', '/api/v1/claims', (u, _b, _p, ctx) => {
+  needRcmFinance(u);
+  return rcm.listClaims(u, (ctx && ctx.query) || {});
+});
+route('POST', '/api/v1/claims', (u, b) => {
+  needRcmFinance(u);
+  return rcm.createClaim(u, b);
+});
+route('GET', '/api/v1/claims/:id/status', (u, _b, p) => {
+  needRcmFinance(u);
+  return rcm.findClaimById(u, p.id);
+});
+route('GET', '/api/v1/claims/:id/edi', (u, _b, p) => {
+  needRcmFinance(u);
+  const clm = rcm.findClaimById(u, p.id);
+  return { claim_id: clm.uuid, control_number: clm.control_number, frequency_code: clm.frequency_code, edi_837p: clm.edi_payload };
+});
+route('POST', '/api/v1/claims/:id/submit', (u, b, p, ctx) => {
+  needRcmFinance(u);
+  return rcm.submitClaim(u, p.id, b, (ctx && ctx.headers) || {});
+});
+route('POST', '/api/v1/claims/:id/ack', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.processSandboxAcknowledgments(u, p.id, b);
+});
+route('POST', '/api/v1/claims/:id/void', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.voidClaim(u, p.id, b);
+});
+route('POST', '/api/v1/claims/:id/correct', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.correctClaim(u, p.id, b);
+});
+
+// X12 835 ERA Import, Immutable Payment Posting & Reversals
+route('POST', '/api/v1/era/import', (u, b) => {
+  needRcmFinance(u);
+  return rcm.importEra835(u, b);
+});
+route('POST', '/api/v1/payments/post', (u, b, _p, ctx) => {
+  needRcmFinance(u);
+  return rcm.postManualPayment(u, b, (ctx && ctx.headers) || {});
+});
+route('POST', '/api/v1/payments/:id/reverse', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.reversePayment(u, p.id, b);
+});
+
+// Denials Work Queue & Financial / Payer Performance Analytics
+route('GET', '/api/v1/denials', (u, _b, _p, ctx) => {
+  needRcmFinance(u);
+  return rcm.listDenials(u, (ctx && ctx.query) || {});
+});
+route('PATCH', '/api/v1/denials/:id', (u, b, p) => {
+  needRcmFinance(u);
+  return rcm.updateDenial(u, p.id, b);
+});
+route('GET', '/api/v1/reports/financial', (u) => {
+  needRcmFinance(u);
+  return rcm.getFinancialReport(u);
+});
+route('GET', '/api/v1/reports/payer-performance', (u) => {
+  needRcmFinance(u);
+  return rcm.getPayerPerformance(u);
+});
+
 // ---------- parent story page (HIPAA hardened: expiring link + optional PIN + noindex + no-referrer) ----------
 function storyPage(token, providedPin = '') {
   const s = get('SELECT * FROM stories WHERE token=? AND status=\'shared\'', token);
@@ -13843,7 +14045,11 @@ function isPhiReadAuditPath(pathname) {
     pathname === '/api/schedule/bundle' ||
     /^\/api\/appointments\/\d+\/details$/.test(pathname) ||
     pathname === '/api/supervision' ||
-    pathname === '/api/schedule/drive-time'
+    pathname === '/api/schedule/drive-time' ||
+    pathname === '/api/v1/rcm/overview' ||
+    pathname === '/api/v1/claims' ||
+    pathname === '/api/v1/patient-insurance' ||
+    pathname === '/api/v1/authorizations'
   );
 }
 
