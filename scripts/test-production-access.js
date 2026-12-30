@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 const { generateTotp } = require('../lib/mfa');
 
@@ -17,10 +18,15 @@ async function main() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const password = 'Synthetic!Clinic2026';
-  async function api(method, path, { body, cookie, status = 200 } = {}) {
+  async function api(method, path, { body, cookie, token, key, status = 200 } = {}) {
     const response = await fetch(base + path, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(cookie ? { cookie } : {}),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(key ? { 'Idempotency-Key': key } : {})
+      },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
     const json = await response.json();
@@ -117,6 +123,64 @@ async function main() {
     await post(`${storyPath}/share`, {}, bcba.cookie);
     await pool.query('UPDATE stories SET expires_at=$1 WHERE id=$2', ['2000-01-01T00:00:00.000Z', draft.json.id]);
     assert.deepEqual((await get(clientPath, otherCaregiver.cookie)).json.stories, []);
+
+    if (process.env.EBA_ENABLE_NATIVE === '1') {
+      const email = 'synthetic-rbt@eba.test';
+      const invited = await invite('RBT', email);
+      const signedIn = await enroll(invited.cookie);
+      const identity = (await get('/api/v1/me', signedIn.cookie)).json;
+      const clientId = created.json.id;
+      await pool.query('INSERT INTO assignments(client_id,user_id) VALUES($1,$2)', [clientId, identity.id]);
+      const goal = (await pool.query('INSERT INTO goals(client_id,title) VALUES($1,$2) RETURNING id', [clientId, 'Synthetic trial target'])).rows[0];
+      const day = new Date().toISOString().slice(0, 10);
+      const appointment = (await pool.query('INSERT INTO appointments(client_id,user_id,start,"end") VALUES($1,$2,$3,$4) RETURNING id',
+        [clientId, identity.id, day + 'T13:00', day + 'T14:00'])).rows[0];
+      const native = await post('/api/v1/native/login', { email, password });
+      assert.equal(native.cookie, '');
+      assert.equal(native.json.mfa_required, true);
+      await post('/api/auth/mfa/verify', { mfa_challenge: native.json.mfa_challenge, code: signedIn.recovery[0] }, null, 401);
+      const verified = await post('/api/v1/native/mfa', { mfa_challenge: native.json.mfa_challenge, code: signedIn.recovery[0] });
+      assert.equal(verified.cookie, '');
+      const token = verified.json.access_token;
+      const readField = (path, status) => api('GET', path, { token, status });
+      assert.equal((await readField('/api/v1/me')).json.id, identity.id);
+      assert.equal((await readField('/api/v1/clients')).json.items.length, 1);
+      const schedule = (await readField('/api/v1/appointments?start=' + day + '&end=' + day)).json.items;
+      assert.ok(schedule.some(item => item.id === Number(appointment.id)));
+      await readField('/api/clients', 401);
+      const mutate = (path, body, key = randomUUID(), status = 200) => api('POST', path, { body, token, key, status });
+      const started = await mutate('/api/v1/appointments/' + appointment.id + '/start', {});
+      const sid = started.json.session_id;
+      const sessionPath = '/api/v1/sessions/' + sid;
+      assert.ok((await readField('/api/v1/sessions/active')).json.items.some(item => item.id === sid));
+      assert.equal((await readField(sessionPath)).json.client.id, clientId);
+      const requestKey = randomUUID();
+      const trialBody = { goal_id: Number(goal.id), level: 'I' };
+      const [firstTrial, sameTrial] = await Promise.all([
+        mutate(sessionPath + '/trials', trialBody, requestKey),
+        mutate(sessionPath + '/trials', trialBody, requestKey)
+      ]);
+      assert.equal(firstTrial.json.id, sameTrial.json.id);
+      await mutate(sessionPath + '/trials', { ...trialBody, level: 'V' }, requestKey, 409);
+      await mutate(sessionPath + '/undo', { target_table: 'trials', target_id: firstTrial.json.id });
+      await mutate(sessionPath + '/pause', { action: 'start' });
+      assert.equal((await readField(sessionPath)).json.paused, true);
+      await mutate(sessionPath + '/pause', { action: 'end' });
+      const abcKey = randomUUID();
+      const abcBody = { antecedent: 'Synthetic cue', behavior: 'Synthetic observation', consequence: 'Synthetic response', perceived_function: 'Escape' };
+      const abc = await mutate(sessionPath + '/abc', abcBody, abcKey);
+      await mutate(sessionPath + '/end', {});
+      assert.ok((await readField(sessionPath)).json.end);
+      assert.deepEqual((await readField('/api/v1/sessions/active')).json.items, []);
+      assert.equal((await mutate(sessionPath + '/abc', abcBody, abcKey)).json.id, abc.json.id);
+      await mutate(sessionPath + '/abc', abcBody, randomUUID(), 409);
+      const originalRefresh = verified.json.refresh_token;
+      const refreshed = await post('/api/v1/native/refresh', { refresh_token: originalRefresh });
+      await readField('/api/v1/me', 401);
+      await post('/api/v1/native/refresh', { refresh_token: originalRefresh }, null, 401);
+      await api('GET', '/api/v1/me', { token: refreshed.json.access_token, status: 401 });
+      console.log('Native MFA, device token replay, field workflow, and retry tests passed.');
+    }
 
     await get('/api/notes', bcba.cookie);
     const audit = await pool.query("SELECT action, details FROM audit_logs WHERE clinic_id=$1", [clinic]);

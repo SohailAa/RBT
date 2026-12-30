@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "EBA Field",
+    "slug": "eba-field",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.effectivebehavioralapproach.field" },
+    "android": { "package": "com.effectivebehavioralapproach.field", "allowBackup": false },
+    "plugins": ["expo-secure-store"]
+  }
+}

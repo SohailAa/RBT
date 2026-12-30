@@ -5,6 +5,7 @@ const { createDatabase, MemoryDB } = require('./lib/db');
 const G = require('./lib/generators');
 const FB = require('./lib/firebase');
 const MFA = require('./lib/mfa');
+const { createNativeSessions } = require('./lib/native-sessions');
 const { securityHeaders } = require('./lib/http-headers');
 const { RCM_SQLITE_DDL, ALL_RCM_TABLES } = require('./lib/rcm/schema');
 const { createRcmService } = require('./lib/rcm/service');
@@ -53,6 +54,7 @@ const ALLOW_NON_PG_PROD_TEST = process.env.NODE_ENV === 'test' && process.env.EB
 const dbPath = process.env.EBA_DB_PATH || path.join(__dirname, 'eba.db');
 const db = createDatabase(dbPath, { requirePostgres: PRODUCTION_MODE && !ALLOW_NON_PG_PROD_TEST });
 const DB_ENGINE = db.engine || (ON_VERCEL ? 'memory' : 'sqlite');
+const NATIVE_ENABLED = DB_ENGINE === 'postgres' && process.env.EBA_ENABLE_NATIVE === '1';
 const ALLOW_CLIENT_VAULT = !PRODUCTION_MODE && DB_ENGINE !== 'postgres';
 // Stateless serverless session carryover: on ephemeral Vercel MemoryDB (non-production), carry server-HMAC-signed
 // HttpOnly session metadata (`ebs`) so active users never get randomly logged out across warm/cold serverless instances.
@@ -502,27 +504,27 @@ function pruneConsumedMfaChallenges() {
     if (exp < now) consumedMfaChallenges.delete(k);
   }
 }
-const makeMfaChallengeToken = (uid) => {
+const makeMfaChallengeToken = (uid, purpose = 'mfa') => {
   const cid = crypto.randomBytes(8).toString('hex');
   const exp = Date.now() + 5 * 60000;
-  const p = `mfa.${uid}.${exp}.${cid}`;
+  const p = `${purpose}.${uid}.${exp}.${cid}`;
   return `${p}.${sign(p)}`;
 };
-const parseMfaChallengeToken = (tok) => {
+const parseMfaChallengeToken = (tok, purpose) => {
   const parts = String(tok || '').split('.');
-  if (parts.length !== 5 || parts[0] !== 'mfa') return null;
+  if (parts.length !== 5 || parts[0] !== purpose) return null;
   const [, uid, exp, cid, sig] = parts;
   if (!uid || !exp || !cid || !sig) return null;
-  if (!MFA.timingSafeEqualStr(sign(`mfa.${uid}.${exp}.${cid}`), sig) || Date.now() > +exp) return null;
+  if (!MFA.timingSafeEqualStr(sign(`${purpose}.${uid}.${exp}.${cid}`), sig) || Date.now() > +exp) return null;
   if (DB_ENGINE === 'postgres' ? get('SELECT cid FROM mfa_consumed_challenges WHERE cid=?', cid) : consumedMfaChallenges.has(cid)) return null;
   return { uid: +uid, exp: +exp, cid };
 };
-const readMfaChallengeToken = (tok) => {
-  const parsed = parseMfaChallengeToken(tok);
+const readMfaChallengeToken = (tok, purpose) => {
+  const parsed = parseMfaChallengeToken(tok, purpose);
   return parsed ? parsed.uid : null;
 };
-const consumeMfaChallengeToken = (tok) => {
-  const parsed = parseMfaChallengeToken(tok);
+const consumeMfaChallengeToken = (tok, purpose) => {
+  const parsed = parseMfaChallengeToken(tok, purpose);
   if (!parsed) return false;
   if (DB_ENGINE === 'postgres') {
     return Boolean(get(
@@ -3629,7 +3631,7 @@ function startMfaEnrollment(row, ctx) {
   return { id: row.id, email: row.email, role: row.role, mfa_enrollment_required: true };
 }
 
-route('POST', '/api/login', async (u, b, p, ctx) => {
+async function passwordLogin(u, b, p, ctx) {
   const emailClean = String(b.email || '').trim().toLowerCase();
   const password = String(b.password || '');
   if (PRODUCTION_MODE) checkRateLimit(`login-ip:${ctx.ip}`, 60, 60000);
@@ -3759,6 +3761,12 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
   }
 
   const mfaEnabled = Number(row.mfa_enabled) === 1 && Boolean(row.mfa_secret);
+  if (ctx.nativeLogin) {
+    requireFieldClinician(row);
+    if (!mfaEnabled) bad(403, 'Set up staff MFA on the clinical website before signing in here.', 'MFA_ENROLLMENT_REQUIRED');
+    checkNativeClinic(row);
+    return { mfa_required: true, mfa_challenge: makeMfaChallengeToken(row.id, 'native-mfa') };
+  }
   if (requiresStaffMfa(row) && !mfaEnabled) {
     logAudit(row, { entity_type: 'auth', entity_id: row.id, action: 'MFA_ENROLLMENT_REQUIRED', required: true });
     return startMfaEnrollment(row, ctx);
@@ -3808,12 +3816,14 @@ route('POST', '/api/login', async (u, b, p, ctx) => {
     active_sessions: listOpenSessionsForUser(row),
     firebase: FB.getFirebaseStatus(db)
   };
-}, { public: true });
+}
+route('POST', '/api/login', passwordLogin, { public: true });
 
-route('POST', '/api/auth/mfa/verify', (u, b, _p, ctx) => {
+function completeMfaLogin(u, b, _p, ctx) {
   const challenge = String((b && b.mfa_challenge) || '').trim();
   const code = String((b && b.code) || '').trim();
-  const uid = readMfaChallengeToken(challenge);
+  const purpose = ctx.nativeLogin ? 'native-mfa' : 'mfa';
+  const uid = readMfaChallengeToken(challenge, purpose);
   if (!uid) bad(401, 'MFA challenge expired or invalid. Please sign in again.');
   checkRateLimit(`mfa:${uid}`, 10, 60000);
   const row = get('SELECT * FROM users WHERE id=?', uid);
@@ -3822,12 +3832,20 @@ route('POST', '/api/auth/mfa/verify', (u, b, _p, ctx) => {
     bad(403, 'This account has been deactivated by your clinic administrator.');
   }
 
+  if (ctx.nativeLogin) {
+    requireFieldClinician(row);
+    checkNativeClinic(row);
+  }
   const factor = verifyLoginFactor(row, code);
-  if (!factor || !consumeMfaChallengeToken(challenge)) {
+  if (!factor || !consumeMfaChallengeToken(challenge, purpose)) {
     logAudit(row, { entity_type: 'auth', entity_id: row.id, action: 'MFA_FAILED', outcome: 'DENIED', ip_address: ctx.ip, user_agent: ctx.userAgent });
     bad(401, 'Invalid or already used authenticator or recovery code.');
   }
   const usedRecovery = factor === 'recovery code';
+  if (ctx.nativeLogin) {
+    logAudit(row, { entity_type: 'auth', action: 'NATIVE_MFA_LOGIN', required: true, ip_address: ctx.ip, user_agent: ctx.userAgent });
+    return deviceSessions.issue(parseTokenParts(makeToken(row.id, ctx, { mfaVerified: true })).jti);
+  }
   const tok = makeToken(row.id, ctx, { mfaVerified: true });
   ctx.setCookie = buildAuthCookies(tok, null, ctx);
   const userClinicId = getUserClinicId(row);
@@ -3849,7 +3867,8 @@ route('POST', '/api/auth/mfa/verify', (u, b, _p, ctx) => {
     used_recovery_code: usedRecovery,
     active_sessions: listOpenSessionsForUser(row)
   };
-}, { public: true });
+}
+route('POST', '/api/auth/mfa/verify', completeMfaLogin, { public: true });
 
 route('GET', '/api/auth/mfa/status', (u) => {
   const row = get('SELECT id,role,mfa_enabled,mfa_recovery_hashes FROM users WHERE id=?', u.id);
@@ -4513,6 +4532,58 @@ route('GET', '/api/me', (u, _b, _p, ctx) => {
     firebase: FB.getFirebaseStatus(db)
   };
 });
+
+function rejectNativeSession() {
+  bad(401, 'Your device session expired. Sign in again.', 'NATIVE_SIGN_IN_REQUIRED');
+}
+
+function requireNativeAccess(ctx) {
+  if (!NATIVE_ENABLED) bad(404, 'Unknown endpoint');
+  if (ctx.headers.cookie) bad(400, 'Use native session credentials for this endpoint.', 'INVALID_AUTH_TRANSPORT');
+}
+
+function checkNativeClinic(user) {
+  const clinic = get('SELECT status FROM clinics WHERE id=?', getUserClinicId(user));
+  if (!clinic || clinic.status !== 'active' || isLicenseLockedOut(getEffectiveLicenseForUser(user))) {
+    bad(403, 'Your clinic has restricted access. Contact your clinic administrator.', 'CLINIC_ACCESS_RESTRICTED');
+  }
+}
+
+function validateNativeUser(session) {
+  const user = get('SELECT * FROM users WHERE id=?', session.user_id);
+  if (!user || user.role !== 'RBT' || String(user.status || 'active') !== 'active' || Number(user.mfa_enabled) !== 1 ||
+      !user.mfa_secret || getUserClinicId(user) !== Number(session.clinic_id)) rejectNativeSession();
+  checkNativeClinic(user);
+  return user;
+}
+
+const deviceSessions = createNativeSessions({ get, run, sign, idleTimeoutMs: HIPAA_IDLE_TIMEOUT_MS, rejectSession: rejectNativeSession });
+
+route('POST', '/api/v1/native/login', (u, b, p, ctx) => {
+  requireNativeAccess(ctx);
+  return passwordLogin(u, { email: b.email, password: b.password }, p, { ...ctx, nativeLogin: true });
+}, { public: true });
+
+route('POST', '/api/v1/native/mfa', (u, b, p, ctx) => {
+  requireNativeAccess(ctx);
+  return completeMfaLogin(u, b, p, { ...ctx, nativeLogin: true });
+}, { public: true });
+
+route('POST', '/api/v1/native/refresh', (_u, b, _p, ctx) => {
+  requireNativeAccess(ctx);
+  checkRateLimit(`native-refresh:${ctx.ip}`, 90, 60000);
+  return deviceSessions.refresh(b.refresh_token, validateNativeUser);
+}, { public: true });
+
+route('POST', '/api/v1/native/logout', (_u, b, _p, ctx) => {
+  requireNativeAccess(ctx);
+  deviceSessions.logout(b.refresh_token);
+  return { ok: true };
+}, { public: true });
+
+function isFieldPath(pathname) {
+  return /^\/api\/v1\/(?:me|clients|appointments|appointments\/\d+\/start|sessions\/active|sessions\/\d+(?:\/(?:pause|trials|behavior-events|abc|undo|end))?)$/.test(pathname);
+}
 
 function requireFieldClinician(user) {
   if (!user || user.role !== 'RBT') bad(403, 'This workspace is available to assigned RBTs.', 'FIELD_ROLE_REQUIRED');
@@ -12450,7 +12521,7 @@ route('POST', '/api/staff', (u, b) => {
 });
 
 // sessions & timestamped session/behavior timeline
-route('POST', '/api/appointments/:id/start', (u, b, p) => {
+function startAppointment(u, b, p) {
   if (u.role === 'PARENT') bad(403, 'Not allowed');
   const uClinic = getUserClinicId(u);
   assertClinicBaaExecuted(u, uClinic);
@@ -12520,7 +12591,9 @@ route('POST', '/api/appointments/:id/start', (u, b, p) => {
     session_start_event: startEvent,
     session_view: sessionView(u, sid)
   };
-});
+}
+const appointmentStartRoute = '/api/appointments/:id/start';
+route('POST', appointmentStartRoute, (u, b, p) => clinicalTransaction(appointmentStartRoute, p.id, () => startAppointment(u, b, p)));
 
 function buildSessionTimelineAndTraceability(s, behaviorEvents, abcLogs, trials) {
   const rawSessionEvents = all('SELECT * FROM session_events WHERE session_id=? ORDER BY id ASC', s.id).map(enrichSessionEvent);
@@ -13388,6 +13461,161 @@ route('POST', '/api/sessions/:id/end', (u, b, p, ctx) => {
   const endView = sessionView(u, s.id, b, ctx);
   return { ok: true, units, end: observedEnd, recorded_at: recordedAt, duration_sec: durationSec, raw_duration_sec: rawDurationSec, total_pause_sec: finalTotalPauseSec, session_end_event: endEvent, sessionKpis: endView.sessionKpis, session_view: endView };
 });
+function fieldOperationBody(action, input) {
+  const body = input && typeof input === 'object' ? input : {};
+  const positiveId = value => Number.isSafeInteger(value) && value > 0;
+  if (action === 'pause' && ['start', 'end'].includes(body.action)) return { action: body.action };
+  if (action === 'trials' && positiveId(body.goal_id) && Object.hasOwn(G.LEVELS, body.level)) {
+    return { goal_id: body.goal_id, level: body.level };
+  }
+  if (action === 'behavior-events' && positiveId(body.behavior_id)) {
+    return { behavior_id: body.behavior_id, measurement_type: 'frequency', count: 1 };
+  }
+  if (action === 'undo' && ['trials', 'abc_logs', 'behavior_events'].includes(body.target_table) && positiveId(body.target_id)) {
+    return { target_table: body.target_table, target_id: body.target_id };
+  }
+  if (action === 'abc') {
+    const text = ['antecedent', 'behavior', 'consequence'].map(key => typeof body[key] === 'string' ? body[key].trim() : '');
+    if (text.every(value => value.length > 0 && value.length <= 1500) &&
+        ['Escape', 'Attention', 'Tangible', 'Sensory'].includes(body.perceived_function)) {
+      return { antecedent: text[0], behavior: text[1], consequence: text[2], perceived_function: body.perceived_function };
+    }
+  }
+  if (action === 'end') return {};
+  bad(400, 'Check the fields and try again.', 'INVALID_FIELD_ENTRY');
+}
+
+const fieldSessionOperations = new Set(['pause', 'trials', 'behavior-events', 'abc', 'undo', 'end']);
+const serializedSessionOperations = new Set([...fieldSessionOperations, 'breaks', 'trials/last', 'behavior-events/last', 'meta']);
+
+function clinicalTransaction(routePath, id, work) {
+  if (DB_ENGINE !== 'postgres') return work();
+  const entity = routePath === appointmentStartRoute ? 'appointment' : 'session';
+  return db.transaction(() => {
+    get('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', `eba:${entity}:${Number(id)}`);
+    return work();
+  });
+}
+
+function fieldSession(user, id) {
+  const session = get('SELECT * FROM sessions WHERE id=?', Number(id));
+  if (!session || Number(session.user_id) !== Number(user.id) || !canSeeClient(user, session.client_id)) {
+    bad(404, 'Session not found.', 'SESSION_NOT_FOUND');
+  }
+  const client = get('SELECT id,name,status FROM clients WHERE id=?', session.client_id);
+  if (!client || client.status === 'archived') bad(404, 'Session not found.', 'SESSION_NOT_FOUND');
+  return { session, client };
+}
+
+function fieldSessionView(user, id) {
+  const { session, client } = fieldSession(user, id);
+  const timer = computeSessionKpis(session);
+  return {
+    id: session.id, client: { id: client.id, name: client.name },
+    start: session.start, end: session.end || null, minutes: timer.billableMinutes,
+    elapsed_seconds: timer.activeDurationSec, paused: timer.pauseActive,
+    server_time: new Date().toISOString(),
+    goals: all('SELECT id,title,status,configured_prompts FROM goals WHERE client_id=?', client.id)
+      .filter(goal => ['active', 'revised'].includes(goal.status))
+      .map(({ id: goalId, title, configured_prompts }) => ({ id: goalId, title, prompts: String(configured_prompts || 'I,V,G').split(',') })),
+    behaviors: all('SELECT id,name,measurement_type,status FROM behavior_programs WHERE client_id=?', client.id)
+      .filter(item => item.status === 'active' && item.measurement_type === 'frequency')
+      .map(({ id: behaviorId, name }) => ({ id: behaviorId, name }))
+  };
+}
+
+function fieldMutation(user, body, ctx, routePath, id, operation, authorize, apply) {
+  if (!ctx.nativeSession) bad(401, 'A device session is required.', 'NATIVE_SIGN_IN_REQUIRED');
+  assertClinicBaaExecuted(user);
+  const requestKey = String(ctx.headers['idempotency-key'] || '');
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestKey)) bad(400, 'Supply a request identifier.', 'REQUEST_KEY_REQUIRED');
+  const clinicId = getUserClinicId(user);
+  const scope = `${operation}:${Number(id)}`;
+  const hash = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');
+  return clinicalTransaction(routePath, id, () => {
+    const subject = authorize();
+    const prior = get('SELECT body_hash,result_json FROM field_mutations WHERE clinic_id=? AND actor_id=? AND operation=? AND request_key=?',
+      clinicId, user.id, scope, requestKey);
+    if (prior) {
+      if (prior.body_hash !== hash) bad(409, 'This request identifier was already used.', 'REQUEST_KEY_CONFLICT');
+      return JSON.parse(prior.result_json);
+    }
+    const result = apply(subject);
+    logAudit(user, { clinic_id: clinicId, session_id: result.session_id, entity_type: 'session',
+      action: 'FIELD_ENTRY_SAVED', request: `POST ${routePath}`, ip_address: ctx.ip, user_agent: ctx.userAgent, required: true });
+    run('INSERT INTO field_mutations(clinic_id,actor_id,operation,request_key,body_hash,result_json) VALUES(?,?,?,?,?,?)',
+      clinicId, user.id, scope, requestKey, hash, JSON.stringify(result));
+    return result;
+  });
+}
+
+route('GET', '/api/v1/sessions/active', (u) => {
+  requireFieldClinician(u);
+  const visible = new Set(visibleClients(u).filter(client => String(client.status || 'active') === 'active').map(client => client.id));
+  const open = listOpenSessionsForUser(u).filter(item => item.owned_by_me && visible.has(item.client_id));
+  return { items: open.map(item => ({ id: item.id, client_name: item.client_name, start: item.start })) };
+});
+
+route('GET', '/api/v1/sessions/:id', (u, _b, p) => {
+  requireFieldClinician(u);
+  return fieldSessionView(u, p.id);
+});
+
+route('POST', '/api/v1/appointments/:id/start', (u, _b, p, ctx) => {
+  requireFieldClinician(u);
+  return fieldMutation(u, {}, ctx, appointmentStartRoute, p.id, 'start', () => {
+    const appointment = get('SELECT id,client_id,user_id,status FROM appointments WHERE id=?', Number(p.id));
+    const client = appointment ? get('SELECT status FROM clients WHERE id=?', appointment.client_id) : null;
+    if (!appointment || !client || String(client.status || 'active') !== 'active' ||
+        Number(appointment.user_id) !== Number(u.id) || !canSeeClient(u, appointment.client_id) ||
+        !['scheduled', 'in_progress', 'completed'].includes(String(appointment.status || 'scheduled').toLowerCase())) {
+      bad(404, 'Appointment not found.', 'APPOINTMENT_NOT_FOUND');
+    }
+  }, () => {
+    const existing = get('SELECT id,user_id FROM sessions WHERE appointment_id=?', Number(p.id));
+    if (existing && Number(existing.user_id) !== Number(u.id)) bad(404, 'Session not found.', 'SESSION_NOT_FOUND');
+    const appointment = get('SELECT status FROM appointments WHERE id=?', Number(p.id));
+    if (!existing && String(appointment.status).toLowerCase() === 'completed') {
+      bad(409, 'This appointment is already complete.', 'APPOINTMENT_COMPLETED');
+    }
+    const output = startAppointment(u, {}, p);
+    return { session_id: output.id };
+  });
+});
+
+function handleFieldOperation(operation, u, b, p, ctx) {
+  requireFieldClinician(u);
+  const path = '/api/sessions/:id/' + operation;
+  const payload = fieldOperationBody(operation, b);
+  return fieldMutation(u, payload, ctx, path, p.id, operation, () => fieldSession(u, p.id), ({ session }) => {
+    if (session.end) bad(409, 'This session has ended.', 'SESSION_ENDED');
+    if (operation === 'trials') {
+      const goal = get('SELECT status,configured_prompts FROM goals WHERE id=? AND client_id=?', payload.goal_id, session.client_id);
+      const prompts = String(goal?.configured_prompts || 'I,V,G').split(',');
+      if (!goal || !['active', 'revised'].includes(goal.status) || !prompts.includes(payload.level)) {
+        bad(404, 'This trial target or prompt is no longer available.', 'TARGET_NOT_AVAILABLE');
+      }
+    }
+    if (operation === 'behavior-events') {
+      const program = get('SELECT status,measurement_type FROM behavior_programs WHERE id=? AND client_id=?', payload.behavior_id, session.client_id);
+      if (!program || program.status !== 'active' || program.measurement_type !== 'frequency') {
+        bad(404, 'This behavior target is no longer available.', 'TARGET_NOT_AVAILABLE');
+      }
+    }
+    if (operation === 'undo') {
+      const author = get(`SELECT user_id FROM ${payload.target_table} WHERE id=? AND session_id=?`, payload.target_id, session.id);
+      if (!author || Number(author.user_id) !== Number(u.id)) bad(404, 'Entry not found.', 'ENTRY_NOT_FOUND');
+    }
+    const action = routes.find(entry => entry.m === 'POST' && entry.path === path);
+    const result = action.fn(u, payload, p, ctx);
+    return { id: result.id ?? null, ok: result.ok !== false, session_id: session.id };
+  });
+}
+
+for (const operation of fieldSessionOperations) {
+  route('POST', '/api/v1/sessions/:id/' + operation, (u, b, p, ctx) => handleFieldOperation(operation, u, b, p, ctx));
+}
+
 route('POST', '/api/sessions/:id/note/generate', (u, b, p, ctx) => {
   if (u.role === 'PARENT') bad(403, 'Not allowed');
   const v = sessionView(u, p.id, b, ctx); const s = v.session;
@@ -14246,7 +14474,15 @@ async function handler(req, res) {
         b = body ? JSON.parse(body) : {};
       }
 
-      const sessCheck = validateActiveSession(cookies.tok, cookies.ebs || '', { ip: clientIp, userAgent: clientUa });
+      const authHeader = String(req.headers.authorization || '');
+      let nativeSession = null;
+      if (/^Bearer(?:\s|$)/i.test(authHeader) && NATIVE_ENABLED && isFieldPath(url.pathname)) {
+        if (cookies.tok) bad(400, 'Use one authentication transport.', 'INVALID_AUTH_TRANSPORT');
+        nativeSession = deviceSessions.authenticate(authHeader.slice(7), validateNativeUser);
+      }
+      const sessCheck = nativeSession
+        ? { valid: true, uid: nativeSession.user.id, jti: nativeSession.jti }
+        : validateActiveSession(cookies.tok, cookies.ebs || '', { ip: clientIp, userAgent: clientUa });
       const uid = sessCheck.valid ? sessCheck.uid : null;
       const ctx = {
         tok: cookies.tok,
@@ -14276,7 +14512,8 @@ async function handler(req, res) {
       }
 
       // SECURITY: Strictly resolve user ONLY by verified session cookie uid (and server-HMAC-signed HttpOnly `ebs` on stateless Vercel MemoryDB; never trust client-supplied headers!)
-      let user = uid ? rehydrateStatelessUserIfNeeded(uid, sessCheck.sealed) : null;
+      ctx.nativeSession = Boolean(nativeSession);
+      let user = nativeSession?.user || (uid ? rehydrateStatelessUserIfNeeded(uid, sessCheck.sealed) : null);
       if (user && String(user.status || 'active') === 'disabled') {
         if (sessCheck.jti) {
           try { run('UPDATE user_sessions SET revoked_at=? WHERE jti=?', new Date().toISOString(), sessCheck.jti); } catch (e) {}
@@ -14390,7 +14627,10 @@ async function handler(req, res) {
           logAudit(routeUser, { ...requestEvent, action: 'API_WRITE_ATTEMPT', outcome: 'ATTEMPTED', required: true });
           pendingWriteAudit = requestEvent;
         }
-        const out = await r.fn(routeUser, b, params, ctx);
+        const action = r.path.startsWith('/api/sessions/:id/') ? r.path.slice('/api/sessions/:id/'.length) : '';
+        const out = isWriteReq && serializedSessionOperations.has(action)
+          ? clinicalTransaction(r.path, params.id, () => r.fn(routeUser, b, params, ctx))
+          : await r.fn(routeUser, b, params, ctx);
 
         if (requestEvent) {
           const exported = /export-csv$/.test(r.path) && req.method === 'GET';

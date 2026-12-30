@@ -2,11 +2,12 @@ openapi: 3.1.0
 info:
   title: EBA field API
   version: 1.0.0
-  description: Assigned field-work reads for RBT accounts. Existing billing v1 routes are outside this field contract.
+  description: Assigned field work and native sessions for RBT accounts. Existing billing v1 routes are outside this field contract.
 servers:
   - url: /
 security:
   - WebSession: []
+  - DeviceBearer: []
 paths:
   /api/v1/me:
     get:
@@ -75,13 +76,189 @@ paths:
                         items:
                           $ref: '#/components/schemas/Appointment'
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/native/login:
+    post:
+      operationId: beginDeviceLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, writeOnly: true }
+      responses:
+        '200':
+          description: MFA challenge valid for five minutes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mfa_required, mfa_challenge]
+                properties:
+                  mfa_required: { const: true }
+                  mfa_challenge: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/native/mfa:
+    post:
+      operationId: completeDeviceLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfa_challenge, code]
+              properties:
+                mfa_challenge: { type: string }
+                code: { type: string, writeOnly: true }
+      responses:
+        '200': { $ref: '#/components/responses/DeviceTokens' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/native/refresh:
+    post:
+      operationId: rotateDeviceCredentials
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/RefreshToken' }
+      responses:
+        '200': { $ref: '#/components/responses/DeviceTokens' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/native/logout:
+    post:
+      operationId: revokeDeviceSession
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/RefreshToken' }
+      responses:
+        '200':
+          description: Device session revocation acknowledged
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/appointments/{id}/start:
+    post:
+      operationId: startFieldSession
+      security:
+        - DeviceBearer: []
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/RequestKey' }
+      responses:
+        '200':
+          description: Created or resumed session ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session_id]
+                properties:
+                  session_id: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/sessions/active:
+    get:
+      operationId: listActiveFieldSessions
+      responses:
+        '200':
+          description: Assigned RBT's active sessions across devices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, client_name, start]
+                      properties:
+                        id: { type: integer }
+                        client_name: { type: string }
+                        start: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/sessions/{id}:
+    get:
+      operationId: readFieldSession
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Server-confirmed field session and active targets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FieldSession' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/sessions/{id}/{action}:
+    post:
+      operationId: recordFieldAction
+      security:
+        - DeviceBearer: []
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/RequestKey' }
+        - name: action
+          in: path
+          required: true
+          schema: { enum: [pause, trials, behavior-events, abc, undo, end] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              pause: { value: { action: start } }
+              resume: { value: { action: end } }
+              trials: { value: { goal_id: 10, level: I } }
+              behavior: { value: { behavior_id: 12 } }
+              abc: { value: { antecedent: Sample cue, behavior: Sample behavior, consequence: Sample response, perceived_function: Escape } }
+              undo: { value: { target_table: trials, target_id: 20 } }
+              end: { value: {} }
+      responses:
+        '200':
+          description: Action saved or previous response replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, ok, session_id]
+                properties:
+                  id: { type: [integer, 'null'] }
+                  ok: { type: boolean }
+                  session_id: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
+    DeviceBearer:
+      type: http
+      scheme: bearer
     WebSession:
       type: apiKey
       in: cookie
       name: tok
+  requestBodies:
+    RefreshToken:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [refresh_token]
+            properties:
+              refresh_token: { type: string, writeOnly: true }
   parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    RequestKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Retain the same UUID v4 and unchanged request body until the server confirms the save.
+      schema: { type: string, format: uuid }
     Limit:
       name: limit
       in: query
@@ -92,12 +269,47 @@ components:
       schema: { type: integer, minimum: 0 }
       description: Use next_after from the previous page with the same filters.
   responses:
+    DeviceTokens:
+      description: Short-lived access token and single-use refresh token
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [access_token, refresh_token, expires_in]
+            properties:
+              access_token: { type: string }
+              refresh_token: { type: string }
+              expires_in: { type: integer }
     Error:
       description: API error without clinical details
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    FieldSession:
+      type: object
+      required: [id, client, start, end, minutes, elapsed_seconds, paused, server_time, goals, behaviors]
+      properties:
+        id: { type: integer }
+        client: { $ref: '#/components/schemas/Client' }
+        start: { type: string, format: date-time }
+        end: { type: [string, 'null'], format: date-time }
+        minutes: { type: integer }
+        elapsed_seconds: { type: integer }
+        paused: { type: boolean }
+        server_time: { type: string, format: date-time }
+        goals:
+          type: array
+          items:
+            type: object
+            required: [id, title, prompts]
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              prompts: { type: array, items: { type: string } }
+        behaviors:
+          type: array
+          items: { $ref: '#/components/schemas/Client' }
     Client:
       type: object
       required: [id, name]

@@ -1,0 +1,11 @@
+{
+  "cli": { "version": ">= 28.5.0", "appVersionSource": "remote" },
+  "build": {
+    "pilot": {
+      "environment": "preview",
+      "distribution": "internal",
+      "autoIncrement": true,
+      "android": { "buildType": "apk" }
+    }
+  }
+}
