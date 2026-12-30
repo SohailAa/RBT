@@ -9,25 +9,31 @@ run "foundation_defaults" {
   command = plan
 
   assert {
-    condition     = length(google_cloud_run_v2_service.clinical) == 0 && length(google_compute_global_forwarding_rule.clinical) == 0
-    error_message = "Foundation must be independently provisionable before deploying an app or publishing an edge."
+    condition = (
+      length(google_sql_database_instance.clinical) == 0 &&
+      length(google_cloud_run_v2_service.clinical) == 0 &&
+      length(google_compute_global_forwarding_rule.clinical) == 0 &&
+      length(google_compute_global_address.clinical) == 0
+    )
+    error_message = "The default foundation must not create the database, application service, or billable public edge."
+  }
+}
+
+run "reject_revision_without_database" {
+  command = plan
+
+  variables {
+    deploy_revision = true
   }
 
-  assert {
-    condition     = !google_sql_database_instance.clinical.settings[0].ip_configuration[0].ipv4_enabled
-    error_message = "The clinical database must be private."
-  }
-
-  assert {
-    condition     = google_sql_database_instance.clinical.settings[0].backup_configuration[0].point_in_time_recovery_enabled
-    error_message = "The clinical database must have PITR enabled."
-  }
+  expect_failures = [terraform_data.release_inputs]
 }
 
 run "restricted_rehearsal" {
   command = plan
 
   variables {
+    deploy_database         = true
     deploy_revision         = true
     deploy_edge             = true
     sql_availability        = "ZONAL"
@@ -41,6 +47,14 @@ run "restricted_rehearsal" {
       EBA_SUPER_ADMIN_PASSWORD = "1"
       SESSION_SECRET           = "1"
     }
+  }
+
+  assert {
+    condition = (
+      !google_sql_database_instance.clinical[0].settings[0].ip_configuration[0].ipv4_enabled &&
+      google_sql_database_instance.clinical[0].settings[0].backup_configuration[0].point_in_time_recovery_enabled
+    )
+    error_message = "An enabled clinical database must be private and have PITR enabled."
   }
 
   assert {

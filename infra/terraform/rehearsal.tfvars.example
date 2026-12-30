@@ -6,6 +6,8 @@ clinical_hostname = "app.example.com"
 sql_availability = "ZONAL"
 warm_instances   = 0
 
+# Enable the database when the synthetic rehearsal is scheduled.
+deploy_database      = false
 deploy_revision      = false
 deploy_edge          = false
 allow_public_traffic = false

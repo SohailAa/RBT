@@ -45,6 +45,8 @@ resource "google_compute_subnetwork" "run" {
 }
 
 resource "google_compute_global_address" "sql_peering" {
+  count = var.deploy_database ? 1 : 0
+
   name          = "${var.name}-sql-peering"
   purpose       = "VPC_PEERING"
   address_type  = "INTERNAL"
@@ -53,12 +55,16 @@ resource "google_compute_global_address" "sql_peering" {
 }
 
 resource "google_service_networking_connection" "sql" {
+  count = var.deploy_database ? 1 : 0
+
   network                 = google_compute_network.clinical.id
   service                 = "servicenetworking.googleapis.com"
-  reserved_peering_ranges = [google_compute_global_address.sql_peering.name]
+  reserved_peering_ranges = [google_compute_global_address.sql_peering[0].name]
 }
 
 resource "google_sql_database_instance" "clinical" {
+  count = var.deploy_database ? 1 : 0
+
   name                = "${var.name}-pg"
   region              = var.region
   database_version    = "POSTGRES_16"
@@ -92,12 +98,22 @@ resource "google_sql_database_instance" "clinical" {
     }
   }
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   depends_on = [google_service_networking_connection.sql]
 }
 
 resource "google_sql_database" "clinical" {
+  count = var.deploy_database ? 1 : 0
+
   name     = "eba_clinical"
-  instance = google_sql_database_instance.clinical.name
+  instance = google_sql_database_instance.clinical[0].name
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "google_service_account" "runtime" {
@@ -191,4 +207,27 @@ resource "google_project_iam_member" "build_logging" {
   project = var.project_id
   role    = "roles/logging.logWriter"
   member  = "serviceAccount:${google_service_account.build.email}"
+}
+
+moved {
+  from = google_compute_global_address.sql_peering
+  to   = google_compute_global_address.sql_peering[0]
+}
+
+
+moved {
+  from = google_service_networking_connection.sql
+  to   = google_service_networking_connection.sql[0]
+}
+
+
+moved {
+  from = google_sql_database_instance.clinical
+  to   = google_sql_database_instance.clinical[0]
+}
+
+
+moved {
+  from = google_sql_database.clinical
+  to   = google_sql_database.clinical[0]
 }

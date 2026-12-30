@@ -1,3 +1,5 @@
+ARG CLOUD_SQL_PROXY_IMAGE=gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:701a325469008ded1e24d4bc725176334611ca241e338bd2634d25e89c4488bc
+FROM ${CLOUD_SQL_PROXY_IMAGE} AS cloud_sql_proxy
 FROM node:24-alpine
 ENV NODE_ENV=production EBA_PRODUCTION_MODE=1 EBA_API_ONLY=1 EBA_POSTGRES_SCHEMA_MODE=verify TRUST_PROXY=1 PORT=8080
 WORKDIR /app
@@ -6,7 +8,8 @@ RUN npm ci --omit=dev --include=optional --no-audit --no-fund && npm cache clean
 COPY server.js ./
 COPY lib ./lib
 COPY migrations ./migrations
-COPY scripts/migrate-postgres.js ./scripts/migrate-postgres.js
+COPY --from=cloud_sql_proxy /cloud-sql-proxy /usr/local/bin/cloud-sql-proxy
+COPY scripts/migrate-postgres.js scripts/run-cloud-migration.sh ./scripts/
 USER node
 EXPOSE 8080
 HEALTHCHECK CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"

@@ -1,0 +1,80 @@
+name: EBA clinical release
+on:
+  push:
+    branches: [main, production]
+permissions:
+  contents: read
+concurrency:
+  group: clinical-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    uses: ./.github/workflows/ci-hipaa.yml
+
+  release:
+    needs: verify
+    if: (github.ref_name == 'main' && vars.EBA_STAGING_DEPLOY_ENABLED == 'true') || (github.ref_name == 'production' && vars.EBA_PRODUCTION_DEPLOY_ENABLED == 'true')
+    runs-on: ${{ vars.EBA_RELEASE_RUNNER || 'ubuntu-latest' }}
+    environment: ${{ github.ref_name == 'production' && 'production' || 'staging' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      EBA_PROJECT: ${{ vars.EBA_PROJECT }}
+      EBA_REGION: ${{ vars.EBA_REGION }}
+      EBA_API_SERVICE: ${{ vars.EBA_API_SERVICE }}
+      EBA_WEB_SERVICE: ${{ vars.EBA_WEB_SERVICE }}
+      EBA_MIGRATION_JOB: ${{ vars.EBA_MIGRATION_JOB }}
+      EBA_EDGE_URL: ${{ vars.EBA_EDGE_URL }}
+      EBA_RELEASE_REPOSITORY: ${{ vars.EBA_RELEASE_REPOSITORY }}
+      EBA_PROXY_IMAGE: ${{ vars.EBA_PROXY_IMAGE }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.EBA_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.EBA_RELEASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@26f734c2779b00b7dda794207734c511110a4368
+      - name: Build or reuse immutable staging images
+        if: github.ref_name == 'main'
+        run: |
+          set -euo pipefail
+          [[ "$EBA_PROXY_IMAGE" =~ ^gcr\.io/cloud-sql-connectors/cloud-sql-proxy@sha256:[a-f0-9]{64}$ ]]
+          gcloud auth configure-docker "${EBA_RELEASE_REPOSITORY%%/*}" --quiet
+          build() {
+            local target="$1" file="$2" hash="$3"
+            shift 3
+            local image="$EBA_RELEASE_REPOSITORY/$target:$hash" digest
+            digest=$(gcloud artifacts docker images describe "$image" --format='value(image_summary.digest)' || true)
+            if [[ -z "$digest" ]]; then
+              git archive HEAD | docker build --platform linux/amd64 -f "$file" -t "$image" "$@" -
+              docker push "$image"
+              digest=$(gcloud artifacts docker images describe "$image" --format='value(image_summary.digest)')
+            fi
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "EBA_${target^^}_IMAGE=$EBA_RELEASE_REPOSITORY/$target@$digest" >> "$GITHUB_ENV"
+          }
+          api_hash=$({ git ls-tree -r HEAD -- Dockerfile.api .dockerignore server.js lib migrations package.json package-lock.json scripts/migrate-postgres.js scripts/run-cloud-migration.sh; echo "$EBA_PROXY_IMAGE"; } | sha256sum | cut -d ' ' -f1)
+          web_hash=$(git ls-tree -r HEAD -- apps/web public lib/http-headers.js .dockerignore | sha256sum | cut -d ' ' -f1)
+          build api Dockerfile.api "$api_hash" --build-arg "CLOUD_SQL_PROXY_IMAGE=$EBA_PROXY_IMAGE"
+          build web apps/web/Dockerfile "$web_hash"
+      - name: Resolve reviewed release digests
+        if: github.ref_name == 'production'
+        run: |
+          set -euo pipefail
+          file=release/production.json
+          api=$(jq -er '.api_image | strings' "$file")
+          web=$(jq -er '.web_image | strings' "$file")
+          for ref in "$api" "$web"; do
+            [[ "$ref" == "$EBA_RELEASE_REPOSITORY/"* ]] && [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]]
+            gcloud artifacts docker images describe "$ref" --format='value(image_summary.digest)' | grep -Fx "${ref##*@}"
+          done
+          printf 'EBA_API_IMAGE=%s\nEBA_WEB_IMAGE=%s\n' "$api" "$web" >> "$GITHUB_ENV"
+      - name: Migrate, release, and verify
+        run: bash scripts/release-cloud-run.sh
+      - name: Record the release
+        run: |
+          jq -n --arg commit "$GITHUB_SHA" --arg api "$EBA_API_IMAGE" --arg web "$EBA_WEB_IMAGE" \
+            '{commit: $commit, api_image: $api, web_image: $web}' | tee -a "$GITHUB_STEP_SUMMARY"

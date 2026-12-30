@@ -2,6 +2,8 @@
 .github
 .vercel
 node_modules
+**/node_modules
+apps/mobile
 exports
 *.db
 *.db-shm
@@ -26,6 +28,7 @@ docs
 infra
 scripts/*
 !scripts/migrate-postgres.js
+!scripts/run-cloud-migration.sh
 firestore.rules
 vercel.json
 AGENTS.md

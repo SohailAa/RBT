@@ -1,5 +1,5 @@
 locals {
-  edge_enabled = var.deploy_edge && var.deploy_revision
+  edge_enabled = var.deploy_edge && var.deploy_revision && var.deploy_database
 
   rehearsal_denial = length(var.rehearsal_source_ranges) == 0 ? "true" : format(
     "!(%s)",
@@ -45,7 +45,7 @@ resource "google_compute_security_policy" "clinical" {
 
     match {
       expr {
-        expression = "request.path == '/api/login' || request.path.startsWith('/api/auth/mfa/')"
+        expression = "request.path == '/api/login' || request.path.startsWith('/api/auth/mfa/') || request.path.startsWith('/api/v1/native/')"
       }
     }
 
@@ -94,7 +94,39 @@ resource "google_compute_url_map" "clinical" {
   count = local.edge_enabled ? 1 : 0
 
   name            = "${var.name}-https"
-  default_service = google_compute_backend_service.clinical[0].id
+  default_service = local.split_enabled ? google_compute_backend_service.web[0].id : google_compute_backend_service.clinical[0].id
+
+  dynamic "host_rule" {
+    for_each = local.split_enabled ? [1] : []
+    content {
+      hosts        = [var.clinical_hostname]
+      path_matcher = "clinical"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.split_enabled ? [1] : []
+    content {
+      name            = "clinical"
+      default_service = google_compute_backend_service.web[0].id
+      route_rules {
+        priority = 10
+        service  = google_compute_backend_service.clinical[0].id
+        match_rules { full_path_match = "/api" }
+        match_rules { prefix_match = "/api/" }
+        match_rules { full_path_match = "/s" }
+        match_rules { prefix_match = "/s/" }
+      }
+      route_rules {
+        priority = 100
+        service  = google_compute_backend_service.web[0].id
+        match_rules { prefix_match = "/" }
+        header_action {
+          request_headers_to_remove = ["Cookie", "Authorization"]
+        }
+      }
+    }
+  }
 }
 
 resource "google_compute_managed_ssl_certificate" "clinical" {

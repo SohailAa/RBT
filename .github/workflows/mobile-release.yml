@@ -1,0 +1,39 @@
+name: EBA mobile pilot builds
+on:
+  push:
+    tags: ['mobile-v*']
+permissions:
+  contents: read
+concurrency:
+  group: eba-mobile-pilot
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: vars.EBA_MOBILE_BUILDS_ENABLED == 'true'
+    uses: ./.github/workflows/ci-hipaa.yml
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: mobile-pilot
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Build signed internal artifacts
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EBA_EAS_PROJECT_ID: ${{ vars.EBA_EAS_PROJECT_ID }}
+          EBA_EAS_OWNER: ${{ vars.EBA_EAS_OWNER }}
+          EXPO_PUBLIC_EBA_API_URL: ${{ vars.EBA_MOBILE_API_URL }}
+        run: |
+          set -euo pipefail
+          : "${EXPO_TOKEN:?}" "${EBA_EAS_PROJECT_ID:?}" "${EBA_EAS_OWNER:?}"
+          [[ "$EXPO_PUBLIC_EBA_API_URL" =~ ^https://[a-z0-9.-]+$ ]]
+          npx --yes eas-cli@28.5.0 build --platform all --profile pilot --non-interactive

@@ -2,31 +2,65 @@
 
 Terraform manages the network, private PostgreSQL, Artifact Registry, build and runtime identities, Secret Manager containers, Cloud Run, and the HTTPS edge. Start with the foundation. Stage the application next, then attach the edge with access limited to tester IP ranges. See the [production system design](../../docs/PRODUCTION_SYSTEM_DESIGN.md) for the launch gates and operating model.
 
-Cloud Run scales to zero by default. Cloud SQL, backup storage, the load balancer, Cloud Armor, and other provisioned services can still incur charges while there are no users. A zonal database is available for synthetic rehearsal. Terraform requires a regional database before the edge can be opened to general traffic. The optional project budget sends threshold notifications and does not stop spending.
+With the default prelaunch settings, Terraform creates the foundation without a Cloud SQL instance, Cloud Run revision, or public HTTPS load balancer. Cloud Run scales to zero when later enabled with the default minimum. Standard Cloud SQL and provisioned load-balancer rules have idle costs. The optional project budget sends threshold notifications and does not stop spending. [Cloud Run billing](https://docs.cloud.google.com/run/docs/configuring/billing-settings) · [Cloud SQL pricing](https://cloud.google.com/sql/pricing) · [Load balancing pricing](https://cloud.google.com/vpc/network-pricing)
 
-## Choose and inventory the project
+For independent web/API deployments and GitHub releases, follow the [split release runbook](../../docs/SPLIT_DELIVERY_RUNBOOK.md).
 
-Use a dedicated project under the organization responsible for the clinical service. Confirm the target project, billing owner, folder, domain, and permissions with Azim. Review the Google Cloud BAA and the clinical launch requirements before any real patient data enters the service.
+## Bootstrap a separate project
 
-If the separate project already exists, use it as the target and create or designate a restricted, versioned GCS bucket for Terraform state. In an existing Azim-managed project, list the relevant Cloud Run services, Cloud SQL instances, networks, and Artifact Registry repositories first. Import only the resources that belong to the new project and match the planned configuration. Keep the existing project's services, database, and state separate. DNS delegation can be managed by the current domain owner.
+Use one project and Terraform state per account and environment. An owner can follow the same sequence from a clean checkout under their own authorized Google login. The bootstrap accepts a folder or organization ID when the owner has one. Leave both unset for the account's default placement. Confirm the owning organization and applicable BAA before approving any use of real patient data.
 
-If EBA needs a new project and the organization has approved its billing, use the [bootstrap configuration](bootstrap/main.tf). An authorized operator needs create-project permissions on the chosen folder and permission to link the billing account. Set `project_id`, `folder_id`, and `billing_account_id` as Terraform inputs. Review every plan before applying it. Keep the bootstrap state restricted and backed up. Use the output state bucket for the main stack.
+For a local operator, keep EBA credentials separate from other Google Cloud work:
+
+```bash
+export CLOUDSDK_CONFIG="$HOME/.config/eba-gcloud"
+gcloud auth login --update-adc
+export GOOGLE_APPLICATION_CREDENTIALS="$CLOUDSDK_CONFIG/application_default_credentials.json"
+```
+
+Complete Google's browser sign-in with the account that should own or manage the project. If there is no active billing account, an account owner can create one through Google Cloud Billing. Payment information and terms acceptance belong in Google's workflow.
+
+Set a globally unique project ID. If an approved folder or organization is required, set one of `EBA_GCP_FOLDER_ID` and `EBA_GCP_ORGANIZATION_ID` before planning. Project creation requires permission in the selected parent. An owner may create the project first and link billing later. The bootstrap keeps Google’s default network behavior so Terraform can create an unbilled project without enabling Compute Engine to remove a network. Clinical services use the separately declared clinical VPC.
+
+```bash
+export EBA_PROJECT_ID='your-unique-eba-project'
+bash infra/terraform/setup-prelaunch.sh bootstrap-plan "$EBA_PROJECT_ID"
+# Review the saved plan. It should create only the new project.
+bash infra/terraform/setup-prelaunch.sh bootstrap-apply "$EBA_PROJECT_ID"
+```
+
+When the owner approves a billing account, run the same bootstrap with that account. This links billing and creates a protected, versioned Cloud Storage bucket for foundation state.
+
+```bash
+export EBA_BILLING_ACCOUNT_ID='XXXXXX-XXXXXX-XXXXXX'
+bash infra/terraform/setup-prelaunch.sh bootstrap-plan "$EBA_PROJECT_ID" "$EBA_BILLING_ACCOUNT_ID"
+# Review the plan before applying the billing and bucket changes.
+bash infra/terraform/setup-prelaunch.sh bootstrap-apply "$EBA_PROJECT_ID"
+```
+
+The helper keeps plans and bootstrap state in a private per-project directory under `${XDG_STATE_HOME:-$HOME/.local/state}/eba-gcp/`. Set `EBA_SETUP_STATE_DIR` to use an approved alternate location. Back up the local bootstrap state securely. For an existing setup, retain its state, or use a reviewed Terraform import and migration. Starting fresh against an existing project or switching an already-managed project to a blank state can cause conflicting ownership.
 
 ## Stage 1. Apply the foundation
 
-From the repository root, authenticate with an authorized identity and ensure Application Default Credentials are available to Terraform. Use short-lived credentials and keep passwords, tokens, and key files out of the repository and chat. Omit budget variables until the billing owner approves a USD budget amount. The optional budget requires billing budget permissions and uses the billing account's default notification configuration.
-
-Copy `rehearsal.tfvars.example` to `rehearsal.tfvars` and fill in the approved project and hostname. Keep the revision and edge disabled.
+From the repo root, plan the foundation after the billed bootstrap succeeds:
 
 ```bash
-terraform -chdir=infra/terraform init -backend-config="bucket=YOUR_STATE_BUCKET" -backend-config="prefix=eba/clinical"
-terraform -chdir=infra/terraform plan -var-file=rehearsal.tfvars -out=clinical.tfplan
-terraform -chdir=infra/terraform apply clinical.tfplan
+# Optional: export EBA_GCP_REGION='us-central1'
+# Optional: export EBA_CLINICAL_HOSTNAME='app.yourbrand.com'
+bash infra/terraform/setup-prelaunch.sh foundation-plan "$EBA_PROJECT_ID"
+# Verify the target project and that the plan has no database, app service, or public forwarding rule.
+bash infra/terraform/setup-prelaunch.sh foundation-apply "$EBA_PROJECT_ID"
 ```
 
-The foundation creates billable resources, including PostgreSQL. Confirm the plan shows the dedicated project ID. Never apply an unexpected deletion or replacement. If Azim has a resource to retain, import it into the correct Terraform state and review the resulting plan before applying. Import does not move resources between GCP projects.
+The helper sets `deploy_database`, `deploy_revision`, `deploy_edge`, and `allow_public_traffic` to false. Without a chosen hostname it uses an unused example hostname. State, uploaded artifacts, retained logs, and added secret versions can still generate small usage or storage charges. Use local fixtures and synthetic CI while there are no users.
 
-## Stage 2. Prepare the image and secrets
+For direct Terraform commands, use the state bucket output from bootstrap and the same backend prefix, `eba/clinical`. If you used the helper, export `TF_DATA_DIR` to the project's `foundation-data` directory for the foundation commands below. Keep `TF_DATA_DIR` and the backend isolated per project. Copy `rehearsal.tfvars.example` to an ignored local variable file and replace its project and hostname. When managing infrastructure for two accounts, use distinct state and credentials even if both deploy from the same Git commit.
+
+If an existing state already manages a database, keep `deploy_database = true` in its existing variables and use the normal Terraform workflow. The state moves to indexed addresses in place and deletion protection remains enabled. Import only matching resources in the target project. An import does not move resources across projects.
+
+## Stage 2. Enable the rehearsal database and prepare the image
+
+Set `deploy_database = true` for a scheduled synthetic rehearsal with an approved cost and end date. Review the plan before applying. Use a zonal instance for this temporary rehearsal if it meets the test goal. Keep the edge and application disabled until their respective stages. Standard Cloud SQL stopping is manual and leaves storage charges. Its Developer edition can pause automatically, but Google does not offer Terraform provisioning for that edition and it lacks private networking and backup and recovery. Use the standard private Terraform instance for representative clinical testing. [Cloud SQL start and stop](https://docs.cloud.google.com/sql/docs/postgres/start-stop-restart-instance) · [Cloud SQL Developer edition](https://docs.cloud.google.com/sql/docs/postgres/ai-assisted-coding-and-cloud-sql)
 
 Build from the committed source tree so untracked databases and environment files stay off Cloud Build. The authorized submitter needs permission to start builds, impersonate the dedicated build service account, and upload to the source bucket. Terraform gives the build identity read access to this bucket, write access to Artifact Registry, and access to publish build logs.
 

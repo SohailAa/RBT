@@ -7,11 +7,12 @@ locals {
     PG_POOL_MAX                  = "3"
     APP_BASE_URL                 = "https://${var.clinical_hostname}"
     EBA_SUPER_ADMIN_EMAIL        = var.super_admin_email
+    EBA_ENABLE_NATIVE            = var.enable_native ? "1" : "0"
   }
 }
 
 resource "google_cloud_run_v2_service" "clinical" {
-  count = var.deploy_revision ? 1 : 0
+  count = var.deploy_revision && var.deploy_database ? 1 : 0
 
   name                 = var.name
   location             = var.region
@@ -97,7 +98,7 @@ resource "google_cloud_run_v2_service" "clinical" {
         "--health-check",
         "--http-address=0.0.0.0",
         "--http-port=9090",
-        google_sql_database_instance.clinical.connection_name,
+        google_sql_database_instance.clinical[0].connection_name,
       ]
 
       resources {

@@ -4,10 +4,9 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: [ main ]
+  workflow_call:
   pull_request:
-    branches: [ main ]
+    branches: [ main, production ]
 
 jobs:
   verify-clinical-and-hipaa:
@@ -90,10 +89,57 @@ jobs:
           EBA_MFA_ENCRYPTION_KEY: 'ci-mfa-key-separate-minimum-32-chars-ok'
           EBA_SUPER_ADMIN_EMAIL: 'founder@ebaplatform.test'
           EBA_SUPER_ADMIN_PASSWORD: 'StrongProdPassword!2026'
-          DATABASE_URL: postgresql://eba_test:eba_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/eba_test
+          DATABASE_URL: postgresql://eba_test:eba_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/eba_test
         run: |
-          npm install --include=optional --no-package-lock --no-audit --no-fund
-          node scripts/test-production-access.js
+          npm ci --include=optional --no-audit --no-fund
+          EBA_ENABLE_NATIVE=1 node scripts/test-production-access.js
 
       - name: Verify HIPAA Production Docker image builds cleanly
         run: docker build -t eba-clinical-ci:latest .
+
+      - name: Verify migrations and the limited PostgreSQL runtime
+        env:
+          EBA_TEST_POSTGRES_OWNER_URL: postgresql://eba_test:eba_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/eba_schema
+          EBA_TEST_POSTGRES_RUNTIME_URL: postgresql://eba_runtime:synthetic_runtime@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/eba_schema
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          PGPASSWORD: eba_test
+        run: |
+          psql -h 127.0.0.1 -U eba_test -d eba_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE eba_schema'
+          psql -h 127.0.0.1 -U eba_test -d eba_test -v ON_ERROR_STOP=1 -c "CREATE ROLE eba_runtime LOGIN PASSWORD 'synthetic_runtime'"
+          node scripts/test-postgres-migrations.js
+
+      - name: Verify split service boundaries and native session behavior
+        run: |
+          node --test scripts/test-split.js scripts/test-native-sessions.js
+          bash scripts/test-cloud-release.sh
+          docker build -f apps/web/Dockerfile -t eba-web:ci .
+          docker build -f Dockerfile.api -t eba-api:ci .
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run export:ios && npm run export:android
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+      - run: |
+          terraform -chdir=infra/terraform fmt -check -recursive
+          for tf_dir in infra/terraform infra/terraform/bootstrap; do
+            terraform -chdir="$tf_dir" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$tf_dir" validate
+            terraform -chdir="$tf_dir" test
+          done

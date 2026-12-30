@@ -1,9 +1,9 @@
 output "database_name" {
-  value = google_sql_database.clinical.name
+  value = var.deploy_database ? google_sql_database.clinical[0].name : null
 }
 
 output "cloud_sql_connection_name" {
-  value = google_sql_database_instance.clinical.connection_name
+  value = var.deploy_database ? google_sql_database_instance.clinical[0].connection_name : null
 }
 
 output "artifact_repository" {

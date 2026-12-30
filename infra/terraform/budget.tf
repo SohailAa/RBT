@@ -18,6 +18,18 @@ variable "monthly_budget_usd" {
 resource "terraform_data" "release_inputs" {
   lifecycle {
     precondition {
+      condition     = !var.deploy_revision || var.deploy_database
+      error_message = "Enable the managed PostgreSQL database for a scheduled rehearsal before deploying the clinical service."
+    }
+    precondition {
+      condition     = !var.deploy_split_web || (var.deploy_revision && var.migration_secret_version != "")
+      error_message = "The split web and API require an enabled application revision and configured migration job."
+    }
+    precondition {
+      condition     = !var.enable_native || var.deploy_split_web
+      error_message = "Enable the separate web and API before opening native sign-in."
+    }
+    precondition {
       condition     = !var.deploy_edge || var.deploy_revision
       error_message = "Enable the application revision before attaching the clinical edge."
     }

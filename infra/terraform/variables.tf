@@ -28,6 +28,12 @@ variable "run_subnet_cidr" {
   default = "10.108.0.0/24"
 }
 
+variable "deploy_database" {
+  type        = bool
+  default     = false
+  description = "Provision a billable Cloud SQL instance for an approved rehearsal or clinical launch."
+}
+
 variable "sql_tier" {
   type    = string
   default = "db-custom-1-3840"
