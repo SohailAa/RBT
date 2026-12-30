@@ -20,3 +20,9 @@ exports/
 *.bak
 Clinic_*Financial_Model*
 public/Clinic_*Financial_Model*
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infra/terraform/**/*.tfvars
+infra/terraform/**/*.tfvars.json

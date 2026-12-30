@@ -1,0 +1,25 @@
+project_id        = "replace-with-approved-project"
+region            = "us-central1"
+clinical_hostname = "app.example.com"
+
+# Set REGIONAL before authorizing real clinical traffic.
+sql_availability = "ZONAL"
+warm_instances   = 0
+
+deploy_revision      = false
+deploy_edge          = false
+allow_public_traffic = false
+
+# Set the real approved tester egress IP range when enabling the edge.
+rehearsal_source_ranges = []
+
+# Populate these after building an image and adding the secret versions.
+# app_image         = "us-central1-docker.pkg.dev/PROJECT/eba-clinical/app@sha256:DIGEST"
+# proxy_image       = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:DIGEST"
+# super_admin_email = "admin@example.com"
+# secret_versions = {
+#   DATABASE_URL             = "1"
+#   EBA_MFA_ENCRYPTION_KEY    = "1"
+#   EBA_SUPER_ADMIN_PASSWORD = "1"
+#   SESSION_SECRET           = "1"
+# }

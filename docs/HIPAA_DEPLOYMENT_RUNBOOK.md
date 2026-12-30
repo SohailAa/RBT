@@ -19,31 +19,18 @@ This runbook walks through deploying **Effective Behavioral Approach** professio
 
 ---
 
-## Step 2: Deploy Clinical Backend & PostgreSQL on Google Cloud
+## Step 2: Rehearse the clinical deployment on Google Cloud
 
-1. Inspect [Dockerfile](../Dockerfile), [migrations/001_hipaa_postgres_schema.sql](../migrations/001_hipaa_postgres_schema.sql), and [infra/gcp-hipaa-deploy.sh](../infra/gcp-hipaa-deploy.sh).
-2. Set your deployment variables and run the automated provisioning script:
-   ```bash
-   export GCP_PROJECT_ID="eba-clinical-prod"
-   export GCP_REGION="us-central1"
-   export CLOUD_SQL_TIER="db-g1-small"        # ~$25-32/mo sweet spot (or db-f1-micro ~$12-18/mo)
-   export CLOUD_RUN_MIN_INSTANCES="1"         # set "0" for scale-to-zero (~$0-2/mo) or "1" for warm (~$15-20/mo)
-   export APP_BASE_URL="https://app.yourbrand.com"
-   export SUPER_ADMIN_EMAIL="founder@yourbrand.com"
-   export SUPER_ADMIN_PASSWORD="Replace-With-16+Char-Strong-Password!"
+Use the [production system design](PRODUCTION_SYSTEM_DESIGN.md) for provisioning, the synthetic rehearsal, and pilot acceptance. The [Terraform deployment guide](../infra/terraform/README.md) provisions the environment, stages an image by digest with a private Cloud SQL proxy, and opens the load balancer to approved testers. Use Terraform for the clinical rollout. The older shell script targets a different network and ingress model.
 
-   bash infra/gcp-hipaa-deploy.sh
-   ```
-3. On first boot with `DATABASE_URL` set, `lib/postgres.js` automatically:
-   - Connects over Google Cloud's encrypted `/cloudsql/...` socket (or TLS-enforced TCP).
-   - Runs the versioned PostgreSQL migrations, tracked in `schema_migrations`, and checks database health before opening the listener. Production also requires a separate MFA encryption key.
-   - Seeds ONLY your configured `SUPER_ADMIN` account (zero demo accounts).
-4. Verify live health and run the automated pre-flight audit:
-   ```bash
-   curl -s https://app.yourbrand.com/api/health
-   node scripts/hipaa-preflight.js --url "https://app.yourbrand.com"
-   ```
-   Confirm `"ok": true`, `"productionMode": true`, and `hipaa.clientVaultDisabled: true`. An MFA-authenticated platform administrator can also verify `"dbEngine": "postgres"` and `"persistentStorage": true`.
+After attaching the HTTPS edge with access restricted to testers, verify the app with synthetic data:
+
+```bash
+curl --fail --silent --show-error https://app.yourbrand.com/api/health
+node scripts/hipaa-preflight.js --url https://app.yourbrand.com
+```
+
+Confirm `"ok": true`, `"productionMode": true`, and `hipaa.clientVaultDisabled: true`. An MFA-authenticated platform administrator can also verify `"dbEngine": "postgres"` and `"persistentStorage": true`. Record the image digest, revision, database instance, deployment timestamp, and test evidence.
 
 ---
 
@@ -52,7 +39,7 @@ This runbook walks through deploying **Effective Behavioral Approach** professio
 | Domain | Target Host | Purpose | PHI? |
 | :--- | :--- | :--- | :---: |
 | `yourbrand.com` / `www.yourbrand.com` | Vercel (`public/website.html`) | Marketing, ROI Calculator, Pilot Inquiry Form | **No** |
-| `app.yourbrand.com` | Google Cloud Run (`eba-clinical-prod`) | Live Multi-Tenant Clinical EHR & Data Collection | **Yes** |
+| `app.yourbrand.com` | Google HTTPS load balancer → private-ingress Cloud Run | Live Multi-Tenant Clinical EHR & Data Collection | **Yes** |
 | `demo.yourbrand.com` | Vercel or separate Staging Cloud Run | Synthetic Sales Sandbox (Optional) | **No** |
 
 ---
@@ -97,7 +84,8 @@ Before onboarding your first real client (and quarterly thereafter per SOP 6):
    ```bash
    export GCP_PROJECT_ID="eba-clinical-prod"
    export GCP_REGION="us-central1"
+   export CLOUD_SQL_INSTANCE="eba-clinical-pg"
    bash scripts/gcp-backup-restore-drill.sh
    ```
-2. Verify `schema_migrations` (`001`, `002`, `003`, `004`), `SELECT COUNT(*) FROM clinics;`, `SELECT COUNT(*) FROM audit_logs;`, and `trg_audit_logs_immutable`.
+2. Verify `schema_migrations` (versions `001` through `006`), `SELECT COUNT(*) FROM clinics;`, `SELECT COUNT(*) FROM audit_logs;`, and `trg_audit_logs_immutable`.
 3. Confirm the temporary instance is deleted and paste the output row into [docs/compliance-binder/02-backup-restore-drill-log.md](compliance-binder/02-backup-restore-drill-log.md) (archived in your HIPAA Compliance Binder).
