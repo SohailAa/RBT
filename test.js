@@ -1670,7 +1670,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   }).then(async (x) => ({ s: x.status, j: await x.json() }));
 
   ok(superMe.s === 200 && superMe.j.role === 'SUPER_ADMIN' && superMe.j.is_platform_admin === true &&
-     provRes.s === 200 && provRes.j.ok && clinic2Id > 1 && ownerInviteToken && provRes.j.ownerInviteUrl.includes('?invite=') &&
+     provRes.s === 200 && provRes.j.ok && clinic2Id > 1 && ownerInviteToken && provRes.j.ownerInviteUrl.includes('/#invite=') &&
      provRes.j.license && provRes.j.license.baa_signed_by &&
      ownerAccept.s === 200 && ownerAccept.j.role === 'OWNER' && Number(ownerAccept.j.clinic_id) === Number(clinic2Id),
      'White-Glove Pilot Provisioning: Super-Admin provisions isolated Clinic #2+ with BAA and single-use OWNER invite link (zero payment system)');
@@ -1737,7 +1737,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const rbt2 = await login('samira.rbt@sunriseaba.test', 'Rbt2!StrongPassword');
   const rbt2Clients = await rbt2('GET', '/api/clients');
   const rbt2BlockedC1 = await rbt2('GET', '/api/clients/1');
-  ok(invRes.s === 200 && invToken && invRes.j.inviteUrl.includes('?invite=') &&
+  ok(invRes.s === 200 && invToken && invRes.j.inviteUrl.includes('/#invite=') &&
      invLookup.s === 200 && invLookup.j.clinicName === 'Sunrise Pediatric ABA' &&
      invAccept.s === 200 && Number(invAccept.j.clinic_id) === Number(clinic2Id) &&
      invReplay.status === 409 &&
@@ -3805,45 +3805,53 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
          provA.s === 200 && provB.s === 200,
          'Stage 3 Mandatory 2FA Gate: Super-Admin blocked until 2FA enrolled, disable blocked in prod, pilot clinics provisioned');
 
-      // Clinic A Owner accepts invite -> blocked by 2FA gate -> enrolls 2FA -> blocked by BAA gate -> signs BAA
+      // Clinic A Owner accepts invite -> blocked by 2FA gate -> enrolls 2FA -> blocked by BAA gate (core + RCM) -> signs BAA
       const ownA = makeProdClient();
-      const ownAAccept = await ownA('POST', `/api/invites/${encodeURIComponent(provA.j.ownerInviteToken)}/accept`, { name: 'Dr. Maya Owner', password: 'OwnerStrong!Password2026' });
+      const legacyInvitePathGet = await ownA('GET', `/api/invites/${encodeURIComponent(provA.j.ownerInviteToken)}`);
+      const legacyInvitePathPost = await ownA('POST', `/api/invites/${encodeURIComponent(provA.j.ownerInviteToken)}/accept`, { name: 'Dr. Maya Owner', password: 'OwnerStrong!Password2026' });
+      const ownAInspect = await ownA('POST', '/api/invites/inspect', { token: provA.j.ownerInviteToken });
+      const ownAAccept = await ownA('POST', '/api/invites/accept', { token: provA.j.ownerInviteToken, name: 'Dr. Maya Owner', password: 'OwnerStrong!Password2026' });
       const ownAGatedMfa = await ownA('GET', '/api/clients');
       const ownASetup = await ownA('POST', '/api/auth/mfa/setup', {});
       const ownAEnable = await ownA('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(ownASetup.j.secret) });
       const ownABaaBlocked = await ownA('POST', '/api/clients', { name: 'Real Child One' });
+      const ownARcmBaaBlocked = await ownA('POST', '/api/v1/billing-entries/sync', {});
       const ownASignBaa = await ownA('POST', `/api/licensing/${provA.j.license.id}/sign-agreement`, { agreement_type: 'all', signer_name: 'Dr. Maya Owner' });
-      ok(ownAAccept.s === 200 && ownAAccept.j.mfa_enrollment_required === true &&
+      ok(String(provA.j.ownerInviteUrl || '').includes('/#invite=') &&
+         legacyInvitePathGet.s === 410 && legacyInvitePathPost.s === 410 &&
+         ownAInspect.s === 200 &&
+         ownAAccept.s === 200 && ownAAccept.j.mfa_enrollment_required === true &&
          ownAGatedMfa.s === 403 && ownAGatedMfa.j.code === 'MFA_ENROLLMENT_REQUIRED' &&
          ownAEnable.s === 200 &&
          ownABaaBlocked.s === 403 && ownABaaBlocked.j.code === 'BAA_REQUIRED' &&
+         ownARcmBaaBlocked.s === 403 && ownARcmBaaBlocked.j.code === 'BAA_REQUIRED' &&
          ownASignBaa.s === 200,
-         'Stage 3 BAA Gate: Client creation blocked (BAA_REQUIRED) until Practice Owner executes HIPAA BAA');
+         'Stage 3 BAA Gate: Client & RCM writes blocked (BAA_REQUIRED) until HIPAA BAA executed, and fragment + POST-body invites enforce 410 on URL-path tokens');
 
       // Invite BCBA, RBT, and PARENT in Clinic A + RBT in Clinic B
       const invBcbaA = await ownA('POST', '/api/invites', { name: 'Clinic A BCBA', email: 'bcba@cedaraba.test', role: 'BCBA' });
       const invRbtA = await ownA('POST', '/api/invites', { name: 'Clinic A RBT', email: 'rbt@cedaraba.test', role: 'RBT' });
       const invParA = await ownA('POST', '/api/invites', { name: 'Clinic A Parent', email: 'parent@cedaraba.test', role: 'PARENT' });
       const bcbaA = makeProdClient();
-      await bcbaA('POST', `/api/invites/${encodeURIComponent(invBcbaA.j.token)}/accept`, { name: 'Clinic A BCBA', password: 'BcbaStrong!Password2026' });
+      await bcbaA('POST', '/api/invites/accept', { token: invBcbaA.j.token, name: 'Clinic A BCBA', password: 'BcbaStrong!Password2026' });
       const bcbaASetup = await bcbaA('POST', '/api/auth/mfa/setup', {});
       await bcbaA('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(bcbaASetup.j.secret) });
 
       const rbtA = makeProdClient();
-      const rbtAAcc = await rbtA('POST', `/api/invites/${encodeURIComponent(invRbtA.j.token)}/accept`, { name: 'Clinic A RBT', password: 'RbtStrong!Password2026' });
+      const rbtAAcc = await rbtA('POST', '/api/invites/accept', { token: invRbtA.j.token, name: 'Clinic A RBT', password: 'RbtStrong!Password2026' });
       const rbtASetup = await rbtA('POST', '/api/auth/mfa/setup', {});
       await rbtA('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(rbtASetup.j.secret) });
 
       const parA = makeProdClient();
-      const parAAcc = await parA('POST', `/api/invites/${encodeURIComponent(invParA.j.token)}/accept`, { name: 'Clinic A Parent', password: 'ParentStrong!Password2026' });
+      const parAAcc = await parA('POST', '/api/invites/accept', { token: invParA.j.token, name: 'Clinic A Parent', password: 'ParentStrong!Password2026' });
 
       const ownB = makeProdClient();
-      await ownB('POST', `/api/invites/${encodeURIComponent(provB.j.ownerInviteToken)}/accept`, { name: 'Dr. Oak Owner', password: 'OakStrong!Password2026' });
+      await ownB('POST', '/api/invites/accept', { token: provB.j.ownerInviteToken, name: 'Dr. Oak Owner', password: 'OakStrong!Password2026' });
       const ownBSetup = await ownB('POST', '/api/auth/mfa/setup', {});
       await ownB('POST', '/api/auth/mfa/enable', { code: MFA3.generateTotp(ownBSetup.j.secret) });
       const invRbtB = await ownB('POST', '/api/invites', { name: 'Clinic B RBT', email: 'rbt@oakwoodaba.test', role: 'RBT' });
       const rbtB = makeProdClient();
-      const rbtBAcc = await rbtB('POST', `/api/invites/${encodeURIComponent(invRbtB.j.token)}/accept`, { name: 'Clinic B RBT', password: 'RbtBStrong!Password2026' });
+      const rbtBAcc = await rbtB('POST', '/api/invites/accept', { token: invRbtB.j.token, name: 'Clinic B RBT', password: 'RbtBStrong!Password2026' });
 
       // Minimum necessary: real client created with NO auto-assigned RBTs, NO fake 480/80 auths, NO demo strings
       const cCreate = await ownA('POST', '/api/clients', { name: 'Jordan Patient' });
@@ -3896,9 +3904,10 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       const rbtLoginDeact = await makeProdClient()('POST', '/api/login', { email: 'rbt@cedaraba.test', password: 'RbtStrong!Password2026' });
       const reactRbt = await ownA('POST', `/api/staff/${rbtAAcc.j.id}/reactivate`, {});
       const pwResetInfo = await ownA('POST', `/api/staff/${rbtAAcc.j.id}/password-reset-link`, {});
-      const pwResetGet = await makeProdClient()('GET', `/api/auth/password-reset/${encodeURIComponent(pwResetInfo.j.token)}`);
-      const pwResetConf = await makeProdClient()('POST', `/api/auth/password-reset/${encodeURIComponent(pwResetInfo.j.token)}/confirm`, { password: 'NewRbtStrong!Password2026' });
-      const pwResetReplay = await makeProdClient()('POST', `/api/auth/password-reset/${encodeURIComponent(pwResetInfo.j.token)}/confirm`, { password: 'AnotherStrong!Password2026' });
+      const legacyPwGet = await makeProdClient()('GET', `/api/auth/password-reset/${encodeURIComponent(pwResetInfo.j.token)}`);
+      const pwResetGet = await makeProdClient()('POST', '/api/auth/password-reset/inspect', { token: pwResetInfo.j.token });
+      const pwResetConf = await makeProdClient()('POST', '/api/auth/password-reset/confirm', { token: pwResetInfo.j.token, password: 'NewRbtStrong!Password2026' });
+      const pwResetReplay = await makeProdClient()('POST', '/api/auth/password-reset/confirm', { token: pwResetInfo.j.token, password: 'AnotherStrong!Password2026' });
       const mfaResetRbt = await ownA('POST', `/api/staff/${rbtAAcc.j.id}/reset-mfa`, {});
       const rbtRelogin = makeProdClient();
       const rbtReloginRes = await rbtRelogin('POST', '/api/login', { email: 'rbt@cedaraba.test', password: 'NewRbtStrong!Password2026' });
@@ -3908,6 +3917,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       ok(deactRbt.s === 200 &&
          rbtAfterDeact.s === 401 && rbtLoginDeact.s === 403 &&
          reactRbt.s === 200 &&
+         String(pwResetInfo.j.resetUrl || '').includes('/#reset=') &&
+         legacyPwGet.s === 410 &&
          pwResetGet.s === 200 && pwResetConf.s === 200 && pwResetReplay.s === 409 &&
          mfaResetRbt.s === 200 &&
          rbtReloginRes.s === 200 && rbtReloginRes.j.mfa_enrollment_required === true &&
@@ -3942,6 +3953,46 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
          s3App.includes('HIPAA Encrypted DB · 15m lock') &&
          !s3App.includes("window.open('/api/clients/${c.id}/export-csv"),
          'Stage 3 Frontend UI Contracts: Account/2FA view, mandatory 2FA gate, CSV Blob downloads, archive, Care Team & staff lifecycle UI verified');
+      // Zero fake metrics/reviews, cross-clinic dashboard isolation, X-EBA-Client-IP, Clear-Site-Data, and zero external CSP/font origins
+      await ownB('POST', `/api/licensing/${provB.j.license.id}/sign-agreement`, { agreement_type: 'all', signer_name: 'Dr. Oak Owner' });
+      const cBCreate = await ownB('POST', '/api/clients', { name: 'Oakwood Learner' });
+      const todayProdStr = new Date().toISOString().slice(0, 10);
+      await ownB('POST', '/api/appointments', {
+        client_id: cBCreate.j.id, user_id: rbtBAcc.j.id, start: `${todayProdStr}T10:00`, end: `${todayProdStr}T11:00`, setting: 'Clinic'
+      });
+      await ownB('POST', `/api/clients/${cBCreate.j.id}/task-analyses`, { title: 'Oakwood Secret TA', steps: ['Step 1'] });
+      const dashProdA = await ownA('GET', '/api/dashboard', undefined, {
+        'X-EBA-Client-IP': '198.51.100.77',
+        'X-Forwarded-For': '203.0.113.99'
+      });
+      const bpProd = (dashProdA.j && dashProdA.j.bcbaKpi && dashProdA.j.bcbaKpi.behaviorPatterns) || {};
+      const rbtTrainProd = (dashProdA.j && dashProdA.j.rbtKpi && dashProdA.j.rbtKpi.trainingAndSupervision) || {};
+      const delinqProd = (dashProdA.j && dashProdA.j.adminKpi && dashProdA.j.adminKpi.documentationDelinquency) || {};
+      const snapProd = (dashProdA.j && dashProdA.j.owner && dashProdA.j.owner.clientBillingSnapshots && dashProdA.j.owner.clientBillingSnapshots[0]) || {};
+      const auditIpCheck = await ownA('GET', '/api/audit-logs');
+      const auditRows = Array.isArray(auditIpCheck.j && auditIpCheck.j.logs) ? auditIpCheck.j.logs : [];
+      const sawEdgeIp = auditRows.some((l) => l.ip_address === '198.51.100.77');
+      const prodCsp = String(dashProdA.h.get('content-security-policy') || '');
+      const indexHtmlSrc = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+      const prodLogoutRes = await ownA('POST', '/api/logout', {});
+      ok(dashProdA.s === 200 &&
+         bpProd.averageTreatmentIntegrityFidelity === null &&
+         bpProd.averageIoaAgreement === null &&
+         bpProd.pctChange === null &&
+         bpProd.peakDisruptionWindow === null &&
+         rbtTrainProd.latestFidelityScore === null &&
+         rbtTrainProd.latestFeedback === '' &&
+         delinqProd.avgTurnaroundHours === null &&
+         dashProdA.j.owner.realizationRate === null &&
+         snapProd.memberId === 'Not on file' &&
+         snapProd.copayInfo === 'Verify via eligibility check' &&
+         (dashProdA.j.bcbaKpi.todaySessions || []).every((x) => x.clientName !== 'Oakwood Learner') &&
+         (dashProdA.j.rbtKpi.dataRequirements.taskAnalyses || []).every((t) => t.title !== 'Oakwood Secret TA') &&
+         sawEdgeIp &&
+         !/fonts\.googleapis\.com|fonts\.gstatic\.com|firestore\.googleapis\.com/i.test(prodCsp) &&
+         !/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(indexHtmlSrc) &&
+         String(prodLogoutRes.h.get('clear-site-data') || '').includes('storage'),
+         'Stage 3 Zero Fake Metrics, Cross-Clinic Dashboard Isolation, X-EBA-Client-IP, Self-Hosted CSP & Clear-Site-Data Verified');
     } finally {
       try { prodChild.kill(); } catch {}
     }
