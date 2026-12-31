@@ -3596,7 +3596,7 @@ async function pullCloudSnapshotNow({ user, fbtToken, emailHint } = {}) {
     refreshToken: fbtToken || ''
   });
   if (!hydrateToken) return null;
-  const remoteSnap = await FB.firestorePullSnapshot(hydrateToken);
+  const remoteSnap = await FB.firestorePullSnapshot(hydrateToken, { role: user && user.role });
   if (remoteSnap && typeof db.mergeSnapshot === 'function') {
     db.mergeSnapshot(sanitizeSnapshotForMerge(remoteSnap));
     enforceSuperAdminPolicy();
@@ -3691,7 +3691,7 @@ async function passwordLogin(u, b, p, ctx) {
     const resolvedRole = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER', 'PARENT'].includes(rawResolvedRole) ? rawResolvedRole : 'BCBA';
 
     if (resolvedRole !== 'PARENT' && ALLOW_CLIENT_VAULT) {
-      const remoteSnap = await FB.firestorePullSnapshot(fbAuth.idToken);
+      const remoteSnap = await FB.firestorePullSnapshot(fbAuth.idToken, { role: resolvedRole });
       if (remoteSnap && typeof db.mergeSnapshot === 'function') {
         db.mergeSnapshot(sanitizeSnapshotForMerge(remoteSnap));
         enforceSuperAdminPolicy();
@@ -4084,7 +4084,7 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
     firestoreProfileSaved = Boolean(profRes && profRes.ok);
 
     if (role !== 'PARENT' && snap && !PRODUCTION_MODE) {
-      const remoteSnap = await FB.firestorePullSnapshot(fbAuth.idToken);
+      const remoteSnap = await FB.firestorePullSnapshot(fbAuth.idToken, { role });
       if (remoteSnap && typeof db.mergeSnapshot === 'function') {
         db.mergeSnapshot(remoteSnap);
       }
@@ -4401,7 +4401,7 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
   const canSyncCloud = Boolean(idToken && effUser.role !== 'PARENT');
 
   if (canSyncCloud && (action === 'pull' || action === 'merge')) {
-    const remoteSnap = await FB.firestorePullSnapshot(idToken);
+    const remoteSnap = await FB.firestorePullSnapshot(idToken, { role: effUser.role });
     if (remoteSnap && typeof db.mergeSnapshot === 'function') {
       db.mergeSnapshot(sanitizeSnapshotForMerge(remoteSnap));
       enforceSuperAdminPolicy();
@@ -14678,7 +14678,12 @@ async function handler(req, res) {
               refreshToken: fbtToken
             });
             if (writeIdToken) {
-              await FB.firestorePushSnapshot(writeIdToken, safeSnap, { updatedBy: user.email, forceAll: Boolean(ctx && ctx.forceCloudSyncAll) });
+              await FB.firestorePushSnapshot(writeIdToken, safeSnap, {
+                updatedBy: user.email,
+                clinicId: getUserClinicId(user),
+                role: user.role,
+                forceAll: Boolean(ctx && ctx.forceCloudSyncAll)
+              });
             }
           }
           if (req.headers['x-eba-client-vault'] === '1' && safeSnap && user && (isPlatformAdmin(user) || getUserClinicId(user) === 1) && out && typeof out === 'object' && !Array.isArray(out) && !out.snapshot) {

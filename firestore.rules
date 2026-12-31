@@ -1381,7 +1381,10 @@ service cloud.firestore {
 
         allow update: if !isSensitiveWorkspaceTable(tableName) &&
           isValidWorkspaceTableSnapshot(request.resource.data, tableName) &&
-          areImmutableFieldsUnchanged(['clinicId', 'table', 'tableName', 'createdAt', 'created_at']) &&
+          areImmutableFieldsUnchanged(['table', 'tableName', 'createdAt', 'created_at']) &&
+          (!('clinicId' in resource.data) ||
+           (('clinicId' in request.resource.data) &&
+            request.resource.data.clinicId == resource.data.clinicId)) &&
           exists(workspaceDocPath(workspaceId)) &&
           (
             isSuperAdmin() ||
