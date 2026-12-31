@@ -27,7 +27,7 @@ rules_version = '2';
 //      - name: string (required, 1..120 chars) - Full name
 //      - displayName: string (optional, 1..120 chars) - Preferred display name
 //      - email: string (required, valid email, <= 254 chars, immutable on self-update) - PII
-//      - role: string (required, enum: 'SUPER_ADMIN' | 'OWNER' | 'ADMIN' | 'BCBA' | 'RBT' | 'PARENT')
+//      - role: string (required, enum: 'SUPER_ADMIN' | 'OWNER' | 'ADMIN' | 'BCBA' | 'RBT' | 'BILLER' | 'PARENT')
 //      - clinicId: string (1..128 chars) | positive int (required for all tenant roles;
 //                  absent/null/0 ONLY for platform 'SUPER_ADMIN')
 //      - active: bool (optional; if present must be true for active access)
@@ -51,12 +51,15 @@ rules_version = '2';
 //      - id, workspaceId, ownerId, licenseKey, status, version, schemaVersion, tables, autoIds, rowCounts, notes
 //
 // 3. Subcollection: workspaces/{workspaceId}/tables/{tableName}
-//    Document ID: Clinical table snapshot name.
-//    Sensitive multi-tenant auth/licensing/audit tables ('users', 'user_sessions',
-//    'clinic_licenses', 'clinics', 'staff_invites', 'audit_logs') are STRICTLY DENIED
-//    from all client-side mutation (create/update/delete) and restricted to SUPER_ADMIN read only.
+//    Document ID: Clinical or RCM table snapshot name.
+//    Sensitive multi-tenant auth/session/licensing/security/audit tables ('users', 'user_sessions',
+//    'clinic_licenses', 'clinics', 'staff_invites', 'audit_logs', 'password_reset_tokens',
+//    'mfa_consumed_challenges', 'rate_limits', 'native_sessions', 'field_mutations') are STRICTLY
+//    DENIED from all client-side mutation (create/update/delete) and restricted to SUPER_ADMIN read only.
 //    Non-sensitive clinic tables are restricted to SUPER_ADMIN or same-clinic OWNER/ADMIN
 //    on a clinic-scoped parent workspace doc whose clinicId matches.
+//    Same-clinic BILLER accounts have least-privilege read/create/update ONLY on RCM billing tables
+//    ('rcm_*') and read-only on 'sync_state' (no delete, no clinical tables, no sensitive tables).
 //
 // 4. Collection: clients/{clientId}
 //    Document ID: Client identifier
@@ -384,11 +387,11 @@ service cloud.firestore {
     // Role management hierarchy for /users/{userId}:
     // - Only SUPER_ADMIN can assign/manage SUPER_ADMIN.
     // - Only SUPER_ADMIN or same-clinic OWNER can assign/manage OWNER.
-    // - Only SUPER_ADMIN or same-clinic OWNER/ADMIN can assign/manage ADMIN/BCBA/RBT/PARENT.
+    // - Only SUPER_ADMIN or same-clinic OWNER/ADMIN can assign/manage ADMIN/BCBA/RBT/BILLER/PARENT.
     function canManageRoleInClinic(targetRole, targetClinicId) {
       return (targetRole == 'SUPER_ADMIN' && isSuperAdmin()) ||
         (targetRole == 'OWNER' && (isSuperAdmin() || (hasActiveRole(['OWNER']) && sameTenantStrict(targetClinicId)))) ||
-        (targetRole in ['ADMIN', 'BCBA', 'RBT', 'PARENT'] && isClinicAdmin(targetClinicId));
+        (targetRole in ['ADMIN', 'BCBA', 'RBT', 'BILLER', 'PARENT'] && isClinicAdmin(targetClinicId));
     }
 
     // Workspace parent document helper (clinic-scoped workspace access)
@@ -400,6 +403,13 @@ service cloud.firestore {
       return exists(workspaceDocPath(workspaceId)) &&
         ('clinicId' in get(workspaceDocPath(workspaceId)).data) &&
         isClinicAdmin(get(workspaceDocPath(workspaceId)).data.clinicId);
+    }
+
+    function isClinicBillerOfWorkspace(workspaceId) {
+      return exists(workspaceDocPath(workspaceId)) &&
+        ('clinicId' in get(workspaceDocPath(workspaceId)).data) &&
+        hasActiveRole(['BILLER']) &&
+        sameTenantStrict(get(workspaceDocPath(workspaceId)).data.clinicId);
     }
 
     // Clinical workflow helpers (Session Notes & Social Stories)
@@ -450,7 +460,7 @@ service cloud.firestore {
         'updatedAt', 'updated_at', 'createdAt', 'created_at', 'lastLoginAt',
         'updatedBy', 'updated_by'
       ];
-      let validRoles = ['SUPER_ADMIN', 'OWNER', 'ADMIN', 'BCBA', 'RBT', 'PARENT'];
+      let validRoles = ['SUPER_ADMIN', 'OWNER', 'ADMIN', 'BCBA', 'RBT', 'BILLER', 'PARENT'];
       let validStatuses = ['active', 'invited', 'inactive', 'suspended', 'disabled', 'revoked'];
       let validClinicForRole = (data.role == 'SUPER_ADMIN')
         ? (!('clinicId' in data) || data.clinicId == null || data.clinicId == 0)
@@ -517,7 +527,7 @@ service cloud.firestore {
     }
 
     // 3. Validators for workspaces/{workspaceId}/tables/{tableName}
-    // Sensitive auth, session, licensing, invite, tenant, and audit tables are NEVER mutable from clients.
+    // Sensitive auth, session, licensing, invite, tenant, security, and audit tables are NEVER mutable from clients.
     function isSensitiveWorkspaceTable(tableName) {
       return tableName in [
         'users',
@@ -525,7 +535,43 @@ service cloud.firestore {
         'clinic_licenses',
         'clinics',
         'staff_invites',
-        'audit_logs'
+        'audit_logs',
+        'password_reset_tokens',
+        'mfa_consumed_challenges',
+        'rate_limits',
+        'native_sessions',
+        'field_mutations'
+      ];
+    }
+
+    // Integrated ABA Billing / RCM MVP tables
+    function isRcmWorkspaceTable(tableName) {
+      return tableName in [
+        'rcm_payers',
+        'rcm_payer_plans',
+        'rcm_payer_contracts',
+        'rcm_fee_schedules',
+        'rcm_payer_rules',
+        'rcm_patient_insurance',
+        'rcm_eligibility_checks',
+        'rcm_authorizations',
+        'rcm_authorization_lines',
+        'rcm_authorization_ledger',
+        'rcm_billing_lines',
+        'rcm_billing_holds',
+        'rcm_claims',
+        'rcm_claim_lines',
+        'rcm_claim_submissions',
+        'rcm_claim_acknowledgments',
+        'rcm_era_imports',
+        'rcm_payments',
+        'rcm_payment_allocations',
+        'rcm_denials',
+        'rcm_domain_events',
+        'rcm_client_billing_profiles',
+        'rcm_private_invoices',
+        'rcm_private_invoice_lines',
+        'rcm_private_invoice_payments'
       ];
     }
 
@@ -536,9 +582,10 @@ service cloud.firestore {
         'appointments', 'authorizations', 'supervision_logs', 'task_analyses',
         'fidelity_ioa_logs', 'client_assessments', 'assessment_findings',
         'smart_goal_drafts', 'assignments', 'leads', 'facility_models',
-        'facility_signups', 'meta', 'sync_state'
+        'facility_signups', 'meta', 'sync_state',
+        'reauth_reports', 'staff_profiles', 'staff_documents'
       ];
-      return tableName in mutableTables;
+      return (tableName in mutableTables) || isRcmWorkspaceTable(tableName);
     }
 
     function isValidClinicalTableName(tableName) {
@@ -1291,15 +1338,25 @@ service cloud.firestore {
         (('clinicId' in resource.data) && isClinicAdmin(resource.data.clinicId));
 
       // Workspace Table Snapshots: workspaces/{workspaceId}/tables/{tableName}
-      // - Sensitive tables ('users', 'user_sessions', 'clinic_licenses', 'clinics', 'staff_invites', 'audit_logs')
-      //   are ALWAYS denied from client-side mutation (create/update/delete) and restricted to SUPER_ADMIN read only.
+      // - Sensitive tables ('users', 'user_sessions', 'clinic_licenses', 'clinics', 'staff_invites',
+      //   'audit_logs', 'password_reset_tokens', 'mfa_consumed_challenges', 'rate_limits',
+      //   'native_sessions', 'field_mutations') are ALWAYS denied from client-side mutation
+      //   (create/update/delete) and restricted to SUPER_ADMIN read only.
       // - Non-sensitive tables require existing parent workspace + SUPER_ADMIN or matching-clinicId OWNER/ADMIN.
+      // - Same-clinic BILLER has least-privilege read/create/update ONLY on RCM tables ('rcm_*')
+      //   and read-only on 'sync_state' (no delete, no non-RCM clinical tables, no sensitive tables).
       match /tables/{tableName} {
         allow read: if isValidClinicalTableName(tableName) && (
           isSuperAdmin() ||
           (
             !isSensitiveWorkspaceTable(tableName) &&
             isClinicAdminOfWorkspace(workspaceId) &&
+            (!('clinicId' in resource.data) || sameTenantStrict(resource.data.clinicId))
+          ) ||
+          (
+            !isSensitiveWorkspaceTable(tableName) &&
+            (isRcmWorkspaceTable(tableName) || tableName == 'sync_state') &&
+            isClinicBillerOfWorkspace(workspaceId) &&
             (!('clinicId' in resource.data) || sameTenantStrict(resource.data.clinicId))
           )
         );
@@ -1313,6 +1370,12 @@ service cloud.firestore {
               isClinicAdminOfWorkspace(workspaceId) &&
               ('clinicId' in request.resource.data) &&
               request.resource.data.clinicId == get(workspaceDocPath(workspaceId)).data.clinicId
+            ) ||
+            (
+              isRcmWorkspaceTable(tableName) &&
+              isClinicBillerOfWorkspace(workspaceId) &&
+              ('clinicId' in request.resource.data) &&
+              request.resource.data.clinicId == get(workspaceDocPath(workspaceId)).data.clinicId
             )
           );
 
@@ -1324,6 +1387,12 @@ service cloud.firestore {
             isSuperAdmin() ||
             (
               isClinicAdminOfWorkspace(workspaceId) &&
+              ('clinicId' in request.resource.data) &&
+              request.resource.data.clinicId == get(workspaceDocPath(workspaceId)).data.clinicId
+            ) ||
+            (
+              isRcmWorkspaceTable(tableName) &&
+              isClinicBillerOfWorkspace(workspaceId) &&
               ('clinicId' in request.resource.data) &&
               request.resource.data.clinicId == get(workspaceDocPath(workspaceId)).data.clinicId
             )

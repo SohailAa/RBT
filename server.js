@@ -388,7 +388,7 @@ function buildSealedSessionCookie(usr, jti, expMs, iatMs, actMs, ctx = null, tok
 }
 function isSealedRolePermitted(sealed) {
   if (!sealed || !sealed.role) return false;
-  if (['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'].includes(sealed.role)) return true;
+  if (['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER', 'PARENT'].includes(sealed.role)) return true;
   if (sealed.role === 'SUPER_ADMIN') {
     return Boolean(ALLOW_DEMO_SUPER_ADMIN || (SUPER_ADMIN_ENV_CONFIGURED && sealed.email === SUPER_ADMIN_ENV_EMAIL));
   }
@@ -3688,7 +3688,7 @@ async function passwordLogin(u, b, p, ctx) {
     const fbUid = fbAuth.localId;
     const fbProfile = await FB.firestoreGetUserProfile(fbAuth.idToken, fbUid);
     const rawResolvedRole = String((fbProfile && fbProfile.role) || (row && row.role) || 'BCBA').toUpperCase();
-    const resolvedRole = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'].includes(rawResolvedRole) ? rawResolvedRole : 'BCBA';
+    const resolvedRole = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER', 'PARENT'].includes(rawResolvedRole) ? rawResolvedRole : 'BCBA';
 
     if (resolvedRole !== 'PARENT' && ALLOW_CLIENT_VAULT) {
       const remoteSnap = await FB.firestorePullSnapshot(fbAuth.idToken);
@@ -3989,7 +3989,7 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
   let role = 'BCBA';
   let targetClinicId = 1;
   if (inviteRow) {
-    role = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'].includes(String(inviteRow.role || '').toUpperCase())
+    role = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER', 'PARENT'].includes(String(inviteRow.role || '').toUpperCase())
       ? String(inviteRow.role).toUpperCase()
       : 'RBT';
     targetClinicId = Number(inviteRow.clinic_id) || 1;
@@ -4011,7 +4011,7 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
   if (existing) bad(409, 'An account with this email already exists. Please sign in.');
 
   // Enforce clinic seat cap for clinical/admin invites
-  if (inviteRow && ['BCBA', 'RBT', 'ADMIN'].includes(role)) {
+  if (inviteRow && ['BCBA', 'RBT', 'ADMIN', 'BILLER'].includes(role)) {
     const cLic = getClinicLicense(targetClinicId);
     if (cLic) {
       const clinicSeats = all('SELECT id,role,clinic_id,status FROM users').filter((usr) =>
@@ -4089,7 +4089,11 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
         db.mergeSnapshot(remoteSnap);
       }
       const mergedSnap = FB.saveVaultSnapshot(db) || snap;
-      const pushRes = await FB.firestorePushSnapshot(fbAuth.idToken, mergedSnap, { updatedBy: effEmail });
+      const pushRes = await FB.firestorePushSnapshot(fbAuth.idToken, mergedSnap, {
+        updatedBy: effEmail,
+        clinicId: targetClinicId,
+        role
+      });
       firestoreDataSaved = Boolean(pushRes && pushRes.ok);
       cloudHydrated = true;
     }
@@ -4450,7 +4454,9 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
       const safeAfterSnap = stripSuperAdminFromClientSnapshot(afterSnap);
       if (canSyncCloud && (action === 'push' || action === 'merge' || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(pMethod)) && safeAfterSnap) {
         cloudSyncResult = await FB.firestorePushSnapshot(idToken, safeAfterSnap, {
-          updatedBy: effUser.email
+          updatedBy: effUser.email,
+          clinicId: getUserClinicId(effUser),
+          role: effUser.role
         });
       }
       const fbStatus = FB.getFirebaseStatus(db);
@@ -4470,6 +4476,8 @@ route('POST', '/api/firebase/sync', async (u, b, _p, ctx) => {
   if (canSyncCloud && safeClientSnap && (action === 'push' || action === 'merge')) {
     cloudSyncResult = await FB.firestorePushSnapshot(idToken, safeClientSnap, {
       updatedBy: effUser.email,
+      clinicId: getUserClinicId(effUser),
+      role: effUser.role,
       forceAll: action === 'push'
     });
   }
@@ -5415,7 +5423,7 @@ route('POST', '/api/invites', (u, b, _p, ctx) => {
   need(u, 'OWNER', 'ADMIN', 'SUPER_ADMIN');
   const email = String(b.email || '').trim().toLowerCase();
   const name = String(b.name || '').trim();
-  const allowedRoles = isPlatformAdmin(u) ? ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'] : ['BCBA', 'RBT', 'ADMIN', 'PARENT'];
+  const allowedRoles = isPlatformAdmin(u) ? ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER', 'PARENT'] : ['BCBA', 'RBT', 'ADMIN', 'BILLER', 'PARENT'];
   const requested = String(b.role || '').toUpperCase();
   const role = allowedRoles.includes(requested) ? requested : 'RBT';
   if (!email || !email.includes('@')) bad(400, 'Valid staff email is required');
@@ -5424,9 +5432,9 @@ route('POST', '/api/invites', (u, b, _p, ctx) => {
 
   const targetClinicId = (b.clinic_id && isPlatformAdmin(u)) ? Number(b.clinic_id) : getUserClinicId(u);
   const lic = getClinicLicense(targetClinicId);
-  if (lic && ['OWNER', 'BCBA', 'RBT', 'ADMIN'].includes(role)) {
+  if (lic && ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER'].includes(role)) {
     const activeSeats = all('SELECT id,role,clinic_id,status FROM users').filter((usr) =>
-      (Number(usr.clinic_id) || 1) === targetClinicId && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
+      (Number(usr.clinic_id) || 1) === targetClinicId && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER', 'BILLER'].includes(usr.role)
     ).length;
     if (activeSeats >= Number(lic.max_seats)) {
       bad(403, `License Clinician Seat Cap Reached (${lic.max_seats} staff seats max). Upgrade seats before inviting additional clinicians.`);
@@ -5493,12 +5501,12 @@ route('POST', '/api/invites/:token/accept', async (u, b, p, ctx) => {
   if (get('SELECT id FROM users WHERE email=?', email)) bad(409, 'An account with this email already exists.');
 
   const clinicId = Number(inv.clinic_id) || 1;
-  const role = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'PARENT'].includes(String(inv.role || '').toUpperCase()) ? String(inv.role).toUpperCase() : 'RBT';
-  if (['OWNER', 'BCBA', 'RBT', 'ADMIN'].includes(role)) {
+  const role = ['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER', 'PARENT'].includes(String(inv.role || '').toUpperCase()) ? String(inv.role).toUpperCase() : 'RBT';
+  if (['OWNER', 'BCBA', 'RBT', 'ADMIN', 'BILLER'].includes(role)) {
     const cLic = getClinicLicense(clinicId);
     if (cLic) {
       const clinicSeats = all('SELECT id,role,clinic_id,status FROM users').filter((usr) =>
-        (Number(usr.clinic_id) || 1) === clinicId && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER'].includes(usr.role)
+        (Number(usr.clinic_id) || 1) === clinicId && String(usr.status || 'active') !== 'disabled' && ['BCBA', 'RBT', 'ADMIN', 'OWNER', 'BILLER'].includes(usr.role)
       ).length;
       if (clinicSeats >= Number(cLic.max_seats)) {
         bad(403, `Clinic seat cap reached (${cLic.max_seats} max seats). Practice Owner must upgrade seats before adding staff.`);
