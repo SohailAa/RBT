@@ -2473,7 +2473,7 @@ p {
             </div>
             <div class="app-frame-status">
               <svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#34d399"/></svg>
-              <span>Live UI Preview</span>
+              <span>Illustrative UI Preview · Sample Data</span>
             </div>
           </div>
 
@@ -2879,7 +2879,7 @@ p {
     <div class="wrap">
       <div class="section-head">
         <h2>Estimate annual clinical hours reclaimed</h2>
-        <p>Adjust your supervising BCBA and field RBT counts to project annual documentation time returned to direct therapy.</p>
+        <p>Modeled estimate for illustration only — adjust your supervising BCBA and field RBT counts to project potential annual documentation time returned to direct therapy.</p>
       </div>
 
       <div class="roi-grid">
@@ -3601,6 +3601,11 @@ p {
 
   async function directLogin(email) {
     try {
+      const cfg = await fetch('/api/config/public').then((r) => r.json()).catch(() => ({}));
+      if (cfg && cfg.productionMode) {
+        window.location.href = '/';
+        return;
+      }
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -83,10 +83,10 @@ async function verifyDatabase() {
 
     const migRes = await client.query('SELECT version FROM schema_migrations ORDER BY version');
     const versions = new Set((migRes.rows || []).map((r) => r.version));
-    check('Migration 001 applied', versions.has('001_hipaa_postgres_schema'));
-    check('Migration 002 applied', versions.has('002_reauth_reports'));
-    check('Migration 003 applied', versions.has('003_hipaa_production_hardening'));
-    check('Migration 004 applied', versions.has('004_clinical_staff_profiles'));
+    const expectedMigrations = PG.listMigrationFiles();
+    for (const m of expectedMigrations) {
+      check(`Migration ${m.version} applied`, versions.has(m.version), m.filename);
+    }
 
     const trigRes = await client.query("SELECT trigger_name FROM information_schema.triggers WHERE event_object_table = 'audit_logs' AND trigger_name = 'trg_audit_logs_immutable'");
     check('Immutable audit_logs trigger active', (trigRes.rows || []).length > 0, 'Prevents UPDATE/DELETE on audit_logs');
@@ -153,6 +153,15 @@ async function verifyLiveUrl() {
 
     const reindex = await fetch(`${targetUrl}/api/clients/reindex`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     check('Unauthenticated /api/clients/reindex blocked (401/403)', reindex.status === 401 || reindex.status === 403, `HTTP ${reindex.status}`);
+
+    const rootRes = await fetch(`${targetUrl}/`);
+    const rootHtml = await rootRes.text().catch(() => '');
+    const rootCsp = String(rootRes.headers.get('content-security-policy') || '');
+    check('Root HTML has zero third-party Google Fonts links', !/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(rootHtml));
+    check('Production CSP blocks external font/Firebase hosts', !/fonts\.googleapis\.com|fonts\.gstatic\.com|firestore\.googleapis\.com|identitytoolkit\.googleapis\.com/i.test(rootCsp));
+
+    const storyLink = await fetch(`${targetUrl}/s/probe-token`);
+    check('Legacy public story link /s/* disabled (410)', storyLink.status === 410, `HTTP ${storyLink.status}`);
   } catch (err) {
     check('Live HTTPS checks', false, err && err.message ? err.message : 'Request failed');
   }

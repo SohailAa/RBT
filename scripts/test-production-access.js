@@ -84,7 +84,7 @@ async function main() {
     const clinic = (await pool.query("INSERT INTO clinics(name,baa_status) VALUES ('Synthetic Clinic','executed') RETURNING id")).rows[0].id;
     async function invite(role, email) {
       const invite = await post('/api/invites', { role, email, name: role, clinic_id: clinic }, admin.cookie);
-      return post(`/api/invites/${invite.json.token}/accept`, { password });
+      return post('/api/invites/accept', { token: invite.json.token, password });
     }
 
     const clinician = await invite('BCBA', 'synthetic-bcba@eba.test');

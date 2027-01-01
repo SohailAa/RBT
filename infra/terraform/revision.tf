@@ -4,6 +4,7 @@ locals {
     EBA_PRODUCTION_MODE          = "1"
     EBA_DISABLE_NETWORK_FIREBASE = "1"
     TRUST_PROXY                  = "1"
+    EBA_TRUST_EDGE_IP_HEADER     = "1"
     PG_POOL_MAX                  = "3"
     APP_BASE_URL                 = "https://${var.clinical_hostname}"
     EBA_SUPER_ADMIN_EMAIL        = var.super_admin_email

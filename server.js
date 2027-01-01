@@ -1,4 +1,5 @@
 const http = require('http');
+const net = require('node:net');
 const path = require('path');
 const crypto = require('crypto');
 const { createDatabase, MemoryDB } = require('./lib/db');
@@ -14,6 +15,7 @@ const RCM_TABLE_SET = new Set(ALL_RCM_TABLES);
 const PORT = process.env.PORT || 3000;
 const ON_VERCEL = !!process.env.VERCEL;
 const PRODUCTION_MODE = process.env.EBA_PRODUCTION_MODE === '1';
+const ALLOW_NON_PG_PROD_TEST = process.env.NODE_ENV === 'test' && process.env.EBA_ALLOW_NON_PG_PROD_TEST === '1';
 const API_ONLY = process.env.EBA_API_ONLY === '1';
 const SECURITY_HEADERS = securityHeaders(PRODUCTION_MODE, ON_VERCEL || PRODUCTION_MODE);
 const serveWeb = API_ONLY ? null : require('./apps/web/server').createWebHandler({
@@ -50,7 +52,6 @@ const RAW_SESSION_SECRET = String(process.env.SESSION_SECRET || '').trim();
 if (PRODUCTION_MODE && RAW_SESSION_SECRET.length < 32) {
   throw new Error('[SECURITY FATAL] EBA_PRODUCTION_MODE=1 requires SESSION_SECRET environment variable (>= 32 characters).');
 }
-const ALLOW_NON_PG_PROD_TEST = process.env.NODE_ENV === 'test' && process.env.EBA_ALLOW_NON_PG_PROD_TEST === '1';
 const dbPath = process.env.EBA_DB_PATH || path.join(__dirname, 'eba.db');
 const db = createDatabase(dbPath, { requirePostgres: PRODUCTION_MODE && !ALLOW_NON_PG_PROD_TEST });
 const DB_ENGINE = db.engine || (ON_VERCEL ? 'memory' : 'sqlite');
@@ -67,6 +68,9 @@ if (PRODUCTION_MODE && RAW_MFA_ENC_KEY.length < 32 && !ALLOW_NON_PG_PROD_TEST) {
 }
 if (PRODUCTION_MODE && RAW_MFA_ENC_KEY && RAW_MFA_ENC_KEY === RAW_SESSION_SECRET && !ALLOW_NON_PG_PROD_TEST) {
   throw new Error('[SECURITY FATAL] EBA_MFA_ENCRYPTION_KEY must be distinct from SESSION_SECRET so rotating session secrets cannot break 2FA.');
+}
+if (ON_VERCEL && PRODUCTION_MODE && process.env.EBA_VERCEL_BAA_EXECUTED !== '1' && !ALLOW_NON_PG_PROD_TEST) {
+  throw new Error('[SECURITY FATAL] Refusing to run EBA_PRODUCTION_MODE=1 on Vercel without EBA_VERCEL_BAA_EXECUTED=1 (requires signed Vercel Enterprise HIPAA BAA).');
 }
 const MFA_ENC_KEY = RAW_MFA_ENC_KEY || SECRET;
 if (!RAW_SESSION_SECRET && process.env.NODE_ENV !== 'test') {
@@ -121,6 +125,7 @@ CREATE TABLE IF NOT EXISTS staff_documents(id INTEGER PRIMARY KEY, user_id INTEG
   try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_by TEXT DEFAULT ''"); } catch (e) {}
   try { db.exec("ALTER TABLE rcm_billing_lines ADD COLUMN override_at TEXT DEFAULT ''"); } catch (e) {}
   try { db.exec("ALTER TABLE users ADD COLUMN firebase_uid TEXT DEFAULT ''"); } catch (e) {}
+  try { db.exec("ALTER TABLE staff_invites ADD COLUMN token_hash TEXT DEFAULT ''"); } catch (e) {}
   try { db.exec("ALTER TABLE users ADD COLUMN created_at TEXT DEFAULT ''"); } catch (e) {}
   try { db.exec("ALTER TABLE users ADD COLUMN clinic_id INTEGER DEFAULT 1"); } catch (e) {}
   try { db.exec("ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0"); } catch (e) {}
@@ -1377,7 +1382,7 @@ function enforceSuperAdminPolicy() {
   }
 }
 
-const CLIENT_VAULT_BLOCKED_TABLES = new Set(['user_sessions', 'staff_invites', 'clinic_licenses', 'clinics', 'audit_logs', 'leads', 'password_reset_tokens', 'mfa_consumed_challenges', 'rate_limits']);
+const CLIENT_VAULT_BLOCKED_TABLES = new Set(['user_sessions', 'staff_invites', 'clinic_licenses', 'clinics', 'audit_logs', 'leads', 'password_reset_tokens', 'mfa_consumed_challenges', 'rate_limits', 'native_sessions', 'field_mutations']);
 
 function sanitizeSnapshotForMerge(snapshot) {
   if (!snapshot || typeof snapshot !== 'object' || !snapshot.tables) return snapshot;
@@ -3109,6 +3114,13 @@ function checkRateLimit(key, maxHits = 30, windowMs = 60000) {
   rateBuckets.set(key, arr);
 }
 function extractClientIp(req) {
+  if (PRODUCTION_MODE || process.env.EBA_TRUST_EDGE_IP_HEADER === '1') {
+    const edgeRaw = String((req && req.headers && req.headers['x-eba-client-ip']) || '').trim();
+    if (edgeRaw) {
+      const candidate = edgeRaw.split(',').map((s) => s.trim()).find((s) => net.isIP(s) !== 0);
+      if (candidate) return candidate.slice(0, 64);
+    }
+  }
   const vercelIp = ON_VERCEL && String((req && req.headers && req.headers['x-vercel-forwarded-for']) || '').split(',').map((s) => s.trim()).filter(Boolean).pop();
   if (vercelIp) return vercelIp.slice(0, 64);
   if (ON_VERCEL || PRODUCTION_MODE || process.env.TRUST_PROXY === '1') {
@@ -3116,6 +3128,19 @@ function extractClientIp(req) {
     if (xffParts.length) return xffParts[xffParts.length - 1].slice(0, 64);
   }
   return String((req && req.socket && req.socket.remoteAddress) || '127.0.0.1').trim().slice(0, 64);
+}
+function hashInviteToken(rawToken) {
+  return crypto.createHash('sha256').update('eba-invite:' + String(rawToken || '').trim()).digest('hex');
+}
+function findInviteByToken(rawToken) {
+  const clean = String(rawToken || '').trim();
+  if (!clean) return null;
+  const byHash = get('SELECT * FROM staff_invites WHERE token_hash=?', hashInviteToken(clean));
+  if (byHash) return byHash;
+  if (!PRODUCTION_MODE) {
+    return get('SELECT * FROM staff_invites WHERE token=?', clean);
+  }
+  return null;
 }
 
 // ---------- progress & clinical mastery intelligence ----------
@@ -3968,7 +3993,7 @@ route('POST', '/api/auth/register', async (u, b, p, ctx) => {
 
   let inviteRow = null;
   if (inviteToken) {
-    inviteRow = get('SELECT * FROM staff_invites WHERE token=?', inviteToken);
+    inviteRow = findInviteByToken(inviteToken);
     if (!inviteRow) bad(404, 'Invalid or unknown clinic invitation token.');
     if (inviteRow.accepted_at) bad(409, 'This invitation link has already been used.');
     if (inviteRow.expires_at && new Date(inviteRow.expires_at).getTime() < Date.now()) {
@@ -4173,11 +4198,11 @@ route('POST', '/api/auth/password-reset', async (u, b, _p, ctx) => {
   };
 }, { public: true });
 
-route('GET', '/api/auth/password-reset/:token', (_u, _b, p, ctx) => {
+function inspectPasswordResetToken(rawToken, ctx) {
   checkRateLimit(`pwreset_get:${(ctx && ctx.ip) || 'anon'}`, 15, 60000);
-  const rawToken = String(p.token || '').trim();
-  if (!rawToken) bad(404, 'Reset token is required.');
-  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const clean = String(rawToken || '').trim();
+  if (!clean) bad(404, 'Reset token is required.');
+  const tokenHash = crypto.createHash('sha256').update(clean).digest('hex');
   const row = get('SELECT * FROM password_reset_tokens WHERE token_hash=?', tokenHash);
   if (!row) bad(404, 'Invalid or unknown password reset link.');
   if (row.used_at) bad(409, 'This password reset link has already been used.');
@@ -4194,13 +4219,12 @@ route('GET', '/api/auth/password-reset/:token', (_u, _b, p, ctx) => {
     strongPasswordRequired: PRODUCTION_MODE,
     expiresAt: row.expires_at
   };
-}, { public: true });
-
-route('POST', '/api/auth/password-reset/:token/confirm', (_u, b, p, ctx) => {
+}
+function confirmPasswordResetToken(rawToken, newPasswordRaw, ctx) {
   checkRateLimit(`pwreset_confirm:${(ctx && ctx.ip) || 'anon'}`, 10, 60000);
-  const rawToken = String(p.token || '').trim();
-  if (!rawToken) bad(404, 'Reset token is required.');
-  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const clean = String(rawToken || '').trim();
+  if (!clean) bad(404, 'Reset token is required.');
+  const tokenHash = crypto.createHash('sha256').update(clean).digest('hex');
   const row = get('SELECT * FROM password_reset_tokens WHERE token_hash=?', tokenHash);
   if (!row) bad(404, 'Invalid or unknown password reset link.');
   if (row.used_at) bad(409, 'This password reset link has already been used.');
@@ -4210,7 +4234,7 @@ route('POST', '/api/auth/password-reset/:token/confirm', (_u, b, p, ctx) => {
   const usr = get('SELECT * FROM users WHERE id=?', row.user_id);
   if (!usr) bad(404, 'Account not found.');
   if (String(usr.status || 'active') === 'disabled') bad(403, 'This account has been deactivated by your clinic administrator.');
-  const newPassword = String((b && b.password) || '');
+  const newPassword = String(newPasswordRaw || '');
   const pwCheck = MFA.validatePasswordStrength(newPassword, PRODUCTION_MODE);
   if (!pwCheck.ok) bad(400, pwCheck.error);
   const nowIso = new Date().toISOString();
@@ -4227,6 +4251,24 @@ route('POST', '/api/auth/password-reset/:token/confirm', (_u, b, p, ctx) => {
     details: `Completed single-use password reset for ${usr.email} and revoked all existing sessions`
   });
   return { ok: true, email: usr.email };
+}
+
+route('POST', '/api/auth/password-reset/inspect', (_u, b, _p, ctx) => {
+  return inspectPasswordResetToken(b && b.token, ctx);
+}, { public: true });
+
+route('POST', '/api/auth/password-reset/confirm', (_u, b, _p, ctx) => {
+  return confirmPasswordResetToken(b && b.token, b && b.password, ctx);
+}, { public: true });
+
+route('GET', '/api/auth/password-reset/:token', (_u, _b, p, ctx) => {
+  if (PRODUCTION_MODE) bad(410, 'URL-path reset tokens are disabled in HIPAA production mode. Use POST /api/auth/password-reset/inspect.');
+  return inspectPasswordResetToken(p.token, ctx);
+}, { public: true });
+
+route('POST', '/api/auth/password-reset/:token/confirm', (_u, b, p, ctx) => {
+  if (PRODUCTION_MODE) bad(410, 'URL-path reset tokens are disabled in HIPAA production mode. Use POST /api/auth/password-reset/confirm.');
+  return confirmPasswordResetToken(p.token, b && b.password, ctx);
 }, { public: true });
 
 route('POST', '/api/auth/firebase', async (u, b, p, ctx) => {
@@ -4509,6 +4551,7 @@ route('POST', '/api/logout', (u, b, p, ctx) => {
     `fbt=; HttpOnly; SameSite=Lax; Max-Age=0; Path=/${sec}`,
     `ebs=; HttpOnly; SameSite=Lax; Max-Age=0; Path=/${sec}`
   ];
+  ctx.extraHeaders = { 'Clear-Site-Data': '"cache", "storage"' };
   return {};
 });
 route('GET', '/api/me', (u, _b, _p, ctx) => {
@@ -5049,15 +5092,16 @@ route('POST', '/api/clinics/provision', (u, b, _p, ctx) => {
   const licenseId = Number(lr.lastInsertRowid);
   run('UPDATE clinics SET license_id=? WHERE id=?', licenseId, clinicId);
 
-  // Auto-generate a 7-day single-use OWNER onboarding invite link (zero hardcoded passwords!)
+  // Auto-generate a 7-day single-use OWNER onboarding invite link (zero hardcoded passwords, SHA-256 hashed at rest!)
   const inviteToken = 'inv_' + crypto.randomBytes(16).toString('hex');
+  const inviteTokenHash = hashInviteToken(inviteToken);
   const invExpiresAt = new Date(Date.now() + 7 * 86400e3).toISOString();
   run(
-    'INSERT INTO staff_invites(clinic_id,email,name,role,token,invited_by,expires_at,accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-    clinicId, ownerEmail, ownerName, 'OWNER', inviteToken, u.name, invExpiresAt, '', nowIso
+    'INSERT INTO staff_invites(clinic_id,email,name,role,token,token_hash,invited_by,expires_at,accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    clinicId, ownerEmail, ownerName, 'OWNER', PRODUCTION_MODE ? '' : inviteToken, inviteTokenHash, u.name, invExpiresAt, '', nowIso
   );
   const baseUrl = process.env.APP_BASE_URL || (ctx && ctx.origin) || `http://localhost:${PORT}`;
-  const ownerInviteUrl = `${baseUrl}/?invite=${encodeURIComponent(inviteToken)}`;
+  const ownerInviteUrl = `${baseUrl}/#invite=${encodeURIComponent(inviteToken)}`;
 
   logAudit(u, {
     clinic_id: clinicId,
@@ -5396,7 +5440,7 @@ route('POST', '/api/staff/:id/password-reset-link', (u, _b, p, ctx) => {
     tokenHash, targetId, clinicId, u.name, nowIso, expiresAt, ''
   );
   const baseUrl = process.env.APP_BASE_URL || (ctx && ctx.origin) || `http://localhost:${PORT}`;
-  const resetUrl = `${baseUrl}/?reset=${encodeURIComponent(rawToken)}`;
+  const resetUrl = `${baseUrl}/#reset=${encodeURIComponent(rawToken)}`;
   logAudit(u, {
     clinic_id: clinicId,
     entity_type: 'auth',
@@ -5442,14 +5486,15 @@ route('POST', '/api/invites', (u, b, _p, ctx) => {
   }
 
   const token = 'inv_' + crypto.randomBytes(16).toString('hex');
+  const tokenHash = hashInviteToken(token);
   const nowIso = new Date().toISOString();
   const expiresAt = new Date(Date.now() + 7 * 86400e3).toISOString();
   const res = run(
-    'INSERT INTO staff_invites(clinic_id,email,name,role,token,invited_by,expires_at,accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-    targetClinicId, email, name, role, token, u.name, expiresAt, '', nowIso
+    'INSERT INTO staff_invites(clinic_id,email,name,role,token,token_hash,invited_by,expires_at,accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    targetClinicId, email, name, role, PRODUCTION_MODE ? '' : token, tokenHash, u.name, expiresAt, '', nowIso
   );
   const baseUrl = process.env.APP_BASE_URL || (ctx && ctx.origin) || `http://localhost:${PORT}`;
-  const inviteUrl = `${baseUrl}/?invite=${encodeURIComponent(token)}`;
+  const inviteUrl = `${baseUrl}/#invite=${encodeURIComponent(token)}`;
   logAudit(u, { clinic_id: targetClinicId, entity_type: 'staff_invite', entity_id: Number(res.lastInsertRowid), action: 'CREATE_STAFF_INVITE', ip_address: ctx && ctx.ip, user_agent: ctx && ctx.userAgent, details: `Invited ${name} (${email}) as ${role} for clinic #${targetClinicId}` });
   return {
     ok: true,
@@ -5464,9 +5509,9 @@ route('POST', '/api/invites', (u, b, _p, ctx) => {
   };
 });
 
-route('GET', '/api/invites/:token', (u, b, p) => {
-  const token = String(p.token || '').trim();
-  const inv = get('SELECT * FROM staff_invites WHERE token=?', token);
+function inspectStaffInvite(rawToken) {
+  const token = String(rawToken || '').trim();
+  const inv = findInviteByToken(token);
   if (!inv) bad(404, 'Invitation link not found or invalid.');
   if (inv.accepted_at) bad(409, 'This invitation has already been accepted.');
   if (inv.expires_at && new Date(inv.expires_at).getTime() < Date.now()) bad(410, 'This invitation link has expired.');
@@ -5482,11 +5527,11 @@ route('GET', '/api/invites/:token', (u, b, p) => {
     expiresAt: inv.expires_at,
     strongPasswordRequired: PRODUCTION_MODE
   };
-}, { public: true });
+}
 
-route('POST', '/api/invites/:token/accept', async (u, b, p, ctx) => {
-  const token = String(p.token || '').trim();
-  const inv = get('SELECT * FROM staff_invites WHERE token=?', token);
+async function acceptStaffInvite(rawToken, b, ctx) {
+  const token = String(rawToken || '').trim();
+  const inv = findInviteByToken(token);
   if (!inv) bad(404, 'Invitation link not found or invalid.');
   if (inv.accepted_at) bad(409, 'This invitation has already been accepted.');
   if (inv.expires_at && new Date(inv.expires_at).getTime() < Date.now()) bad(410, 'This invitation link has expired.');
@@ -5551,6 +5596,24 @@ route('POST', '/api/invites/:token/accept', async (u, b, p, ctx) => {
     mfa_enabled: false,
     mfa_enrollment_required: false
   };
+}
+
+route('POST', '/api/invites/inspect', (_u, b) => {
+  return inspectStaffInvite(b && b.token);
+}, { public: true });
+
+route('POST', '/api/invites/accept', async (_u, b, _p, ctx) => {
+  return acceptStaffInvite(b && b.token, b, ctx);
+}, { public: true });
+
+route('GET', '/api/invites/:token', (_u, _b, p) => {
+  if (PRODUCTION_MODE) bad(410, 'URL-path invite tokens are disabled in HIPAA production mode. Use POST /api/invites/inspect.');
+  return inspectStaffInvite(p.token);
+}, { public: true });
+
+route('POST', '/api/invites/:token/accept', async (_u, b, p, ctx) => {
+  if (PRODUCTION_MODE) bad(410, 'URL-path invite tokens are disabled in HIPAA production mode. Use POST /api/invites/accept.');
+  return acceptStaffInvite(p.token, b, ctx);
 }, { public: true });
 
 route('POST', '/api/leads', (u, b, _p, ctx) => {
@@ -5787,28 +5850,48 @@ function buildClientBillingSnapshot(c, allUsersList, allAuthsList, allSessionsLi
   const assignments = (allAssignmentsList || all('SELECT a.client_id, a.user_id, u.name user_name, u.role user_role FROM assignments a JOIN users u ON u.id=a.user_id WHERE a.client_id=?', c.id))
     .filter(a => Number(a.client_id) === Number(c.id));
 
-  // Parse payer & authorization number from client insurance string
-  const rawIns = String(c.insurance || 'BlueCross ABA Auth #BC-88412');
+  // Parse payer & authorization info from real RCM tables first; never fabricate synthetic IDs/copays in production
+  const useDemoFallbacks = DEMO_MODE && !PRODUCTION_MODE;
+  const cClinicId = Number(c.clinic_id) || 1;
+  const rcmIns = all('SELECT * FROM rcm_patient_insurance')
+    .filter((pi) => Number(pi.clinic_id) === cClinicId && Number(pi.client_id) === Number(c.id) && String(pi.status || 'active') === 'active')
+    .sort((a, b) => (Number(a.cob_order) || 1) - (Number(b.cob_order) || 1))[0] || null;
+  const rcmPayer = rcmIns ? all('SELECT * FROM rcm_payers').find((py) => Number(py.id) === Number(rcmIns.payer_id) && Number(py.clinic_id) === cClinicId) : null;
+  const rcmPlan = (rcmIns && rcmIns.plan_id) ? all('SELECT * FROM rcm_payer_plans').find((pl) => Number(pl.id) === Number(rcmIns.plan_id) && Number(pl.clinic_id) === cClinicId) : null;
+  const rcmAuth = all('SELECT * FROM rcm_authorizations')
+    .filter((au) => Number(au.clinic_id) === cClinicId && Number(au.client_id) === Number(c.id) && String(au.status || 'active') === 'active')[0] || null;
+
+  const rawIns = String(c.insurance || (useDemoFallbacks ? 'BlueCross ABA Auth #BC-88412' : ''));
   const authMatch = rawIns.match(/#[A-Za-z0-9-]+/);
-  const authNumber = authMatch ? authMatch[0] : `#AUTH-${10000 + Number(c.id) * 412}`;
-  const payerPrefix = rawIns.split(/Auth|#/i)[0].trim() || 'BlueCross Behavioral Health';
+  const authNumber = rcmAuth && rcmAuth.auth_number
+    ? String(rcmAuth.auth_number)
+    : (authMatch ? authMatch[0] : (useDemoFallbacks ? `#AUTH-${10000 + Number(c.id) * 412}` : 'Not on file'));
+  const payerPrefix = rawIns ? rawIns.split(/Auth|#/i)[0].trim() : '';
   const isBlueCross = /bluecross|bcbs/i.test(payerPrefix);
   const isAetna = /aetna/i.test(payerPrefix);
-  const payerName = isBlueCross
-    ? 'BlueCross BlueShield Behavioral Health'
-    : isAetna
-      ? 'Aetna Pediatric Behavioral Health'
-      : `${payerPrefix} Behavioral Health`;
-  const memberId = isBlueCross
-    ? `BCBS-9048${10 + Number(c.id)}-01`
-    : isAetna
-      ? `AET-7731${80 + Number(c.id)}-02`
-      : `MBR-6620${30 + Number(c.id)}-01`;
-  const planType = isBlueCross ? 'Commercial PPO · In-Network' : 'Commercial POS · In-Network';
-  const copayAmount = Number(c.id) % 2 === 1 ? 25 : 0;
-  const copayInfo = copayAmount > 0
-    ? `$${copayAmount}/visit copay · Annual Deductible Met`
-    : `$0 copay · 100% Covered (Out-of-Pocket Max Met)`;
+  const payerName = rcmPayer
+    ? String(rcmPayer.name)
+    : isBlueCross
+      ? 'BlueCross BlueShield Behavioral Health'
+      : isAetna
+        ? 'Aetna Pediatric Behavioral Health'
+        : (payerPrefix || (useDemoFallbacks ? 'Commercial Behavioral Health' : 'Not on file'));
+  const memberId = rcmIns && rcmIns.member_id_last4
+    ? `••••${rcmIns.member_id_last4}`
+    : (useDemoFallbacks
+      ? (isBlueCross
+        ? `BCBS-9048${10 + Number(c.id)}-01`
+        : isAetna
+          ? `AET-7731${80 + Number(c.id)}-02`
+          : `MBR-6620${30 + Number(c.id)}-01`)
+      : 'Not on file');
+  const planType = rcmPlan
+    ? String(rcmPlan.name)
+    : (useDemoFallbacks ? (isBlueCross ? 'Commercial PPO · In-Network' : 'Commercial POS · In-Network') : 'Not on file');
+  const copayAmount = useDemoFallbacks ? (Number(c.id) % 2 === 1 ? 25 : 0) : 0;
+  const copayInfo = useDemoFallbacks
+    ? (copayAmount > 0 ? `$${copayAmount}/visit copay · Annual Deductible Met` : `$0 copay · 100% Covered (Out-of-Pocket Max Met)`)
+    : 'Verify via eligibility check';
 
   // Assigned clinicians (BCBA + assigned RBTs)
   const bcbaUser = users.find(u => u.role === 'BCBA');
@@ -5976,10 +6059,10 @@ function buildClientBillingSnapshot(c, allUsersList, allAuthsList, allSessionsLi
   return {
     clientId: c.id,
     clientName: c.name,
-    dob: c.dob || 'On File',
-    diagnosis: c.diagnosis || 'Autism Spectrum Disorder (F84.0)',
-    guardian: c.guardian || 'Parent / Guardian',
-    school: c.school || 'Clinic / School',
+    dob: c.dob || (useDemoFallbacks ? 'On File' : ''),
+    diagnosis: c.diagnosis || (useDemoFallbacks ? 'Autism Spectrum Disorder (F84.0)' : ''),
+    guardian: c.guardian || (useDemoFallbacks ? 'Parent / Guardian' : ''),
+    school: c.school || (useDemoFallbacks ? 'Clinic / School' : ''),
     insuranceRaw: rawIns,
     payerName,
     memberId,
@@ -5988,8 +6071,8 @@ function buildClientBillingSnapshot(c, allUsersList, allAuthsList, allSessionsLi
     copayAmount,
     copayInfo,
     patientBalance,
-    authEffective: '2026-07-01',
-    authExpires: '2026-12-31',
+    authEffective: rcmAuth ? (rcmAuth.effective_from || '') : (useDemoFallbacks ? '2026-07-01' : ''),
+    authExpires: rcmAuth ? (rcmAuth.effective_to || '') : (useDemoFallbacks ? '2026-12-31' : ''),
     assignedTeam,
     assignedClinicians,
     totalAuthorizedUnits,
@@ -6146,8 +6229,8 @@ route('GET', '/api/dashboard', (u) => {
       employmentStatus: sp ? sp.employment_status : 'Active',
       credentialType: sp ? sp.credential_type : uStaff.role,
       certExpirationDate: sp ? sp.cert_expiration_date : '',
-      complianceStatus: sp ? sp.compliance_status : 'active_verified',
-      complianceLabel: sp ? sp.compliance_label : 'Active / Verified',
+      complianceStatus: sp ? sp.compliance_status : 'pending_verification',
+      complianceLabel: sp ? sp.compliance_label : 'Pending Verification',
       supervisingBcbaName: sp && sp.supervising_bcba ? sp.supervising_bcba.name : '',
       clients,
       clientNames,
@@ -6167,7 +6250,7 @@ route('GET', '/api/dashboard', (u) => {
   const atRiskAuthsCount = allAuths.filter(a => (a.used / a.authorized) >= 0.8).length;
 
   const signedSessionsCount = completedThisMonth.filter(s => s.note_status === 'signed').length;
-  const realizationRate = completedThisMonth.length > 0 ? Math.round((signedSessionsCount / completedThisMonth.length) * 100) : 100;
+  const realizationRate = completedThisMonth.length > 0 ? Math.round((signedSessionsCount / completedThisMonth.length) * 100) : null;
 
   const owner = {
     totalRevenueMtd: Math.round(totalGrossRevenue),
@@ -6213,15 +6296,15 @@ route('GET', '/api/dashboard', (u) => {
       return {
         clinicName: pLic ? pLic.clinic_name : 'Effective Behavioral Approach',
         tier: pLic ? pLic.tier : 'growth',
-        status: pLic ? pLic.status : 'active',
+        status: pLic ? pLic.status : (PRODUCTION_MODE ? 'pending' : 'active'),
         licenseKey: pLic ? pLic.license_key : '',
         isLockedOut: pLic ? pLic.isLockedOut : false,
         activeClients: pLic ? pLic.activeClients : allClients.length,
         maxClients: pLic ? pLic.max_clients : 40,
         activeSeats: pLic ? pLic.activeSeats : staffUsers.length,
         maxSeats: pLic ? pLic.max_seats : 20,
-        allAgreementsSigned: pLic ? pLic.allAgreementsSigned : true,
-        paymentStatus: pLic ? (pLic.payment_status || 'paid') : 'paid',
+        allAgreementsSigned: pLic ? pLic.allAgreementsSigned : false,
+        paymentStatus: pLic ? (pLic.payment_status || 'pending') : (PRODUCTION_MODE ? 'pending' : 'paid'),
         trialEndsAt: pLic ? (pLic.trial_ends_at || '') : '',
         portfolioMrr: licPayload.portfolioSummary.totalLicensingMrr,
         portfolioArr: licPayload.portfolioSummary.totalLicensingArr,
@@ -6276,7 +6359,7 @@ route('GET', '/api/dashboard', (u) => {
 
     const cAbc = allAbc.filter(l => Number(l.client_id) === Number(c.id));
     const cAbcSum = buildAbcSummary(cAbc);
-    const primaryFunction = cAbcSum.dominantFunction ? cAbcSum.dominantFunction.name : 'Escape';
+    const primaryFunction = cAbcSum.dominantFunction ? cAbcSum.dominantFunction.name : (PRODUCTION_MODE ? '' : 'Escape');
 
     const cPlans = allPlans.filter(p => Number(p.client_id) === Number(c.id));
     const bipStatus = cPlans.some(p => p.status === 'approved') ? 'Approved' : (cPlans.length ? 'Draft' : 'None');
@@ -6297,12 +6380,12 @@ route('GET', '/api/dashboard', (u) => {
     return {
       id: c.id,
       name: c.name,
-      dob: c.dob || 'On File',
-      diagnosis: c.diagnosis || 'Autism Spectrum Disorder',
-      guardian: c.guardian || 'Parent / Guardian',
-      school: c.school || 'Clinic / School',
-      communication: c.communication || 'Vocal',
-      reinforcers: c.reinforcers || 'LEGO, bubbles, sensory swing',
+      dob: c.dob || (PRODUCTION_MODE ? '' : 'On File'),
+      diagnosis: c.diagnosis || (PRODUCTION_MODE ? '' : 'Autism Spectrum Disorder'),
+      guardian: c.guardian || (PRODUCTION_MODE ? '' : 'Parent / Guardian'),
+      school: c.school || (PRODUCTION_MODE ? '' : 'Clinic / School'),
+      communication: c.communication || (PRODUCTION_MODE ? '' : 'Vocal'),
+      reinforcers: c.reinforcers || (PRODUCTION_MODE ? '' : 'LEGO, bubbles, sensory swing'),
       sensory: c.sensory || '',
       triggers: c.triggers || '',
       assignedRbts: assignedRbts,
@@ -6328,7 +6411,9 @@ route('GET', '/api/dashboard', (u) => {
     };
   });
 
-  const bcbaTodaySessions = all(`SELECT a.*, c.name client, u.name staff_name, u.role staff_role FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id WHERE a.start LIKE ? ORDER BY a.start`, `${day}%`).map(a => {
+  const bcbaTodaySessions = all(`SELECT a.*, c.name client, u.name staff_name, u.role staff_role FROM appointments a JOIN clients c ON c.id=a.client_id JOIN users u ON u.id=a.user_id WHERE a.start LIKE ? ORDER BY a.start`, `${day}%`)
+    .filter((a) => clinicClientIds.has(Number(a.client_id)) && canSeeClient(u, a.client_id))
+    .map(a => {
     const sess = get('SELECT id, end FROM sessions WHERE appointment_id=?', a.id);
     const isBcbaSession = (a.role === 'BCBA' || a.staff_role === 'BCBA');
     return {
@@ -6350,6 +6435,13 @@ route('GET', '/api/dashboard', (u) => {
   const currentBcbaUser = u.role === 'BCBA' ? u : (allUsers.find((x) => x.role === 'BCBA') || null);
   const bcbaSelfProfile = currentBcbaUser ? (staffProfileById[Number(currentBcbaUser.id)] || hydrateStaffProfile(u, currentBcbaUser)) : null;
 
+  const clinicFidelityLogs = all('SELECT * FROM fidelity_ioa_logs').filter((l) => clinicClientIds.has(Number(l.client_id)));
+  const fidelityVals = clinicFidelityLogs.map((l) => Number(l.fidelity_pct)).filter((v) => Number.isFinite(v) && v >= 0);
+  const ioaVals = clinicFidelityLogs.map((l) => Number(l.ioa_pct)).filter((v) => Number.isFinite(v) && v >= 0);
+  const avgFidelity = fidelityVals.length ? Math.round(fidelityVals.reduce((s, v) => s + v, 0) / fidelityVals.length) : null;
+  const avgIoa = ioaVals.length ? Math.round(ioaVals.reduce((s, v) => s + v, 0) / ioaVals.length) : null;
+  const hasAbcData = caseloadAbcSummary.total > 0;
+
   const bcbaKpi = {
     staffProfile: bcbaSelfProfile,
     teamProfiles: (agencyCompliance.profiles || []).filter((p) => ['RBT', 'BCBA'].includes(p.role)),
@@ -6366,13 +6458,13 @@ route('GET', '/api/dashboard', (u) => {
     },
     behaviorPatterns: {
       totalMaladaptiveEvents: caseloadAbcSummary.total,
-      pctChange: caseloadAbcSummary.reductionMetrics ? caseloadAbcSummary.reductionMetrics.pctChange : -25,
-      trendDirection: caseloadAbcSummary.reductionMetrics ? caseloadAbcSummary.reductionMetrics.trendDirection : 'Decreasing',
-      dominantFunction: caseloadAbcSummary.dominantFunction ? `${caseloadAbcSummary.dominantFunction.name} (${caseloadAbcSummary.dominantFunction.pct}%)` : 'Escape / Avoidance',
+      pctChange: hasAbcData && caseloadAbcSummary.reductionMetrics ? caseloadAbcSummary.reductionMetrics.pctChange : null,
+      trendDirection: hasAbcData && caseloadAbcSummary.reductionMetrics ? caseloadAbcSummary.reductionMetrics.trendDirection : null,
+      dominantFunction: hasAbcData && caseloadAbcSummary.dominantFunction ? `${caseloadAbcSummary.dominantFunction.name} (${caseloadAbcSummary.dominantFunction.pct}%)` : null,
       functionDistribution: caseloadAbcSummary.functions || { Escape: 0, Attention: 0, Tangible: 0, Sensory: 0 },
-      peakDisruptionWindow: caseloadAbcSummary.scatterplot && caseloadAbcSummary.scatterplot.peakWindow ? caseloadAbcSummary.scatterplot.peakWindow : { label: '10:00 AM', count: 2, primaryAntecedent: 'Transition from preferred activity' },
-      averageTreatmentIntegrityFidelity: 100,
-      averageIoaAgreement: 92
+      peakDisruptionWindow: hasAbcData && caseloadAbcSummary.scatterplot && caseloadAbcSummary.scatterplot.peakWindow ? caseloadAbcSummary.scatterplot.peakWindow : null,
+      averageTreatmentIntegrityFidelity: avgFidelity,
+      averageIoaAgreement: avgIoa
     }
   };
 
@@ -6423,7 +6515,12 @@ route('GET', '/api/dashboard', (u) => {
   const rbtGoals = allGoals.filter(g => g.status === 'active' && assignedClientIds.includes(g.client_id));
   const pendingTargetsCount = Math.max(0, rbtGoals.length - new Set(todayTrials.map(t => t.goal_id)).size);
 
-  const taskAnalysesList = all('SELECT ta.*, c.name client_name FROM task_analyses ta JOIN clients c ON c.id=ta.client_id WHERE ta.status=\'active\'');
+  const taskAnalysesList = all('SELECT ta.*, c.name client_name FROM task_analyses ta JOIN clients c ON c.id=ta.client_id WHERE ta.status=\'active\'')
+    .filter((ta) => clinicClientIds.has(Number(ta.client_id)) && (u.role !== 'RBT' || assignedClientIds.includes(Number(ta.client_id))));
+  const rbtFidelityLogs = clinicFidelityLogs
+    .filter((l) => Number(l.rbt_id) === Number(currentRbtId))
+    .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')) || (Number(b.id) || 0) - (Number(a.id) || 0));
+  const latestRbtFidelity = rbtFidelityLogs[0] || null;
 
   const rbtDirectMin = completedThisMonth.filter(s => s.user_id === currentRbtId).reduce((sum, s) => sum + (s.units ? s.units * 15 : 0), 0);
   const rbtSupMin = all('SELECT * FROM supervision_logs WHERE rbt_id=? AND ts LIKE ?', currentRbtId, `${monthPrefix}%`).reduce((sum, s) => sum + (s.minutes || 0), 0);
@@ -6481,8 +6578,8 @@ route('GET', '/api/dashboard', (u) => {
       personalSupPct,
       compliant: personalSupPct >= 5,
       hoursNeededFor5Pct,
-      latestFidelityScore: 100,
-      latestFeedback: 'Observed DTT trials on turn-taking. RBT demonstrated excellent prompt fading.'
+      latestFidelityScore: latestRbtFidelity && Number.isFinite(Number(latestRbtFidelity.fidelity_pct)) ? Number(latestRbtFidelity.fidelity_pct) : null,
+      latestFeedback: latestRbtFidelity ? String(latestRbtFidelity.notes || '') : ''
     }
   };
 
@@ -6535,13 +6632,25 @@ route('GET', '/api/dashboard', (u) => {
   );
   owner.clientBillingSnapshots = clientBillingSnapshots;
 
+  const turnaroundSamples = allCompletedSessions
+    .filter((s) => s.note_status === 'signed' && s.end && s.bcba_signed_at)
+    .map((s) => {
+      const endMs = new Date(s.end).getTime();
+      const signMs = new Date(s.bcba_signed_at).getTime();
+      return (Number.isFinite(endMs) && Number.isFinite(signMs) && signMs >= endMs) ? (signMs - endMs) / 3600000 : null;
+    })
+    .filter((v) => v !== null);
+  const avgTurnaroundHours = turnaroundSamples.length
+    ? +(turnaroundSamples.reduce((sum, v) => sum + v, 0) / turnaroundSamples.length).toFixed(1)
+    : null;
+
   const adminKpi = {
     documentationDelinquency: {
       missingNotesCount: missingNotesList.length,
       missingNotesList,
       pendingBcbaSignCount: pendingSignList.length,
       pendingSignList,
-      avgTurnaroundHours: 2.4
+      avgTurnaroundHours
     },
     sessionDiscrepancies: {
       unstartedAppointmentsCount: unstartedList.length,
@@ -13750,10 +13859,12 @@ route('GET', '/api/v1/patient-insurance', (u, _b, _p, ctx) => {
 });
 route('POST', '/api/v1/patient-insurance', (u, b) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.createPatientInsurance(u, b);
 });
 route('POST', '/api/v1/eligibility/check', (u, b) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.runEligibility(u, b);
 });
 
@@ -13764,6 +13875,7 @@ route('GET', '/api/v1/authorizations', (u, _b, _p, ctx) => {
 });
 route('POST', '/api/v1/authorizations', (u, b) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.createAuthorization(u, b);
 });
 route('GET', '/api/v1/authorizations/:id/balance', (u, _b, p) => {
@@ -13772,6 +13884,7 @@ route('GET', '/api/v1/authorizations/:id/balance', (u, _b, p) => {
 });
 route('POST', '/api/v1/authorizations/:id/ledger', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   const clinicId = getUserClinicId(u);
   const auth = rcm.getAuthorizationBalance(u, p.id);
   return rcm.recordAuthLedgerEvent(u, clinicId, {
@@ -13786,6 +13899,7 @@ route('POST', '/api/v1/authorizations/:id/ledger', (u, b, p) => {
 // Session-to-Claim, Billing Validation & Structured Holds Queue
 route('POST', '/api/v1/sessions/:id/bill', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.billSession(u, p.id, b);
 });
 route('POST', '/api/v1/billing/validate', (u, b) => {
@@ -13798,6 +13912,7 @@ route('GET', '/api/v1/billing/holds', (u, _b, _p, ctx) => {
 });
 route('POST', '/api/v1/billing/holds/:id/resolve', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.resolveBillingHold(u, p.id, b);
 });
 
@@ -13808,6 +13923,7 @@ route('GET', '/api/v1/claims', (u, _b, _p, ctx) => {
 });
 route('POST', '/api/v1/claims', (u, b) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.createClaim(u, b);
 });
 route('GET', '/api/v1/claims/:id/status', (u, _b, p) => {
@@ -13821,32 +13937,39 @@ route('GET', '/api/v1/claims/:id/edi', (u, _b, p) => {
 });
 route('POST', '/api/v1/claims/:id/submit', (u, b, p, ctx) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.submitClaim(u, p.id, b, (ctx && ctx.headers) || {});
 });
 route('POST', '/api/v1/claims/:id/ack', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.processSandboxAcknowledgments(u, p.id, b);
 });
 route('POST', '/api/v1/claims/:id/void', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.voidClaim(u, p.id, b);
 });
 route('POST', '/api/v1/claims/:id/correct', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.correctClaim(u, p.id, b);
 });
 
 // X12 835 ERA Import, Immutable Payment Posting & Reversals
 route('POST', '/api/v1/era/import', (u, b) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.importEra835(u, b);
 });
 route('POST', '/api/v1/payments/post', (u, b, _p, ctx) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.postManualPayment(u, b, (ctx && ctx.headers) || {});
 });
 route('POST', '/api/v1/payments/:id/reverse', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.reversePayment(u, p.id, b);
 });
 
@@ -13857,6 +13980,7 @@ route('GET', '/api/v1/denials', (u, _b, _p, ctx) => {
 });
 route('PATCH', '/api/v1/denials/:id', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.updateDenial(u, p.id, b);
 });
 route('GET', '/api/v1/reports/financial', (u) => {
@@ -13875,14 +13999,17 @@ route('GET', '/api/v1/billing-entries', (u, _b, _p, ctx) => {
 });
 route('POST', '/api/v1/billing-entries/sync', (u) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.syncCompletedSessionsToBillingEntries(u, getUserClinicId(u));
 });
 route('PUT', '/api/v1/billing-entries/:id/revalidate', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.revalidateBillingEntry(u, p.id, b);
 });
 route('POST', '/api/v1/billing-entries/:id/override-auth', (u, b, p) => {
   need(u, 'OWNER', 'ADMIN');
+  assertClinicBaaExecuted(u);
   return rcm.overrideAuthorizationHold(u, p.id, b);
 });
 route('GET', '/api/v1/client-billing', (u) => {
@@ -13891,6 +14018,7 @@ route('GET', '/api/v1/client-billing', (u) => {
 });
 route('PUT', '/api/v1/client-billing/:clientId', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.upsertClientBillingProfile(u, p.clientId, b);
 });
 route('GET', '/api/v1/invoices', (u, _b, _p, ctx) => {
@@ -13899,18 +14027,22 @@ route('GET', '/api/v1/invoices', (u, _b, _p, ctx) => {
 });
 route('POST', '/api/v1/invoices', (u, b) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.createInvoice(u, b);
 });
 route('POST', '/api/v1/invoices/:id/send', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.sendInvoice(u, p.id, b);
 });
 route('POST', '/api/v1/invoices/:id/payments', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.recordInvoicePayment(u, p.id, b);
 });
 route('POST', '/api/v1/invoices/:id/void', (u, b, p) => {
   needRcmFinance(u);
+  assertClinicBaaExecuted(u);
   return rcm.voidInvoice(u, p.id, b);
 });
 route('GET', '/api/v1/reports/export-csv', (u, _b, _p, ctx) => {
@@ -14428,7 +14560,13 @@ function isPhiReadAuditPath(pathname) {
     pathname === '/api/v1/authorizations' ||
     pathname === '/api/v1/billing-entries' ||
     pathname === '/api/v1/client-billing' ||
-    pathname === '/api/v1/invoices'
+    pathname === '/api/v1/invoices' ||
+    pathname === '/api/v1/reports/export-csv' ||
+    pathname === '/api/v1/denials' ||
+    pathname === '/api/v1/clients' ||
+    pathname === '/api/v1/appointments' ||
+    /^\/api\/v1\/sessions\/\d+$/.test(pathname) ||
+    /^\/api\/v1\/claims\/[^/]+(?:\/edi|\/status)?$/.test(pathname)
   );
 }
 
@@ -14641,7 +14779,7 @@ async function handler(req, res) {
           : await r.fn(routeUser, b, params, ctx);
 
         if (requestEvent) {
-          const exported = /export-csv$/.test(r.path) && req.method === 'GET';
+          const exported = req.method === 'GET' && /export-csv$|\/edi$|\/837p$|-report$|\/billing-snapshot$|\/clinics\/[^/]+\/export$|\/audit-logs\/export$|\/goal-summary$/.test(r.path);
           logAudit(routeUser, {
             ...requestEvent,
             action: isWriteReq ? 'API_WRITE' : exported ? 'PHI_EXPORT' : 'PHI_READ',
@@ -14694,7 +14832,8 @@ async function handler(req, res) {
           'Content-Type': 'application/json',
           'X-EBA-API-Contract': '1',
           'Cache-Control': 'no-cache, no-store, must-revalidate',
-          ...SECURITY_HEADERS
+          ...SECURITY_HEADERS,
+          ...(ctx.extraHeaders || {})
         };
         if (ctx.setCookie) {
           h['Set-Cookie'] = ctx.setCookie;

@@ -2844,7 +2844,7 @@ function shell(content, route, routeId = '') {
             me.role === 'OWNER' && me.is_platform_admin
               ? [['leads', NAV_ICONS.clients, 'Inbound Sales CRM', 'Leads & Demos']]
               : []
-          ).map(([r, ic, l, sub]) => `
+          ).filter(([r]) => !(publicAppConfig.productionMode && (r === 'facility' || r === 'presentation'))).map(([r, ic, l, sub]) => `
             <a class="${route === r ? 'on' : ''}" onclick="go('${r}')">
               <span class="nav-ic-emblem">${ic}</span>
               <div class="nav-item-text">
@@ -2893,6 +2893,12 @@ function shell(content, route, routeId = '') {
       </div>
     </nav>
     <main>
+      ${!publicAppConfig.productionMode ? `
+        <div role="alert" data-demo-sandbox-banner="1" style="background:#fef3c7;border:1.5px solid #d97706;color:#78350f;border-radius:10px;padding:9px 14px;margin-bottom:14px;font-size:0.81rem;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <span>SYNTHETIC DEMO SANDBOX — DO NOT ENTER REAL PATIENT INFORMATION (PHI).</span>
+          <span style="font-size:0.74rem;font-weight:500;opacity:0.9">Non-BAA demo environment · illustrative sample data</span>
+        </div>
+      ` : ''}
       ${publicAppConfig.productionMode && me.baa_status !== 'executed' && ['OWNER', 'ADMIN', 'BCBA'].includes(me.role) ? `
         <div class="card" style="background:#fffbeb;border:2px solid #f59e0b;margin-bottom:14px;padding:12px 16px">
           <div class="flex-between" style="flex-wrap:wrap;gap:10px">
@@ -3281,22 +3287,22 @@ function renderOwnerKpi(d) {
       <div class="kpi-metric-cell is-link" onclick="go('clients')">
         <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Active Caseload & Goals</div>
         <div class="kpi-metric-val">${cap.activeClients}</div>
-        <div class="kpi-metric-foot"><b>${prog.activeProgramsCount || 5}</b> active · <b>${prog.masteredCount || 0}</b> mastered (${(prog.criteriaMetAlerts || []).length} ready)</div>
+        <div class="kpi-metric-foot"><b>${prog.activeProgramsCount ?? 0}</b> active · <b>${prog.masteredCount ?? 0}</b> mastered (${(prog.criteriaMetAlerts || []).length} ready)</div>
       </div>
       <div class="kpi-metric-cell">
         <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Behavior Trend</div>
-        <div class="kpi-metric-val">${beh.pctChange || -51}%</div>
-        <div class="kpi-metric-foot"><b>${beh.trendDirection || 'Decreasing'}</b> (${beh.totalMaladaptiveEvents || 12} incidents)</div>
+        <div class="kpi-metric-val">${beh.pctChange != null ? `${beh.pctChange}%` : '—'}</div>
+        <div class="kpi-metric-foot"><b>${esc(beh.trendDirection || 'No ABC data yet')}</b> (${beh.totalMaladaptiveEvents ?? 0} incidents)</div>
       </div>
       <div class="kpi-metric-cell">
         <div class="kpi-metric-head"><span class="kpi-dot is-pri"></span>Treatment Fidelity</div>
-        <div class="kpi-metric-val">${beh.averageTreatmentIntegrityFidelity || 100}%</div>
-        <div class="kpi-metric-foot">IOA Agreement: <b>${beh.averageIoaAgreement || 92}%</b></div>
+        <div class="kpi-metric-val">${beh.averageTreatmentIntegrityFidelity != null ? `${beh.averageTreatmentIntegrityFidelity}%` : '—'}</div>
+        <div class="kpi-metric-foot">IOA Agreement: <b>${beh.averageIoaAgreement != null ? `${beh.averageIoaAgreement}%` : '—'}</b></div>
       </div>
       <div class="kpi-metric-cell is-link" onclick="go('supervision')">
-        <div class="kpi-metric-head"><span class="kpi-dot ${sup.compliant !== false ? 'is-ok' : 'is-bad'}"></span>5% RBT Supervision</div>
-        <div class="kpi-metric-val">${sup.supPct ?? 12.5}%</div>
-        <div class="kpi-metric-foot">${sup.compliant !== false ? 'BACB ≥5% compliant' : 'Needs supervision hours'} →</div>
+        <div class="kpi-metric-head"><span class="kpi-dot ${sup.compliant ? 'is-ok' : 'is-bad'}"></span>5% RBT Supervision</div>
+        <div class="kpi-metric-val">${sup.supPct != null ? `${sup.supPct}%` : '—'}</div>
+        <div class="kpi-metric-foot">${sup.rbtDirectMinutes ? (sup.compliant ? 'BACB ≥5% compliant' : 'Needs supervision hours') : 'No direct hours yet'} →</div>
       </div>
     </div>
   </div>
@@ -3816,13 +3822,13 @@ function renderBcbaKpi(d) {
     </div>
     <div class="kpi-metric-cell">
       <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Treatment fidelity</div>
-      <div class="kpi-metric-val">${beh.averageTreatmentIntegrityFidelity ?? 100}%</div>
-      <div class="kpi-metric-foot">IOA agreement: <b>${beh.averageIoaAgreement ?? 92}%</b></div>
+      <div class="kpi-metric-val">${beh.averageTreatmentIntegrityFidelity != null ? `${beh.averageTreatmentIntegrityFidelity}%` : '—'}</div>
+      <div class="kpi-metric-foot">IOA agreement: <b>${beh.averageIoaAgreement != null ? `${beh.averageIoaAgreement}%` : '—'}</b></div>
     </div>
     <div class="kpi-metric-cell is-link" onclick="go('supervision')">
-      <div class="kpi-metric-head"><span class="kpi-dot ${sup.compliant !== false ? 'is-ok' : 'is-bad'}"></span>5% RBT supervision</div>
-      <div class="kpi-metric-val">${sup.supPct ?? 12.5}%</div>
-      <div class="kpi-metric-foot">${sup.compliant !== false ? 'BACB compliant' : 'Needs supervision hours'} →</div>
+      <div class="kpi-metric-head"><span class="kpi-dot ${sup.compliant ? 'is-ok' : 'is-bad'}"></span>5% RBT supervision</div>
+      <div class="kpi-metric-val">${sup.supPct != null ? `${sup.supPct}%` : '—'}</div>
+      <div class="kpi-metric-foot">${sup.rbtDirectMinutes ? (sup.compliant ? 'BACB compliant' : 'Needs supervision hours') : 'No direct hours yet'} →</div>
     </div>
   </div>
 
@@ -3995,9 +4001,9 @@ function renderRbtKpi(d) {
       <div class="kpi-metric-foot">${train.compliant ? 'Meets BACB 5% requirement' : `Needs ${train.hoursNeededFor5Pct}h more supervision`}</div>
     </div>
     <div class="kpi-metric-cell">
-      <div class="kpi-metric-head"><span class="kpi-dot is-ok"></span>Treatment Fidelity</div>
-      <div class="kpi-metric-val">${train.latestFidelityScore || 100}%</div>
-      <div class="kpi-metric-foot">Latest BCBA observation score</div>
+      <div class="kpi-metric-head"><span class="kpi-dot ${train.latestFidelityScore != null ? 'is-ok' : 'is-pri'}"></span>Treatment Fidelity</div>
+      <div class="kpi-metric-val">${train.latestFidelityScore != null ? `${train.latestFidelityScore}%` : '—'}</div>
+      <div class="kpi-metric-foot">${train.latestFidelityScore != null ? 'Latest BCBA observation score' : 'No observation logged yet'}</div>
     </div>
   </div>
 
@@ -4046,7 +4052,7 @@ function renderRbtKpi(d) {
       <div class="rbt-editorial-quote">
         <div style="font-size:0.74rem;font-weight:600;color:#667085">Latest BCBA observation note</div>
         <p style="margin:5px 0 0;font-size:0.86rem;line-height:1.5;color:#071710">
-          “${esc(train.latestFeedback || 'Great fidelity adherence during trial runs.')}”
+          ${train.latestFeedback ? `“${esc(train.latestFeedback)}”` : 'No observations recorded yet.'}
         </p>
       </div>
     </div>
@@ -4116,7 +4122,7 @@ function renderAdminKpi(d) {
         <h3 style="margin:0 0 2px">Missing Session Notes</h3>
         <p style="margin:0;font-size:0.84rem;color:var(--slate-500)">Completed therapy sessions that still need a submitted SOAP note.</p>
       </div>
-      <span class="badge">Avg Note Turnaround: ${delinq.avgTurnaroundHours || 2.4} hrs</span>
+      <span class="badge">Avg Note Turnaround: ${delinq.avgTurnaroundHours != null ? `${delinq.avgTurnaroundHours} hrs` : '—'}</span>
     </div>
     ${missing.length ? `
       <table>
@@ -18511,7 +18517,7 @@ const act = {
       return;
     }
     try {
-      await api('POST', `/api/auth/password-reset/${encodeURIComponent(pendingResetToken)}/confirm`, { password: np });
+      await api('POST', '/api/auth/password-reset/confirm', { token: pendingResetToken, password: np });
       pendingResetToken = '';
       pendingResetInfo = null;
       try { window.history.replaceState({}, '', '/'); } catch {}
@@ -18604,7 +18610,7 @@ const act = {
       return;
     }
     try {
-      const res = await api('POST', `/api/invites/${encodeURIComponent(pendingInviteToken)}/accept`, { name, password });
+      const res = await api('POST', '/api/invites/accept', { token: pendingInviteToken, name, password });
       pendingInviteToken = '';
       pendingInviteInfo = null;
       try { window.history.replaceState({}, '', '/'); } catch {}
@@ -22339,18 +22345,31 @@ async function render() {
       }
     } catch {}
     try {
+      const hashStr = String(window.location.hash || '').replace(/^#/, '');
+      const hashQs = new URLSearchParams(hashStr.includes('=') ? hashStr : '');
       const qs = new URLSearchParams(window.location.search);
-      const invTok = qs.get('invite');
+      const invTok = hashQs.get('invite') || (!publicAppConfig.productionMode ? qs.get('invite') : '');
+      const rstTok = hashQs.get('reset') || (!publicAppConfig.productionMode ? qs.get('reset') : '');
+      if (invTok || rstTok) {
+        try { window.history.replaceState({}, '', '/'); } catch {}
+      }
       if (invTok) {
-        const invRes = await fetch(`/api/invites/${encodeURIComponent(invTok)}`);
+        const invRes = await fetch('/api/invites/inspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: invTok })
+        });
         if (invRes.ok) {
           pendingInviteToken = invTok;
           pendingInviteInfo = await invRes.json();
         }
       }
-      const rstTok = qs.get('reset');
       if (rstTok) {
-        const rstRes = await fetch(`/api/auth/password-reset/${encodeURIComponent(rstTok)}`);
+        const rstRes = await fetch('/api/auth/password-reset/inspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: rstTok })
+        });
         if (rstRes.ok) {
           pendingResetToken = rstTok;
           pendingResetInfo = await rstRes.json();
@@ -22375,7 +22394,7 @@ async function render() {
       lastUserActivityMs = Date.now();
       lastServerTouchMs = Date.now();
     } catch {
-      if (rawRoute === 'presentation') {
+      if (rawRoute === 'presentation' && !publicAppConfig.productionMode) {
         $app.innerHTML = presentationView();
         mountAppFx('presentation');
         return;
@@ -22412,7 +22431,10 @@ async function render() {
     try { window.history.replaceState({}, '', '#schedule'); } catch {}
   }
   const [parsedRoute, id] = (rawHash || defaultRoute).split('/');
-  const route = (me.role === 'RBT' && ['licensing', 'leads', 'facility', 'billing'].includes(parsedRoute)) ? 'schedule' : parsedRoute;
+  let route = (me.role === 'RBT' && ['licensing', 'leads', 'facility', 'billing'].includes(parsedRoute)) ? 'schedule' : parsedRoute;
+  if (publicAppConfig.productionMode && (route === 'presentation' || route === 'facility')) {
+    route = defaultRoute;
+  }
   window.__ebaRcmApi = async (m, u, b, extraHeaders = {}) => {
     if (extraHeaders && Object.keys(extraHeaders).length) {
       const opts = {
