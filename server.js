@@ -5098,7 +5098,7 @@ route('POST', '/api/clinics/provision', (u, b, _p, ctx) => {
   const invExpiresAt = new Date(Date.now() + 7 * 86400e3).toISOString();
   run(
     'INSERT INTO staff_invites(clinic_id,email,name,role,token,token_hash,invited_by,expires_at,accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-    clinicId, ownerEmail, ownerName, 'OWNER', PRODUCTION_MODE ? '' : inviteToken, inviteTokenHash, u.name, invExpiresAt, '', nowIso
+    clinicId, ownerEmail, ownerName, 'OWNER', PRODUCTION_MODE ? null : inviteToken, inviteTokenHash, u.name, invExpiresAt, '', nowIso
   );
   const baseUrl = process.env.APP_BASE_URL || (ctx && ctx.origin) || `http://localhost:${PORT}`;
   const ownerInviteUrl = `${baseUrl}/#invite=${encodeURIComponent(inviteToken)}`;
@@ -5491,7 +5491,7 @@ route('POST', '/api/invites', (u, b, _p, ctx) => {
   const expiresAt = new Date(Date.now() + 7 * 86400e3).toISOString();
   const res = run(
     'INSERT INTO staff_invites(clinic_id,email,name,role,token,token_hash,invited_by,expires_at,accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-    targetClinicId, email, name, role, PRODUCTION_MODE ? '' : token, tokenHash, u.name, expiresAt, '', nowIso
+    targetClinicId, email, name, role, PRODUCTION_MODE ? null : token, tokenHash, u.name, expiresAt, '', nowIso
   );
   const baseUrl = process.env.APP_BASE_URL || (ctx && ctx.origin) || `http://localhost:${PORT}`;
   const inviteUrl = `${baseUrl}/#invite=${encodeURIComponent(token)}`;
