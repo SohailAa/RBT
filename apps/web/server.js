@@ -15,7 +15,8 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
-  '.webp': 'image/webp'
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2'
 };
 
 const privateCache = 'no-store';
@@ -76,8 +77,9 @@ function createWebHandler({
       }
     }
     if (!data) return reply(404, MIME['.txt'], 'Not found');
-    const immutableScene = relative.startsWith('story-scenes/') && ['.jpg', '.jpeg', '.png', '.webp'].includes(extension);
-    return reply(200, MIME[extension], data, immutableScene ? 'public, max-age=31536000, immutable' : privateCache);
+    const immutableAsset = (relative.startsWith('story-scenes/') && ['.jpg', '.jpeg', '.png', '.webp'].includes(extension)) ||
+      (relative.startsWith('fonts/') && extension === '.woff2');
+    return reply(200, MIME[extension], data, immutableAsset ? 'public, max-age=31536000, immutable' : privateCache);
   };
 }
 

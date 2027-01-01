@@ -23,6 +23,11 @@ test('standalone web has content-versioned assets and reserves API and legacy st
     assert.ok(html.includes(asset));
     assert.equal((await fetch(origin + asset)).status, 200);
   }
+  for (const fontPath of ['/fonts/inter-latin.woff2', '/fonts/plus-jakarta-sans-latin.woff2']) {
+    const fontRes = await fetch(origin + fontPath);
+    assert.equal(fontRes.status, 200);
+    assert.equal(fontRes.headers.get('content-type'), 'font/woff2');
+  }
   for (const route of ['/api', '/api/health', '/s', '/s/synthetic-token']) {
     assert.equal(isApiPath(route), true);
     const response = await fetch(origin + route);
